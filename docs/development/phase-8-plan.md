@@ -1,6 +1,6 @@
 # Fase 8 · Pasajeros y boletos (plan)
 
-- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Ninguna etapa empieza sin autorización.
+- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25. Ninguna etapa empieza sin autorización.
 - **Rama:** `fase-8/plan`, desde el cierre de la Fase 7 (`9c6b370`).
 - **Criterio de aceptación** ([roadmap](roadmap.md)): «Venta multicanal sin doble venta bajo concurrencia».
 - **Indicación del responsable (2026-11-19):** cada venta registra los datos del pasajero, para la venta y para el manifiesto. No es opcional.
@@ -82,9 +82,9 @@
 - [Cruz del Sur, preguntas frecuentes (infantes)](https://www.cruzdelsur.com.pe/preguntas-frecuentes/) · [Gestantes en bus (El Comercio)](https://elcomercio.pe/vamos/consejos-de-viajes/guia-util-viajar-embarazo-193279-noticia/) · [Recomendaciones del Minsa (Andina)](https://andina.pe/agencia/noticia-minsa-embarazadas-deben-tomar-precauciones-antes-viajar-feriado-1085348.aspx)
 - [DS 016-2024-JUS, reglamento de la Ley 29733 (gob.pe)](https://cdn.www.gob.pe/uploads/document/file/7568330/6426760-decreto-supremo-n-016-2024-jus-reglamento-de-la-ley-n-29733-ley-de-proteccion-de-datos-personales-publicado-nov-2024.pdf?v=1738386453) · [Ley 29733 vigente (SMV)](https://www.smv.gob.pe/Uploads/Ley_29733_vigente_2025.pdf)
 
-## Etapa 8.1 · Clientes y datos personales: en revisión
+## Etapa 8.1 · Clientes y datos personales (aprobada el 2026-11-25)
 
-Autorizada el 2026-11-25 («empieza la 8.1»).
+Autorizada el 2026-11-25 («empieza la 8.1») y aprobada el mismo día (commit `0fb2fc2`). Migración sin aplicar a `yebo_dev`.
 
 | Tema | Decisión |
 |---|---|
