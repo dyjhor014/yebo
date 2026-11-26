@@ -106,6 +106,18 @@ export const PERMISSION_CATALOG = {
     sensitive: false,
     description: 'Ver el equipamiento y las inspecciones de las unidades',
   },
+  'customers.manage': {
+    module: 'CUSTOMERS',
+    sensitive: false,
+    description:
+      'Buscar, registrar y corregir clientes y sus consentimientos (datos personales enmascarados)',
+  },
+  'customers.pii.read': {
+    module: 'CUSTOMERS',
+    sensitive: true,
+    description:
+      'Ver completos el documento, los teléfonos y el correo de un cliente (cada acceso queda registrado)',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

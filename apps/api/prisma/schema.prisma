@@ -108,6 +108,9 @@ model Tenant {
   inspections         VehicleInspection[]
   inspectionItems     VehicleInspectionItem[]
   inspectionEvidence  VehicleInspectionEvidence[]
+  customers           Customer[]
+  consentRecords      ConsentRecord[]
+  personalDataAccess  PersonalDataAccessLog[]
 
   @@unique([taxIdType, taxId])
   @@map("tenants")
@@ -2448,4 +2451,156 @@ model VehicleInspectionEvidence {
   @@index([tenantId, inspectionId])
   @@index([tenantId, itemId])
   @@map("vehicle_inspection_evidence")
+}
+
+// ============================================================================================================
+// Fase 8.1 · Clientes y datos personales (data-dictionary §6; security §4–5; Ley N.º 29733; F8-Q3 y F8-Q4)
+// ============================================================================================================
+
+enum CustomerDocType {
+  DNI
+  CE
+  PASSPORT
+  CPP
+  BIRTH_CERT
+
+  @@map("customer_doc_type")
+}
+
+enum CustomerSex {
+  FEMALE
+  MALE
+
+  @@map("customer_sex")
+}
+
+enum LegalBasis {
+  CONTRACT
+  LEGAL_OBLIGATION
+  CONSENT
+  LEGITIMATE_INTEREST
+
+  @@map("legal_basis")
+}
+
+enum ConsentChannel {
+  COUNTER
+  AGENCY
+  ONLINE
+
+  @@map("consent_channel")
+}
+
+enum PiiField {
+  DOC_NUMBER
+  PHONE
+  EMERGENCY_PHONE
+  EMAIL
+
+  @@map("pii_field")
+}
+
+enum PiiAccessPurpose {
+  SALE
+  BOARDING
+  MANIFEST
+  CUSTOMER_SERVICE
+  DATA_REQUEST
+
+  @@map("pii_access_purpose")
+}
+
+/// Cliente de la empresa (titular del banco de datos). Documento, teléfonos y correo cifrados (AES-256-GCM, con su
+/// versión de clave) y un índice ciego HMAC por empresa para buscar por igualdad. Sin DELETE: la anonimización llega
+/// con las políticas de conservación.
+model Customer {
+  id                       String          @id @default(uuid(7)) @db.Uuid
+  tenantId                 String          @map("tenant_id") @db.Uuid
+  givenNames               String          @map("given_names")
+  lastNames                String          @map("last_names")
+  docType                  CustomerDocType @map("doc_type")
+  docNumberCiphertext      Bytes           @map("doc_number_ciphertext")
+  docNumberBidx            Bytes           @map("doc_number_bidx")
+  nationality              String
+  sex                      CustomerSex
+  birthDate                DateTime?       @map("birth_date") @db.Date
+  phoneCiphertext          Bytes?          @map("phone_ciphertext")
+  phoneBidx                Bytes?          @map("phone_bidx")
+  emergencyPhoneCiphertext Bytes?          @map("emergency_phone_ciphertext")
+  emailCiphertext          Bytes?          @map("email_ciphertext")
+  emailBidx                Bytes?          @map("email_bidx")
+  keyVersion               Int             @map("key_version") @db.SmallInt
+  createdByKind            String          @map("created_by_kind")
+  createdById              String          @map("created_by_id") @db.Uuid
+  createdAt                DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  consents ConsentRecord[]
+  accesses PersonalDataAccessLog[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, docType, docNumberBidx])
+  @@index([tenantId, phoneBidx])
+  @@index([tenantId, emailBidx])
+  @@map("customers")
+}
+
+/// Finalidades del tratamiento (catálogo global de YEBO): base legal y, si es consentimiento, el texto vigente.
+model DataProcessingPurpose {
+  code               String     @id
+  name               String
+  description        String
+  legalBasis         LegalBasis @map("legal_basis")
+  sensitive          Boolean
+  consentText        String?    @map("consent_text")
+  consentTextVersion String?    @map("consent_text_version")
+  sortOrder          Int        @map("sort_order")
+
+  consents ConsentRecord[]
+
+  @@map("data_processing_purposes")
+}
+
+/// Consentimiento de un cliente para una finalidad con base legal «consentimiento». Se revoca, no se borra.
+model ConsentRecord {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  tenantId          String         @map("tenant_id") @db.Uuid
+  customerId        String         @map("customer_id") @db.Uuid
+  purposeCode       String         @map("purpose_code")
+  textVersion       String         @map("text_version")
+  channel           ConsentChannel
+  writtenAcceptance Boolean        @map("written_acceptance")
+  grantedByKind     String         @map("granted_by_kind")
+  grantedById       String         @map("granted_by_id") @db.Uuid
+  grantedAt         DateTime       @default(now()) @map("granted_at") @db.Timestamptz(6)
+  revokedAt         DateTime?      @map("revoked_at") @db.Timestamptz(6)
+  revokedByKind     String?        @map("revoked_by_kind")
+  revokedById       String?        @map("revoked_by_id") @db.Uuid
+
+  tenant   Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customer Customer              @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  purpose  DataProcessingPurpose @relation(fields: [purposeCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, customerId])
+  @@map("consent_records")
+}
+
+/// Cada revelación de un dato personal completo: quién, qué campo, para qué y cuándo. Solo se agrega.
+model PersonalDataAccessLog {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  tenantId   String           @map("tenant_id") @db.Uuid
+  customerId String           @map("customer_id") @db.Uuid
+  field      PiiField
+  purpose    PiiAccessPurpose
+  actorKind  String           @map("actor_kind")
+  actorId    String           @map("actor_id") @db.Uuid
+  accessedAt DateTime         @default(now()) @map("accessed_at") @db.Timestamptz(6)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customer Customer @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, customerId, accessedAt])
+  @@map("personal_data_access_logs")
 }

@@ -10,6 +10,7 @@ import { FaresModule } from './modules/fares/fares.module';
 import { TripsModule } from './modules/trips/trips.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { EquipmentModule } from './modules/equipment/equipment.module';
+import { CustomersModule } from './modules/customers/customers.module';
 import { SiteModule } from './modules/site/site.module';
 import { SupportModule } from './modules/support/support.module';
 import { HealthModule } from './modules/health/health.module';
@@ -37,6 +38,7 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
     TripsModule,
     InventoryModule,
     EquipmentModule,
+    CustomersModule,
   ],
 })
 export class AppModule {}

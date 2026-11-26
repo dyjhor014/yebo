@@ -238,12 +238,15 @@ Fase 6.5 (registro mínimo, F6-Q2): `name`, `tax_id` (RUC de 11 dígitos; único
 ### customers
 `party_kind enum PERSON|COMPANY`, `full_name`, `doc_type?` (catálogo SUNAT 06 de tipos de documento), `doc_number? enc`, `doc_number_bidx?`, `email? enc`, `email_bidx?`, `phone? enc`, `phone_bidx?`, `address? enc`, `birth_date?` (solo si una norma lo exige), `nationality?`, `anonymized_at?`. UNIQUE parcial (tenant_id, doc_type, doc_number_bidx) WHERE doc_number_bidx IS NOT NULL.
 
+**Implementado en la Fase 8.1** (personas; `party_kind` y la dirección llegan cuando se vendan servicios a empresas): `given_names`, `last_names`, `doc_type enum DNI|CE|PASSPORT|CPP|BIRTH_CERT`, `doc_number_ciphertext bytea` + `doc_number_bidx bytea` (HMAC-SHA256 por empresa y campo, clave `BLIND_INDEX_KEY`), `nationality` (ISO 3166-1 alfa-2), `sex enum FEMALE|MALE`, `birth_date?`, `phone_ciphertext?` + `phone_bidx?`, `emergency_phone_ciphertext?`, `email_ciphertext?` + `email_bidx?`, `key_version`, `created_by_kind/id`. UNIQUE (tenant_id, doc_type, doc_number_bidx). Sin DELETE. Ver [phase-8-plan](../development/phase-8-plan.md) (8.1).
+
 ### 🌐 data_processing_purpose_catalog / data_processing_purposes / consent_records / data_retention_policies / data_subject_requests / personal_data_access_logs
 - **purposes:** `code`, `description`, `legal_basis enum CONTRACT|LEGAL_OBLIGATION|CONSENT|LEGITIMATE_INTEREST`, `data_categories text[]`, `active`.
 - **consent_records:** `customer_id`, `purpose_id`, `granted bool`, `text_version`, `channel`, `captured_by_membership_id?`, `granted_at`, `revoked_at?`.
 - **retention_policies:** `data_category`, `retention_days`, `action enum ANONYMIZE|DELETE`, `legal_hold_reason?`.
 - **subject_requests:** `customer_id?`, `requester_name`, `type enum ACCESS|RECTIFICATION|CANCELLATION|OPPOSITION`, `status`, `received_at`, `due_at`, `resolution`, `evidence_asset_ids uuid[]`.
 - **access_logs:** `membership_id`, `customer_id`, `field`, `purpose`, `accessed_at`. Append-only, particionada.
+- **Fase 8.1:** `data_processing_purposes` es global (catálogo de YEBO con base legal, `sensitive` y el texto de consentimiento con su versión); `consent_records` (`purpose_code`, `text_version`, `channel`, `written_acceptance`, `granted_by_*`, `revoked_at`/`revoked_by_*`; uno vigente por cliente y finalidad; solo se revoca, por trigger) y `personal_data_access_logs` (`field enum DOC_NUMBER|PHONE|EMERGENCY_PHONE|EMAIL`, `purpose enum SALE|BOARDING|MANIFEST|CUSTOMER_SERVICE|DATA_REQUEST`, `actor_kind/id`; solo INSERT y SELECT, y un trigger que impide UPDATE y DELETE incluso al dueño; aún sin partición). Retención y ARCO: más adelante.
 
 ## 7. Ventas, pagos, caja e impuestos
 

@@ -120,6 +120,14 @@ export const EnvSchema = z
       .refine((v) => Buffer.from(v, 'base64').length === 32, 'debe ser una clave de 32 bytes en base64')
       .optional(),
     FIELD_ENCRYPTION_KEY_VERSION: z.coerce.number().int().min(1).max(32767).default(1),
+    /**
+     * Índice ciego de los datos personales cifrados (Fase 8.1; security §4): clave HMAC-SHA256 de 32 bytes en
+     * base64, distinta de la de cifrado (rotar una no rompe la otra). Obligatoria para el módulo de clientes.
+     */
+    BLIND_INDEX_KEY: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'debe ser una clave de 32 bytes en base64')
+      .optional(),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.LOG_PRETTY) {
