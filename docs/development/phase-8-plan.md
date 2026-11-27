@@ -104,15 +104,15 @@ Autorizada el 2026-11-25 («empieza la 8.1») y aprobada el mismo día (commit `
 - **Mutaciones detectadas:** revelar sin registrar el acceso (fallan 2); índice ciego sin la empresa (falla 1).
 - **Pruebas del esquema actualizadas:** tablas de empresa con RLS, matriz de privilegios (tabla y columna), siembra de permisos y rutas de migración.
 
-## Etapa 8.2 · Reservas y retenciones: en revisión
+## Etapa 8.2 · Reservas y retenciones: aprobada
 
-Autorizada el 2026-11-25 («sí, arranca con la 8.2»).
+Autorizada el 2026-11-25 («sí, arranca con la 8.2») y aprobada el 2026-11-27 (commit `69a47b9`).
 
 | Tema | Decisión |
 |---|---|
 | Módulo | `bookings` (capa L3): `BookingsService` (crear, ver, listar por viaje, anular la retención y ajustes), `BookingExpiryService` (vencer) y su controlador, con el módulo `PASSENGERS`. Contrato `bookings.ts` en `@yebo/contracts` |
 | Reserva | Un viaje, un tramo `[fromSeq, toSeq)` (la parada de origen permite subir y la de destino, bajar), un canal y de 1 a 20 pasajeros. Cada pasajero ocupa **un lugar** (asiento, cama o camarote completo, de una zona de pasajeros) o **un cupo** de una zona por personas (zona libre, hamacas), y siempre **una persona del aforo** de la unidad (ejemplo H). Código de 8 caracteres sin 0, O, 1 ni I |
-| Precio | La tarifa vigente del par, del servicio de pasajeros y de la clase del lugar (la del recurso o la de la zona) **en la fecha del viaje**: la salida de la parada de origen en el calendario de la empresa. Se copia (`fare_id`, `fare_amount`): una tarifa nueva no cambia las reservas hechas. Sin tarifa, 409 con el par y la fecha. **Por revisar:** si prefieres la fecha de la venta |
+| Precio | La tarifa vigente del par, del servicio de pasajeros y de la clase del lugar (la del recurso o la de la zona) **en la fecha del viaje**: la salida de la parada de origen en el calendario de la empresa. Se copia (`fare_id`, `fare_amount`): una tarifa nueva no cambia las reservas hechas. Sin tarifa, 409 con el par y la fecha. Confirmado el 2026-11-27 (P2): la fecha del viaje, no la de la venta |
 | Datos del pasajero (F8-Q3) | Los del cliente de la 8.1 más la edad, que se calcula a la fecha del viaje si se da la fecha de nacimiento (y debe coincidir con la declarada). El documento se copia **cifrado** en la reserva (AAD de su fila). Cada empresa puede exigir la fecha de nacimiento, el teléfono, el teléfono de emergencia y el correo (`passenger_required_fields`). El cliente se reutiliza por documento sin cambiar sus datos (F8-Q4); si no existe, se registra en la misma transacción (dos ventas simultáneas del mismo documento nuevo no chocan) |
 | Menores (F8-Q13) | Menor de 18 años a la fecha del viaje: con quién viaja y su nombre (o «viaja solo»); sin su padre ni su madre, la autorización de viaje (notarial o judicial: número, notaría o juzgado y fecha). Lo comprueban el contrato, el servicio y un CHECK |
 | Infante en brazos (F8-Q11) | Menor de 5 años en el boleto de un adulto (uno por adulto), con sus datos (documento cifrado) y parentesco. Sin lugar; **cuenta en el aforo**. Cobro de la empresa (`infant_fare_amount`, cero por defecto), sumado al del adulto |
@@ -124,7 +124,7 @@ Autorizada el 2026-11-25 («sí, arranca con la 8.2»).
 | Anular | `POST /bookings/{id}/cancel` con motivo: solo una retención vigente; libera sus lugares y guarda quién y por qué. Una confirmada se anula en la 8.4 |
 | Base de datos | Migración `20261125010000_fase8_2_bookings` (reversión en su cabecera): RLS forzado en las cuatro tablas; CHECK de tramo, nombres, cifrado, edad, lugar, montos, menor, gestante, código y ajustes; triggers `bookings_guard` (transiciones; lo demás fijo; no se borra), `booking_items_guard` (nace retenido, consentimiento de la gestante, solo cambia su estado) y `booking_item_infants_guard` (con un adulto; no cambia). `yebo_app`: sin DELETE; UPDATE solo del estado y la anulación. **`yebo_backoffice` no ve reservas** |
 | Permisos y estados | `bookings.manage` (reservar, ver y anular retenciones) y `bookings.configure` (ajustes), en la plantilla Administrador. Reservar: NEW_COMMERCIAL; ver y ajustes (leer): READ; anular la retención: AFTER_SALES (también con la empresa suspendida); cambiar ajustes: CONFIGURE |
-| Fuera de esta etapa | Confirmar con el pago y emitir boletos (8.3); anular o cambiar una confirmada (8.4); descuentos con `sales.discount` (con la venta, 8.3); varias reservas de una misma persona en un viaje (se permite; el manifiesto las mostrará); purga de las claves de idempotencia; viajes privados y mínimo de pasajeros (F7-Q6) |
+| Fuera de esta etapa | Confirmar con el pago y emitir boletos (8.3); anular o cambiar una confirmada (8.4); descuentos con `sales.discount` (con la venta, 8.3); varias reservas de una misma persona en un viaje (se permite, confirmado el 2026-11-27, P7; el manifiesto las mostrará); purga de las claves de idempotencia; viajes privados y mínimo de pasajeros (F7-Q6) |
 
 **Pruebas:**
 - **Integración `bookings.int-spec` (11):** reservar por mostrador, agencia y en línea (retención de 15 minutos, precio, total, documentos enmascarados, edad, menor con su madre, ocupación del tramo y del aforo, cliente reutilizado); idempotencia (repetir, otra petición con la clave, sin clave, un fallo no deja la clave); suite §6 con ventas (30 reservas del mismo asiento a la vez: 1; 25 en la zona libre de 10 con tramos alternos; la misma clave a la vez); lugares (camarote completo, camas ocupadas con su tramo, lugar inexistente, zona de carga, tramo fuera del viaje, sin tarifa, infante en el aforo y con su cobro, aforo lleno sin ocupar nada); precio copiado; datos del pasajero (edad, menores, autorización, infantes, persona repetida, datos exigidos, gestante cifrada con su consentimiento); vencimiento en la venta y con el job, reventa y anulación; reglas de la base (transiciones, columnas fijas, también con el dueño; CHECK del menor; gestante sin consentimiento; infante con un menor; ajustes; nada en claro; el panel de YEBO sin acceso); aislamiento; permisos y estados. Reconciliación del inventario tras cada prueba.
@@ -132,21 +132,21 @@ Autorizada el 2026-11-25 («sí, arranca con la 8.2»).
 - **Mutaciones detectadas:** sin el aforo de la unidad (fallan 3), sin vencer las retenciones del viaje al vender (falla 1) y sin respetar la clave ya tomada (falla 1).
 - **Pruebas del esquema actualizadas:** matriz de privilegios (tabla y columna), siembra de permisos y tablas de empresa. Suite completa de integración en verde.
 
-## Estado y decisiones pendientes (2026-11-25)
+## Estado y decisiones (2026-11-27)
 
 **Estado:**
-- 8.1 aprobada: commits `0fb2fc2` y `1210c24`; migración aplicada a `yebo_dev` (copia previa `~/yebo-backups/yebo_dev-antes-8.1-clientes-20261125212136.dump`).
-- 8.2 implementada **sin commit**, en revisión: integración completa en verde, typecheck, lint y unitarias en verde. Diff en `~/yebo-revision/8.2-diff-contra-1210c24.patch`. Migración `20261125010000_fase8_2_bookings` **sin aplicar** a `yebo_dev`.
+- 8.1 aprobada: commits `0fb2fc2` y `1210c24`; migración aplicada a `yebo_dev`.
+- 8.2 aprobada: commit `69a47b9`; migración aplicada a `yebo_dev` el 2026-11-27 (copia previa `~/yebo-backups/yebo_dev-antes-8.2-reservas-20261127113044.dump`).
 - Rama `fase-8/plan` sin push ni PR.
 
-**Decisiones pendientes del responsable:**
+**Decisiones del responsable (2026-11-27):**
 
-| # | Tema | Propuesta | Alternativa |
-|---|---|---|---|
-| P1 | Aprobar la 8.2 | Commit de la etapa tal como está | Pedir cambios antes del commit |
-| P2 | Fecha de la tarifa y de la edad | La **fecha del viaje** (salida de la parada de origen, calendario de la empresa) | La fecha de la venta |
-| P3 | Migración 8.2 en `yebo_dev` | Aplicarla tras el commit, con copia previa | Esperar |
-| P4 | Empezar la 8.3 (confirmación con pago y boletos) | Tras aprobar la 8.2 | — |
-| P5 | Textos de consentimiento (8.1) | Validarlos con un asesor legal | — |
-| P6 | Tolva con cupo compartido de personas y carga | Dejarla para la Fase 10 | Hacerla en esta fase |
-| P7 | Una misma persona en varias reservas del mismo viaje | Permitirlo (el manifiesto lo mostrará) | Impedirlo al reservar |
+| # | Tema | Decisión |
+|---|---|---|
+| P1 | Aprobar la 8.2 | Aprobada tal como estaba (commit `69a47b9`) |
+| P2 | Fecha de la tarifa y de la edad | La **fecha del viaje** (salida de la parada de origen, calendario de la empresa) |
+| P3 | Migración 8.2 en `yebo_dev` | Aplicada tras el commit, con copia previa |
+| P4 | Empezar la 8.3 (confirmación con pago y boletos) | Autorizada |
+| P5 | Textos de consentimiento (8.1) | **Pendiente:** validarlos con un asesor legal |
+| P6 | Tolva con cupo compartido de personas y carga | Se deja para la Fase 10 |
+| P7 | Una misma persona en varias reservas del mismo viaje | Se permite (el manifiesto lo mostrará) |
