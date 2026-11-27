@@ -272,6 +272,72 @@ export class CustomersService {
   }
 
   // ---------------------------------------------------------------------------------------------------------------
+  // Para la venta (8.2), dentro de su transacción
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /**
+   * El cliente con ese documento (F8-Q4: se reutiliza y sus datos no cambian) o uno nuevo con los datos declarados.
+   * Dos ventas simultáneas del mismo documento nuevo no chocan: la segunda espera y usa el que creó la primera.
+   */
+  async resolveIn(tx: Tx, input: CustomerInput): Promise<string> {
+    const tenantId = this.tenantId();
+    const where = {
+      tenantId_docType_docNumberBidx: {
+        tenantId,
+        docType: input.docType,
+        docNumberBidx: new Uint8Array(this.bidx.of(tenantId, PII.docNumber.column, input.docNumber)),
+      },
+    };
+    const found = await tx.customer.findUnique({ where, select: { id: true } });
+    if (found) return found.id;
+    const id = randomUUID();
+    const actor = this.actor();
+    await tx.customer.createMany({
+      data: [{ id, tenantId, ...this.fields(id, input), createdByKind: actor.kind, createdById: actor.id }],
+      skipDuplicates: true,
+    });
+    const row = await tx.customer.findUnique({ where, select: { id: true } });
+    if (!row) throw new Error('El cliente no quedó registrado');
+    return row.id;
+  }
+
+  /**
+   * Consentimiento vigente del cliente para la finalidad (el que ya tiene o uno nuevo con la versión vigente del texto),
+   * con las mismas reglas que `grantConsent`. Devuelve su id.
+   */
+  async consentIn(tx: Tx, customerId: string, req: GrantConsentRequest): Promise<string> {
+    const active = await tx.consentRecord.findFirst({
+      where: { customerId, purposeCode: req.purposeCode, revokedAt: null },
+      select: { id: true },
+    });
+    const purpose = await tx.dataProcessingPurpose.findUnique({ where: { code: req.purposeCode } });
+    if (!purpose || purpose.legalBasis !== 'CONSENT')
+      throw invalid('Esa finalidad no requiere consentimiento');
+    if (active) return active.id;
+    if (req.textVersion !== purpose.consentTextVersion) {
+      throw invalid('El texto aceptado no es la versión vigente: vuelve a mostrarlo');
+    }
+    if (purpose.sensitive && !req.writtenAcceptance) {
+      throw invalid('Es un dato sensible: el consentimiento debe constar por escrito');
+    }
+    const actor = this.actor();
+    const row = await tx.consentRecord.create({
+      data: {
+        tenantId: this.tenantId(),
+        customerId,
+        purposeCode: purpose.code,
+        textVersion: req.textVersion,
+        channel: req.channel,
+        writtenAcceptance: req.writtenAcceptance,
+        grantedByKind: actor.kind,
+        grantedById: actor.id,
+      },
+      select: { id: true },
+    });
+    return row.id;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
 
   private async find(tx: Tx, id: string): Promise<Row> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();

@@ -21,6 +21,8 @@ export const ErrorCode = z.enum([
   'RESOURCE_UNAVAILABLE',
   /** Fase 7.4: un cupo por cantidad (zona, bodega, aforo) no alcanza en algún tramo (capacity-and-inventory §4). */
   'CAPACITY_EXCEEDED',
+  /** Fase 8.2: la misma `Idempotency-Key` ya se usó con otros datos (422). */
+  'IDEMPOTENCY_KEY_REUSED',
   'PAYLOAD_TOO_LARGE',
   'RATE_LIMITED',
   'SERVICE_UNAVAILABLE',

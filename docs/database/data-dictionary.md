@@ -33,7 +33,7 @@ Los `enum` son cerrados; los `→ catálogo` son tablas extensibles.
 `tenant_id → tenants`, `host citext UNIQUE`, `kind enum SUBDOMAIN|CUSTOM`, `is_primary bool` (único parcial por tenant), `verification_status enum PENDING|VERIFIED|FAILED`, `verified_at?`.
 
 ### tenant_settings (1:1)
-`require_delivery_pin bool NOT NULL DEFAULT false` · `delivery_pin_max_attempts int DEFAULT 5` · `booking_hold_minutes int` · `allow_partial_payments bool` · `require_recipient_id_on_delivery bool` · `exceptional_delivery_enabled bool DEFAULT false` · `exceptional_delivery_second_approval_threshold numeric(14,2)?` · `exceptional_delivery_required_evidence text[]` · `public_tracking_show_recipient_initials bool` · `settings jsonb` (resto, validado por esquema). PK `tenant_id`. Valores iniciales del alta en [phase-4-plan](../development/phase-4-plan.md) (4.3a).
+`require_delivery_pin bool NOT NULL DEFAULT false` · `delivery_pin_max_attempts int DEFAULT 5` · `booking_hold_minutes int` (5 a 60 desde la Fase 8.2) · `passenger_required_fields text[]` (8.2: datos opcionales del pasajero que la empresa exige) · `infant_fare_amount numeric(14,2) DEFAULT 0` (8.2) · `allow_partial_payments bool` · `require_recipient_id_on_delivery bool` · `exceptional_delivery_enabled bool DEFAULT false` · `exceptional_delivery_second_approval_threshold numeric(14,2)?` · `exceptional_delivery_required_evidence text[]` · `public_tracking_show_recipient_initials bool` · `settings jsonb` (resto, validado por esquema). PK `tenant_id`. Valores iniciales del alta en [phase-4-plan](../development/phase-4-plan.md) (4.3a).
 
 ### tenant_services
 `modality enum LAND|RIVER` · `service enum PASSENGER|PARCEL|CARGO|VEHICLE_TRANSPORT` · `enabled bool`. UNIQUE (tenant_id, modality, service). Nuevas modalidades = nuevo valor del enum vía migración (decisión consciente: la modalidad cambia reglas de negocio). Un módulo de servicio del plan solo es efectivo si la empresa opera ese servicio (multitenancy §6).
@@ -298,8 +298,15 @@ Copia de líneas fiscales (código, descripción, cantidad, valor unitario, afec
 ### bookings
 `code`, `sale_id?`, `channel_id`, `agency_id?`, `contact_snapshot snap`, `status enum HOLD|CONFIRMED|CANCELLED|EXPIRED`, `hold_expires_at?`, `idempotency_key?`.
 
+> **Fase 8.2 (implementado):** `code` (8 caracteres sin 0, O, 1 ni I; UNIQUE por empresa), `channel_id`, `status`, `hold_expires_at` (obligatorio en HOLD), `currency` (PEN), `total_amount`, `created_by_kind/id`, `expired_at?`, `cancelled_at?`, `cancelled_by_kind/id?`, `cancel_reason?`. La agencia sale del canal; la venta (`sale_id`) y el contacto llegan con el pago (8.3). La idempotencia va en `idempotency_keys`. Trigger `bookings_guard`: HOLD → EXPIRED | CANCELLED | CONFIRMED y CONFIRMED → CANCELLED; lo demás no cambia; no se borra.
+
 ### booking_items
 `booking_id`, `trip_id`, `origin_seq int`, `destination_seq int` (`CHECK origin_seq < destination_seq`), `customer_id?`, `passenger_snapshot snap` (nombre, documento, nacionalidad, menor de edad), `price_class_code`, `fare_snapshot snap`, `amount`, `status enum HELD|CONFIRMED|CANCELLED|EXPIRED`.
+
+> **Fase 8.2 (implementado):** la copia del pasajero va en columnas, no en `snap`: nombres, apellidos, tipo de documento, `doc_number_ciphertext` (cifrado, AAD `booking_items.doc_number:{id}`), nacionalidad, sexo, `birth_date?` y `age` (a la fecha del viaje). `customer_id` obligatorio (F8-Q4). Lugar: `resource_code` o `zone_code` (uno de los dos). Tarifa: `fare_id`, `fare_amount` (copiado), `infant_amount` y `amount` = suma. Menor (F8-Q13): `companion_relationship`, `companion_name?` y la autorización de viaje (`authorization_kind`, `_number`, `_issuer`, `_date`) cuando no viaja con su padre o su madre (CHECK). Gestante (F8-Q12): `care_ciphertext` (cifrado) con `care_consent_id` (consentimiento escrito vigente, por trigger). Solo cambia `status`. Es el titular (`BOOKING_ITEM`) de sus asignaciones.
+
+### booking_item_infants (Fase 8.2)
+Infante en brazos (F8-Q11): `booking_item_id` (UNIQUE: uno por pasajero), `customer_id`, la misma copia de datos con el documento cifrado, `age` (0 a 4) y `relationship`. Solo con un adulto retenido (trigger); no cambia. Cuenta en el aforo de la unidad.
 
 ### tickets
 `booking_item_id`, `code`, `status enum ISSUED|CHECKED_IN|BOARDED|COMPLETED|NO_SHOW|CANCELLED|REFUNDED|EXCHANGED`, `qr_payload_version`, `qr_signature`, `issued_at`, `replaced_by_ticket_id?`. Índice único parcial: 1 ticket vigente por `booking_item_id`.
@@ -400,6 +407,8 @@ PK (`consumer`, `event_id`). Idempotencia de consumidores.
 
 ### idempotency_keys
 `scope`, `key`, `request_hash`, `response_status?`, `response_body jsonb?`, `locked_until?`, `expires_at`. UNIQUE (tenant_id, scope, key).
+
+> **Fase 8.2 (implementado):** `scope`, `key`, `request_hash` (SHA-256 de la petición normalizada) y `resource_id`. Se inserta en la **misma transacción** que el efecto (`INSERT … ON CONFLICT DO NOTHING`): un reintento simultáneo espera a la primera; si esta falla, no queda clave. El reintento con los mismos datos devuelve el recurso; con otros, 422. Sin `response_body` (no se guardan datos personales), sin `locked_until` ni vencimiento: la purga llegará con su job.
 
 ### sync_operations
 `device_id`, `client_op_id`, `type`, `payload jsonb`, `client_occurred_at`, `status enum RECEIVED|APPLIED|CONFLICT|REJECTED`, `conflict_detail?`, `applied_at?`. UNIQUE (device_id, client_op_id).

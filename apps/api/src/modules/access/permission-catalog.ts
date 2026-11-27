@@ -118,6 +118,17 @@ export const PERMISSION_CATALOG = {
     description:
       'Ver completos el documento, los teléfonos y el correo de un cliente (cada acceso queda registrado)',
   },
+  // Fase 8.2: reservas y retenciones (venta de pasajes; las rutas exigen además el módulo PASSENGERS).
+  'bookings.manage': {
+    module: 'PASSENGERS',
+    sensitive: false,
+    description: 'Reservar pasajes (retener lugares), ver las reservas y anular sus retenciones',
+  },
+  'bookings.configure': {
+    module: 'PASSENGERS',
+    sensitive: false,
+    description: 'Configurar la venta de pasajes: tiempo de retención, datos exigidos y cobro del infante',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

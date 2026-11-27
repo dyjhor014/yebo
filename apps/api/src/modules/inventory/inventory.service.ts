@@ -31,6 +31,29 @@ export interface AllocationResult {
   poolAllocationIds: string[];
 }
 
+/** Lo que ocupa cada titular de una asignación por lotes. */
+export interface HolderDemand {
+  holderId: string;
+  resourceCodes?: string[];
+  pools?: { poolId: string; quantity: number }[];
+}
+
+/**
+ * Asignación de varios titulares a la vez (p. ej., los pasajeros de una reserva): mismo viaje, tramo, tipo de titular y
+ * vencimiento. Todo o nada, con los candados de TODOS los recursos en orden de id y luego los contadores en el orden
+ * global `(pool_id, segment_seq)`: asignar titular por titular en una transacción podría interbloquearse con otra venta.
+ */
+export interface BatchAllocationRequest {
+  tripId: string;
+  fromSeq: number;
+  toSeq: number;
+  holderType: HolderType;
+  holdExpiresAt?: Date | null;
+  holders: HolderDemand[];
+}
+
+type Segment = { seq: number; from: string; to: string };
+
 const DIMENSION_NAME: Record<string, string> = {
   PERSONS: 'personas',
   UNITS: 'unidades',
@@ -72,6 +95,19 @@ export class InventoryService {
 
   /** Asigna dentro de la transacción del llamador (p. ej., junto con el bloqueo o la reserva que es su titular). */
   async allocateIn(tx: Tx, req: AllocationRequest): Promise<AllocationResult> {
+    const results = await this.allocateBatchIn(tx, {
+      tripId: req.tripId,
+      fromSeq: req.fromSeq,
+      toSeq: req.toSeq,
+      holderType: req.holderType,
+      holdExpiresAt: req.holdExpiresAt ?? null,
+      holders: [{ holderId: req.holderId, resourceCodes: req.resourceCodes, pools: req.pools }],
+    });
+    return results.get(req.holderId) ?? { resourceIds: [], poolAllocationIds: [] };
+  }
+
+  /** Varios titulares en la transacción del llamador (BatchAllocationRequest). Devuelve lo asignado a cada uno. */
+  async allocateBatchIn(tx: Tx, req: BatchAllocationRequest): Promise<Map<string, AllocationResult>> {
     const status = req.holdExpiresAt ? 'HELD' : 'CONFIRMED';
     if (req.holdExpiresAt && req.holdExpiresAt <= this.ctx.now()) {
       throw invalid('El vencimiento es posterior a este momento');
@@ -80,11 +116,16 @@ export class InventoryService {
     if (!(req.fromSeq >= 0 && req.fromSeq < req.toSeq && req.toSeq <= segments.length)) {
       throw invalid('Ese tramo no es del viaje');
     }
-    const resourceIds = req.resourceCodes?.length
-      ? await this.allocateResources(tx, req, status, segments)
-      : [];
-    const poolAllocationIds = req.pools?.length ? await this.allocatePools(tx, req, status, segments) : [];
-    return { resourceIds, poolAllocationIds };
+    const results = new Map<string, AllocationResult>(
+      req.holders.map((h) => [h.holderId, { resourceIds: [], poolAllocationIds: [] }]),
+    );
+    if (req.holders.some((h) => h.resourceCodes?.length)) {
+      await this.allocateResources(tx, req, status, segments, results);
+    }
+    if (req.holders.some((h) => h.pools?.length)) {
+      await this.allocatePools(tx, req, status, segments, results);
+    }
+    return results;
   }
 
   /** Libera todo lo asignado a los titulares (recursos y cupos), en su propia transacción. */
@@ -222,7 +263,7 @@ export class InventoryService {
   // ---------------------------------------------------------------------------------------------------------------
 
   /** El viaje, bloqueado en modo compartido, a la venta; devuelve sus tramos. */
-  private async lockTripForSale(tx: Tx, tripId: string) {
+  private async lockTripForSale(tx: Tx, tripId: string): Promise<Segment[]> {
     if (!UUID.safeParse(tripId).success) throw NOT_FOUND();
     const [trip] = await tx.$queryRaw<{ status: string }[]>`
       SELECT status::text AS status FROM trips WHERE id = ${tripId}::uuid FOR SHARE`;
@@ -233,7 +274,7 @@ export class InventoryService {
     return this.segments(tx, tripId);
   }
 
-  private async segments(tx: Tx, tripId: string) {
+  private async segments(tx: Tx, tripId: string): Promise<Segment[]> {
     const stops = await tx.tripStop.findMany({
       where: { tripId },
       orderBy: { seq: 'asc' },
@@ -248,11 +289,20 @@ export class InventoryService {
 
   private async allocateResources(
     tx: Tx,
-    req: AllocationRequest,
+    req: BatchAllocationRequest,
     status: 'HELD' | 'CONFIRMED',
-    segments: { seq: number; from: string; to: string }[],
-  ): Promise<string[]> {
-    const codes = [...new Set(req.resourceCodes ?? [])];
+    segments: Segment[],
+    results: Map<string, AllocationResult>,
+  ): Promise<void> {
+    // Código pedido → titular. Un mismo código en dos titulares es un error del llamador.
+    const ownerOf = new Map<string, string>();
+    for (const h of req.holders) {
+      for (const code of new Set(h.resourceCodes ?? [])) {
+        if (ownerOf.has(code)) throw invalid(`${code} aparece dos veces`);
+        ownerOf.set(code, h.holderId);
+      }
+    }
+    const codes = [...ownerOf.keys()];
     const selected = await tx.$queryRaw<{ id: string; code: string }[]>`
       SELECT id::text, code FROM trip_resources WHERE trip_id = ${req.tripId}::uuid AND code = ANY(${codes}::text[])`;
     if (selected.length !== codes.length) {
@@ -263,9 +313,18 @@ export class InventoryService {
       SELECT id::text, code, parent_trip_resource_id::text AS parent FROM trip_resources
        WHERE trip_id = ${req.tripId}::uuid AND parent_trip_resource_id = ANY(${selected.map((r) => r.id)}::uuid[])`;
     const parents = new Set(children.map((c) => c.parent));
-    // Sin duplicados: pedir un camarote y una de sus camas no asigna la cama dos veces.
-    const leaves = new Map<string, string>();
-    for (const r of [...selected.filter((r) => !parents.has(r.id)), ...children]) leaves.set(r.id, r.code);
+    const codeOfId = new Map(selected.map((r) => [r.id, r.code]));
+    // Hojas con su titular. Pedir un camarote y una de sus camas no asigna la cama dos veces (mismo titular); en dos
+    // titulares distintos es un error.
+    const leaves = new Map<string, { code: string; holderId: string }>();
+    const add = (id: string, code: string, holderId: string) => {
+      const prev = leaves.get(id);
+      if (prev && prev.holderId !== holderId) throw invalid(`${code} aparece dos veces`);
+      leaves.set(id, { code, holderId });
+    };
+    for (const r of selected.filter((r) => !parents.has(r.id)))
+      add(r.id, r.code, ownerOf.get(r.code) as string);
+    for (const c of children) add(c.id, c.code, ownerOf.get(codeOfId.get(c.parent) as string) as string);
     const ids = [...leaves.keys()].sort();
     // ADR-026: las asignaciones que compiten por un recurso esperan aquí, en orden, y no dentro del índice GIST.
     for (const id of ids)
@@ -281,35 +340,44 @@ export class InventoryService {
        GROUP BY r.code
        ORDER BY lo, hi, r.code`;
     if (busy.length > 0) throw unavailableBySegment(busy, segments);
+    const holders = ids.map((id) => leaves.get(id)?.holderId as string);
     try {
       await tx.$executeRaw`
         INSERT INTO resource_allocations (id, tenant_id, trip_id, trip_resource_id, stop_range, status,
                                           hold_expires_at, holder_type, holder_id)
         SELECT gen_random_uuid(), ${this.ctx.tenantId()}::uuid, ${req.tripId}::uuid, rid,
                int4range(${req.fromSeq}::int, ${req.toSeq}::int), ${status}::allocation_status,
-               ${req.holdExpiresAt ?? null}::timestamptz, ${req.holderType}::allocation_holder, ${req.holderId}::uuid
-          FROM unnest(${ids}::uuid[]) AS t(rid)`;
+               ${req.holdExpiresAt ?? null}::timestamptz, ${req.holderType}::allocation_holder, hid
+          FROM unnest(${ids}::uuid[], ${holders}::uuid[]) AS t(rid, hid)`;
     } catch (e) {
       // La exclusión es la garantía final (p. ej., una retención que venció justo después del aviso previo).
       if (isPg(e, '23P01') || isPg(e, 'resource_no_overlap'))
         throw unavailable(
-          [...leaves.values()].sort(),
+          [...leaves.values()].map((l) => l.code).sort(),
           `entre ${segments[req.fromSeq]?.from} y ${segments[req.toSeq - 1]?.to}`,
         );
       throw e;
     }
-    return ids;
+    ids.forEach((id, i) => results.get(holders[i] as string)?.resourceIds.push(id));
   }
 
   private async allocatePools(
     tx: Tx,
-    req: AllocationRequest,
+    req: BatchAllocationRequest,
     status: 'HELD' | 'CONFIRMED',
-    segments: { seq: number; from: string; to: string }[],
-  ): Promise<string[]> {
-    // Un mismo pool pedido dos veces se suma en una sola demanda.
+    segments: Segment[],
+    results: Map<string, AllocationResult>,
+  ): Promise<void> {
+    // Demanda por titular y pool (un mismo pool pedido dos veces se suma) y demanda total por pool.
+    const perHolder = new Map<string, number>();
     const byPool = new Map<string, number>();
-    for (const d of req.pools ?? []) byPool.set(d.poolId, (byPool.get(d.poolId) ?? 0) + d.quantity);
+    for (const h of req.holders) {
+      for (const d of h.pools ?? []) {
+        const key = `${h.holderId}|${d.poolId}`;
+        perHolder.set(key, (perHolder.get(key) ?? 0) + d.quantity);
+        byPool.set(d.poolId, (byPool.get(d.poolId) ?? 0) + d.quantity);
+      }
+    }
     const demands = [...byPool].sort(([a], [b]) => a.localeCompare(b));
     const poolIds = demands.map(([id]) => id);
     const quantities = demands.map(([, q]) => String(q));
@@ -358,23 +426,28 @@ export class InventoryService {
       }
       throw e;
     }
-    // 4) Registro de cada asignación, para liberarla exactamente.
-    const rows = await tx.$queryRaw<{ id: string }[]>`
+    // 4) Registro de cada asignación (una por titular y pool), para liberarla exactamente.
+    const rowsIn = [...perHolder].map(([key, qty]) => {
+      const [holderId, poolId] = key.split('|') as [string, string];
+      return { holderId, poolId, qty: String(qty) };
+    });
+    const rows = await tx.$queryRaw<{ id: string; holder_id: string }[]>`
       INSERT INTO pool_allocations (id, tenant_id, pool_id, stop_range, quantity, status, hold_expires_at,
                                     holder_type, holder_id)
       SELECT gen_random_uuid(), ${this.ctx.tenantId()}::uuid, pid, int4range(${req.fromSeq}::int, ${req.toSeq}::int), qty,
              ${status}::allocation_status, ${req.holdExpiresAt ?? null}::timestamptz,
-             ${req.holderType}::allocation_holder, ${req.holderId}::uuid
-        FROM unnest(${poolIds}::uuid[], ${quantities}::numeric[]) AS t(pid, qty)
-      RETURNING id::text`;
-    return rows.map((r) => r.id);
+             ${req.holderType}::allocation_holder, hid
+        FROM unnest(${rowsIn.map((r) => r.poolId)}::uuid[], ${rowsIn.map((r) => r.qty)}::numeric[],
+                    ${rowsIn.map((r) => r.holderId)}::uuid[]) AS t(pid, qty, hid)
+      RETURNING id::text, holder_id::text`;
+    for (const r of rows) results.get(r.holder_id)?.poolAllocationIds.push(r.id);
   }
 
   /**
    * Ejemplo C: libera, enteras, las retenciones vencidas que ocupan los recursos o cupos pedidos, en su propia
    * transacción. Quien asigna dentro de su transacción (allocateIn) la llama antes.
    */
-  async releaseExpired(req: AllocationRequest): Promise<void> {
+  async releaseExpired(req: Pick<AllocationRequest, 'tripId' | 'resourceCodes' | 'pools'>): Promise<void> {
     const codes = req.resourceCodes ?? [];
     const poolIds = (req.pools ?? []).map((p) => p.poolId).filter((id) => UUID.safeParse(id).success);
     if ((codes.length === 0 && poolIds.length === 0) || !UUID.safeParse(req.tripId).success) return;

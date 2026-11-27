@@ -41,6 +41,10 @@ export const TENANT_SCOPED_MODELS: ReadonlySet<string> = new Set<string>([
   'Customer',
   'ConsentRecord',
   'PersonalDataAccessLog',
+  'IdempotencyKey',
+  'Booking',
+  'BookingItem',
+  'BookingItemInfant',
   'VehicleType',
   'Vehicle',
   'VehicleDocument',
@@ -138,6 +142,10 @@ export const TENANT_SCOPED_TABLES: readonly string[] = [
   'customers',
   'consent_records',
   'personal_data_access_logs',
+  'idempotency_keys',
+  'bookings',
+  'booking_items',
+  'booking_item_infants',
 ];
 
 /**
