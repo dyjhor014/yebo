@@ -206,6 +206,41 @@ Autorizada el 2026-11-28 (P17) y aprobada el 2026-11-29 (P21).
 - **Mutaciones detectadas (12; además, al revertir: no presentados sin devolver, sin permiso propio y la primera en vez de la última):** sin candado del boleto, boleto de otro viaje, denegado como no presentado, salida real que no cierra la venta, sin bloquear el viaje al confirmar, sin la ventana de 24 horas, atención con consentimiento revocado, manifiesto con quien no embarcó y sin registro de accesos. (La del manifiesto sobrevivía al principio: se añadió el caso del pasajero denegado.)
 - **Ajustadas:** dos aserciones de `trips.int-spec` (mensaje del viaje terminado y un cambio real de hora), y las matrices de privilegios y permisos. Suite completa: 42 archivos, 548 pruebas.
 
+## Etapa 8.6 · Pantallas: maqueta aprobada
+
+Autorizada el 2026-11-29 (P22): primero la maqueta y la inspección de librerías. En el lienzo de la [maqueta 7.5](https://claude.ai/artifact/M9KUCDqKirchiFHpUs13C5) (privada), una fila nueva «8.6 · Venta, boletos, embarque y manifiesto» con ocho piezas:
+
+1. **Vender pasaje** (interactiva): viaje y tramo, lugares en el plano (asientos, camas y cupos), pasajeros (cliente ya registrado, infante, gestante con consentimiento, menor con acompañante y autorización), pago con varios medios y el tiempo de la retención, y boletos. El resumen acompaña todo el proceso.
+2. **Reservas y boletos** (interactiva): reservas del viaje y detalle con reimprimir, cambiar y anular (confirmación con lo que pasa con el dinero).
+3. **Embarque del viaje** (interactiva): paradas con horas y conteos, **confirmación de la salida** con los nombres de quienes quedarán no presentados, revertir la última hora, pasajeros, lista de atención y manifiesto por versiones.
+4. **Embarque en el celular** (interactiva, 390 × 844): cámara, boleto válido con equipaje, rechazo con su motivo y búsqueda por documento.
+5. **Ajustes de venta:** retención, margen del mostrador, datos exigidos e infante.
+6. **Boleto de 80 mm**, 7. **boleto A4** y 8. **manifiesto A4 horizontal**. El QR de la maqueta es una muestra sin valor.
+
+**Revisión con Impeccable** (solo `detect`, telemetría apagada) y propia:
+- **Detector:** 8 avisos de «fuente demasiado usada» por Inter (falso positivo: es la tipografía de la marca). 3 de interlineado en el manifiesto, **corregidos**.
+- **Contraste:** 18 pares; texto entre 5,00:1 y 16,24:1 y borde de los campos en 3,09:1 (mínimo 3:1).
+- **Revisión visual sobre capturas** (17 estados, y las cinco de escritorio a 390 px sin desbordar): **corregidos** el infante que faltaba en la venta, la confirmación de la salida lejos de su botón, botones sin separación y un título ambiguo.
+
+**Librerías inspeccionadas (nada instalado):** paquetes descargados a una carpeta temporal, sin ejecutar scripts.
+
+| Paquete | Para qué | Resultado |
+|---|---|---|
+| **`qr` 0.7.2** (MIT o Apache-2.0) | Dibujar **y** leer | **Recomendada.** Sin dependencias ni scripts de instalación; publicada con atestación de procedencia (SLSA); sin avisos en OSV; sin red, `eval` ni almacenamiento en el código. 5,4 KB para dibujar y 7,3 KB para leer (dato de su documentación, comprimido). Leyó 10 de 10 un QR del tamaño real, también con ruido fuerte (1 a 3 ms) |
+| `uqr` 0.1.3 (MIT) | Solo dibujar | Correcta y pequeña, sin atestación; haría falta otra para leer |
+| `jsqr` 1.4.0 (Apache-2.0) | Solo leer | 56 KB, 6 de 10 con ruido fuerte y 15 a 28 ms |
+| `lean-qr` 2.7.4 (MIT) | Solo dibujar | 3,5 KB; haría falta otra para leer |
+| `zxing-wasm`, `@zxing/library` | Leer | De 3,5 a 11,9 MB sin empaquetar: desproporcionadas |
+
+- **Tamaño del QR:** la carga real tiene 369 caracteres: 77 × 77 módulos con corrección media. A 4 puntos por módulo en una térmica de 203 ppp son unos 42 mm: cabe en el rollo de 80 mm (72 mm útiles).
+- **Cámara:** exige HTTPS (en local, `pnpm https:up`) y el permiso del navegador; sin él, se busca por documento. La imagen se procesa en el celular y no se envía.
+
+**Boleto con la identidad YEBO (2026-11-29, a pedido del responsable):** el diseño de `identidad/YEBO — Boleto de transporte.pdf` (horizontal con talón de QR y celular) reemplaza las piezas 6 y 7. Con el **isotipo oficial** (`identidad/brand/yebo-isotipo.svg`, idéntico al de la aplicación), porque el PDF traía otro símbolo. Cinco piezas: **digital** (PC: boleto horizontal; con menos de 900 px cambia al modo celular), **celular**, **PDF A4** (boleto recortable e itinerario), **térmica 80 mm** (176 × 80, girada) y **térmica 58 mm**. Las térmicas van en blanco y negro sin manchas grandes: el azul sólido se imprime mal en papel térmico. Corregidos del PDF: textos encimados y que rozaban el talón, y letra menor de 12 px. El logo de la empresa es un espacio reservado. El isotipo se agregó también al carril del panel y al manifiesto. Detector: 3 avisos que se aceptan en las térmicas (espaciado uniforme, talón e interlineado de 1,25 por el alto del rollo) y la fuente de marca. Contraste nuevo: de 6,38:1 a 13,31:1.
+
+**Para el código (8.6b):** la vista del boleto suma modalidad, embarcación y matrícula, llegada y duración, razón social y RUC, y el logo de la empresa (ya existe en su sitio).
+
+**División propuesta del código:** 8.6a venta y ajustes; 8.6b reservas, cambio, anulación y boletos impresos; 8.6c embarque (escritorio y celular) y manifiesto. Cada una con sus E2E (axe, teclado, modo oscuro y celular) y su revisión.
+
 ## Estado y decisiones (2026-11-29)
 
 **Estado:**
@@ -213,7 +248,8 @@ Autorizada el 2026-11-28 (P17) y aprobada el 2026-11-29 (P21).
 - 8.2 aprobada: commits `69a47b9` y `bff5488`; migración aplicada a `yebo_dev` el 2026-11-27 (copia previa `~/yebo-backups/yebo_dev-antes-8.2-reservas-20261127113044.dump`).
 - 8.3 aprobada: commit `82e303f`; migraciones `20261127010000_fase8_3_tickets` y `20261128010000_fase8_3_departure_cutoff` aplicadas a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.3-boletos-20261128232431.dump`).
 - 8.4 aprobada: commit `35683df`; migración aplicada a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.4-cambios-20261128235715.dump`).
-- 8.5 implementada **sin commit**, en revisión. Migración `20261129010000_fase8_5_boarding` **sin aplicar** a `yebo_dev`.
+- 8.5 aprobada: commit `e0af062`; migraciones `20261129010000_fase8_5_boarding` y `20261129020000_fase8_5_revert_times` aplicadas a `yebo_dev` el 2026-11-29 (copia previa `~/yebo-backups/yebo_dev-antes-8.5-embarque-20261129003522.dump`).
+- 8.6: maqueta publicada y librerías inspeccionadas, aprobadas el 2026-11-29; 8.6a (venta y ajustes) en curso.
 - Rama `fase-8/plan` sin push ni PR.
 
 **Decisiones del responsable (2026-11-27):**
@@ -258,3 +294,15 @@ Autorizada el 2026-11-28 (P17) y aprobada el 2026-11-29 (P21).
 | P20 | Tripulación en el manifiesto | Se escribe al emitir |
 | P21 | Aprobar la 8.5 y aplicar sus migraciones a `yebo_dev` | Aprobada; copia previa |
 | P22 | Empezar la 8.6 (pantallas) | Autorizada: primero la maqueta con Impeccable y la inspección de librerías |
+
+**Decisiones de la 8.6 (responsable, 2026-11-29, «aprobado todo»):**
+
+| # | Tema | Decisión |
+|---|---|---|
+| P23 | Maqueta de la 8.6 | Aprobada (con el boleto rehecho y el isotipo oficial) |
+| P24 | Librería de QR | `qr` 0.7.2, versión fija (se instala en la 8.6b, donde se usa) |
+| P25 | Buscar una reserva o boleto por código o documento, sin saber el viaje | Se agrega a la API en la 8.6b |
+| P26 | Empezar el código por la 8.6a | Autorizada |
+| P27 | Cómo llega el boleto digital al pasajero | Página pública en el dominio de la empresa, con un enlace largo imposible de adivinar (no el código impreso), en la 8.6b |
+| P28 | Qué lleva el QR | La carga firmada para el embarque; «Código para el embarque» |
+| P29 | Códigos visibles | Boleto `YB-H4T9K-X2MPA` (agrupado); reserva corta al azar |
