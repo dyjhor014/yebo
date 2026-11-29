@@ -1057,7 +1057,9 @@ describe('Fase 8.3 · confirmación con pago y boletos', () => {
     // yebo_app no cambia ni borra montos, pagos ni boletos.
     expect(await run(`UPDATE sales SET total = 1 WHERE id = $1`, [done.sale.id])).toBe('42501');
     expect(await run(`UPDATE payments SET amount = 1`)).toBe('42501');
-    expect(await run(`UPDATE tickets SET status = 'CANCELLED'`)).toBe('42501');
+    expect(await run(`UPDATE tickets SET code = 'ZZZZZZZZZZ'`)).toBe('42501');
+    // Desde la 8.4 sí anula boletos, pero no el de un pasajero confirmado (trigger).
+    expect(await run(`UPDATE tickets SET status = 'CANCELLED'`)).toBe('23514');
     expect(await run(`DELETE FROM tickets`)).toBe('42501');
     expect(await run(`UPDATE ticket_signing_keys SET status = 'RETIRED', retired_at = now()`)).toBe('42501');
     // La venta de la reserva solo se pone al confirmar.

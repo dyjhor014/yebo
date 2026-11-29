@@ -100,6 +100,8 @@ export const SaleViewSchema = z.object({
   discountTotal: z.string(),
   total: z.string(),
   paidTotal: z.string(),
+  /** Fase 8.4: importe de las líneas anuladas (sin contar las que pasaron a otra por un cambio); sin reembolso aún. */
+  cancelledTotal: z.string(),
   payments: z.array(PaymentViewSchema),
   createdAt: z.string(),
 });

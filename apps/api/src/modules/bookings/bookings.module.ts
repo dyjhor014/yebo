@@ -7,8 +7,10 @@ import { InventoryModule } from '../inventory/inventory.module';
 import { SalesModule } from '../sales/sales.module';
 import { TicketsModule } from '../tickets/tickets.module';
 import { TenancyModule } from '../tenancy/tenancy.module';
+import { BookingChangesService } from './booking-changes.service';
 import { BookingExpiryRunner } from './booking-expiry.runner';
 import { BookingExpiryService } from './booking-expiry.service';
+import { BookingPlanner } from './booking-planner.service';
 import { BookingsService } from './bookings.service';
 import { BookingsController } from './http/bookings.controller';
 
@@ -21,7 +23,15 @@ import { BookingsController } from './http/bookings.controller';
 @Module({
   imports: [PermissionsModule, InventoryModule, CustomersModule, TenancyModule, SalesModule, TicketsModule],
   controllers: [BookingsController],
-  providers: [BookingsService, BookingExpiryService, BookingExpiryRunner, FleetContext, FieldEncryption],
+  providers: [
+    BookingsService,
+    BookingChangesService,
+    BookingPlanner,
+    BookingExpiryService,
+    BookingExpiryRunner,
+    FleetContext,
+    FieldEncryption,
+  ],
   exports: [BookingsService],
 })
 export class BookingsModule {}

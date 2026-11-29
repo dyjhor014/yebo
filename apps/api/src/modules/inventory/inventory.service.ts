@@ -52,6 +52,7 @@ export interface BatchAllocationRequest {
   holders: HolderDemand[];
 }
 
+type PoolAllocationRow = { id: string; pool_id: string; lo: number; hi: number; qty: string };
 type Segment = { seq: number; from: string; to: string };
 
 const DIMENSION_NAME: Record<string, string> = {
@@ -139,32 +140,89 @@ export class InventoryService {
    */
   async releaseIn(tx: Tx, holderIds: string[], onlyExpired: boolean): Promise<void> {
     if (holderIds.length === 0) return;
+    await this.releaseResources(tx, holderIds, onlyExpired);
+    await this.releasePools(tx, holderIds, onlyExpired);
+  }
+
+  private async releaseResources(tx: Tx, holderIds: string[], onlyExpired: boolean): Promise<void> {
     const now = this.ctx.now();
     await tx.$executeRaw`
       UPDATE resource_allocations SET status = 'RELEASED', released_at = ${now}
        WHERE holder_id = ANY(${holderIds}::uuid[]) AND status <> 'RELEASED'
          AND (NOT ${onlyExpired} OR (status = 'HELD' AND hold_expires_at < ${now}))`;
-    const allocations = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id::text FROM pool_allocations
+  }
+
+  private async releasePools(tx: Tx, holderIds: string[], onlyExpired: boolean): Promise<void> {
+    const now = this.ctx.now();
+    const allocations = await tx.$queryRaw<PoolAllocationRow[]>`
+      SELECT id::text, pool_id::text, lower(stop_range)::int AS lo, upper(stop_range)::int AS hi, quantity::text AS qty
+        FROM pool_allocations
        WHERE holder_id = ANY(${holderIds}::uuid[]) AND status <> 'RELEASED'
          AND (NOT ${onlyExpired} OR (status = 'HELD' AND hold_expires_at < ${now}))`;
     if (allocations.length === 0) return;
-    const ids = allocations.map((a) => a.id);
-    await tx.$queryRaw`
-      SELECT 1 FROM trip_pool_segment_usage u
-       WHERE EXISTS (SELECT 1 FROM pool_allocations a
-                      WHERE a.id = ANY(${ids}::uuid[]) AND a.pool_id = u.pool_id AND a.stop_range @> u.segment_seq)
-       ORDER BY u.pool_id, u.segment_seq FOR UPDATE`;
+    await this.lockCounters(tx, allocations);
+    // Los tramos se arman aquí y se entra por la clave primaria: unir con las asignaciones dentro del UPDATE daba planes
+    // cuadráticos con estadísticas desactualizadas (8.4).
     await tx.$executeRaw`
+      WITH d AS (
+        SELECT a.pool_id, g.seq, sum(a.qty) AS qty
+          FROM unnest(${allocations.map((a) => a.pool_id)}::uuid[], ${allocations.map((a) => a.lo)}::int[],
+                      ${allocations.map((a) => a.hi)}::int[], ${allocations.map((a) => a.qty)}::numeric[])
+                 AS a(pool_id, lo, hi, qty)
+          CROSS JOIN LATERAL generate_series(a.lo, a.hi - 1) AS g(seq)
+         GROUP BY a.pool_id, g.seq)
       UPDATE trip_pool_segment_usage u SET used = u.used - d.qty
-        FROM (SELECT s.pool_id, s.segment_seq, sum(a.quantity) AS qty
-                FROM trip_pool_segment_usage s
-                JOIN pool_allocations a ON a.pool_id = s.pool_id AND a.stop_range @> s.segment_seq
-               WHERE a.id = ANY(${ids}::uuid[])
-               GROUP BY s.pool_id, s.segment_seq) d
-       WHERE u.pool_id = d.pool_id AND u.segment_seq = d.segment_seq`;
+        FROM d WHERE u.pool_id = d.pool_id AND u.segment_seq = d.seq`;
+    const ids = allocations.map((a) => a.id);
     await tx.$executeRaw`
       UPDATE pool_allocations SET status = 'RELEASED', released_at = ${now} WHERE id = ANY(${ids}::uuid[])`;
+  }
+
+  /** Bloquea los contadores de esos rangos de una vez, en el orden global `(pool_id, segment_seq)`. */
+  private async lockCounters(tx: Tx, ranges: { pool_id: string; lo: number; hi: number }[]): Promise<void> {
+    await tx.$queryRaw`
+      SELECT 1 FROM trip_pool_segment_usage u
+       WHERE (u.pool_id, u.segment_seq) IN (
+               SELECT r.pool_id, g.seq
+                 FROM unnest(${ranges.map((r) => r.pool_id)}::uuid[], ${ranges.map((r) => r.lo)}::int[],
+                             ${ranges.map((r) => r.hi)}::int[]) AS r(pool_id, lo, hi)
+                CROSS JOIN LATERAL generate_series(r.lo, r.hi - 1) AS g(seq))
+       ORDER BY u.pool_id, u.segment_seq FOR UPDATE OF u`;
+  }
+
+  /**
+   * Reubica (cambio de boleto, 8.4) en la transacción del llamador: suelta lo de `fromHolderIds` y ocupa lo nuevo, todo
+   * o nada (si lo nuevo no cabe, la transacción se revierte y lo anterior sigue ocupado). Lo soltado cuenta para lo
+   * nuevo: se cambia de asiento o de tramo en un viaje lleno. Mismo orden global que la venta: recursos y, después,
+   * TODOS los contadores (los de antes y los nuevos) en `(pool_id, segment_seq)`, para que dos cambios cruzados entre
+   * viajes no se interbloqueen.
+   */
+  async relocateIn(
+    tx: Tx,
+    fromHolderIds: string[],
+    req: Omit<BatchAllocationRequest, 'holdExpiresAt'>,
+  ): Promise<void> {
+    const segments = await this.lockTripForSale(tx, req.tripId);
+    if (!(req.fromSeq >= 0 && req.fromSeq < req.toSeq && req.toSeq <= segments.length)) {
+      throw invalid('Ese tramo no es del viaje');
+    }
+    const results = new Map<string, AllocationResult>(
+      req.holders.map((h) => [h.holderId, { resourceIds: [], poolAllocationIds: [] }]),
+    );
+    await this.releaseResources(tx, fromHolderIds, false);
+    if (req.holders.some((h) => h.resourceCodes?.length)) {
+      await this.allocateResources(tx, req, 'CONFIRMED', segments, results);
+    }
+    const poolIds = [...new Set(req.holders.flatMap((h) => (h.pools ?? []).map((p) => p.poolId)))];
+    const current = await tx.$queryRaw<{ pool_id: string; lo: number; hi: number }[]>`
+      SELECT pool_id::text, lower(stop_range)::int AS lo, upper(stop_range)::int AS hi FROM pool_allocations
+       WHERE holder_id = ANY(${fromHolderIds}::uuid[]) AND status <> 'RELEASED'`;
+    await this.lockCounters(tx, [
+      ...current,
+      ...poolIds.map((id) => ({ pool_id: id, lo: req.fromSeq, hi: req.toSeq })),
+    ]);
+    await this.releasePools(tx, fromHolderIds, false);
+    if (poolIds.length > 0) await this.allocatePools(tx, req, 'CONFIRMED', segments, results);
   }
 
   /**

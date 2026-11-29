@@ -84,6 +84,10 @@ export const TicketSummarySchema = z.object({
   issuedAt: z.string(),
   /** Texto del QR (se imprime en el boleto). */
   qr: z.string(),
+  /** Fase 8.4: anulado o cambiado, cuándo y por qué, y el boleto que lo reemplaza. */
+  closedAt: z.string().nullable(),
+  closeReason: z.string().nullable(),
+  replacedBy: z.object({ id: z.string(), code: z.string() }).nullable(),
 });
 export type TicketSummary = z.infer<typeof TicketSummarySchema>;
 
@@ -132,6 +136,10 @@ export const TicketRejectionSchema = z.enum([
   'BAD_SIGNATURE',
   /** El boleto no existe o sus datos (viaje, tramo, código) no coinciden con el QR. */
   'NOT_FOUND',
+  /** Bien firmado, pero anulado (8.4). */
+  'CANCELLED',
+  /** Bien firmado, pero se cambió por otro boleto (8.4). */
+  'EXCHANGED',
 ]);
 export type TicketRejection = z.infer<typeof TicketRejectionSchema>;
 

@@ -1,5 +1,6 @@
 import {
   BookingSettingsSchema,
+  ExchangeBookingRequestSchema,
   CreateBookingRequestSchema,
   IdempotencyKeySchema,
   MinorDetailsSchema,
@@ -151,5 +152,28 @@ describe('reservas', () => {
         counterGraceMinutes: 0,
       }).success,
     ).toBe(false);
+  });
+
+  it('cambio (8.4): tramo, pasajeros y lugares sin repetir, y motivo', () => {
+    const id = (n: number) => `0193a7b0-0000-7000-8000-00000000000${n}`;
+    const base = {
+      tripId: id(1),
+      fromSeq: 0,
+      toSeq: 2,
+      passengers: [
+        { itemId: id(2), place: { resourceCode: '1A' } },
+        { itemId: id(3), place: { zoneCode: 'LIBRE' } },
+      ],
+      reason: '  Cambio de fecha ',
+    };
+    expect(ExchangeBookingRequestSchema.parse(base).reason).toBe('Cambio de fecha');
+    const ok = (over: object) => ExchangeBookingRequestSchema.safeParse({ ...base, ...over }).success;
+    const one = { itemId: id(2), place: { resourceCode: '1A' } };
+    expect(ok({ toSeq: 0 })).toBe(false);
+    expect(ok({ passengers: [] })).toBe(false);
+    expect(ok({ passengers: [one, { ...one, place: { resourceCode: '1B' } }] })).toBe(false);
+    expect(ok({ passengers: [one, { ...one, itemId: id(3) }] })).toBe(false);
+    expect(ok({ reason: 'x' })).toBe(false);
+    expect(ok({ payments: [] })).toBe(false);
   });
 });

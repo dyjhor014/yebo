@@ -135,6 +135,17 @@ export const PERMISSION_CATALOG = {
     sensitive: true,
     description: 'Aplicar un descuento manual en una venta del mostrador, con su motivo',
   },
+  // Fase 8.4: anular y cambiar boletos pagados, antes de la salida (F8-Q7).
+  'tickets.cancel': {
+    module: 'PASSENGERS',
+    sensitive: true,
+    description: 'Anular boletos pagados antes de la salida (libera sus lugares)',
+  },
+  'tickets.exchange': {
+    module: 'PASSENGERS',
+    sensitive: false,
+    description: 'Cambiar un boleto de viaje, tramo o lugar sin aumento de precio',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

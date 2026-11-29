@@ -23,8 +23,6 @@ const UUID = z.uuid();
 const NOT_FOUND = () => new AppError('NOT_FOUND', 'Boleto no encontrado', 404);
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_TIMEZONE = 'America/Lima';
-/** Estados en los que un boleto ya no está vigente (el índice único parcial usa los mismos). */
-const NOT_CURRENT = ['CANCELLED', 'REFUNDED', 'EXCHANGED'] as const;
 
 /** Lo que hace falta de un pasajero confirmado para emitir su boleto. */
 export interface IssuableItem {
@@ -50,8 +48,9 @@ export class TicketsService {
   ) {}
 
   /** Emite el boleto de cada pasajero (ya confirmado) en la transacción del llamador. */
-  async issueIn(tx: Tx, items: IssuableItem[]): Promise<void> {
-    if (items.length === 0) return;
+  async issueIn(tx: Tx, items: IssuableItem[]): Promise<Map<string, string>> {
+    const issued = new Map<string, string>();
+    if (items.length === 0) return issued;
     const key = await this.signing.activeKeyIn(tx);
     const actor = this.ctx.actor();
     const now = this.ctx.now();
@@ -84,15 +83,56 @@ export class TicketsService {
         },
         select: { id: true },
       });
+      issued.set(item.id, id);
+    }
+    return issued;
+  }
+
+  /** Anula los boletos vigentes de los pasajeros (8.4), ya anulados, en la transacción del llamador. */
+  async cancelIn(tx: Tx, itemIds: string[], reason: string): Promise<void> {
+    const actor = this.ctx.actor();
+    const { count } = await tx.ticket.updateMany({
+      where: { bookingItemId: { in: itemIds }, status: 'ISSUED' },
+      data: {
+        status: 'CANCELLED',
+        closedAt: this.ctx.now(),
+        closedByKind: actor.kind,
+        closedById: actor.id,
+        closeReason: reason,
+      },
+    });
+    if (count !== itemIds.length) throw new AppError('CONFLICT', 'Un boleto ya no está vigente', 409);
+  }
+
+  /** Cierra cada boleto vigente por el que lo reemplaza (8.4), en la transacción del llamador. */
+  async replaceIn(tx: Tx, pairs: { itemId: string; newTicketId: string }[], reason: string): Promise<void> {
+    const actor = this.ctx.actor();
+    for (const p of pairs) {
+      const { count } = await tx.ticket.updateMany({
+        where: { bookingItemId: p.itemId, status: 'ISSUED' },
+        data: {
+          status: 'EXCHANGED',
+          replacedByTicketId: p.newTicketId,
+          closedAt: this.ctx.now(),
+          closedByKind: actor.kind,
+          closedById: actor.id,
+          closeReason: reason,
+        },
+      });
+      if (count !== 1) throw new AppError('CONFLICT', 'Un boleto ya no está vigente', 409);
     }
   }
 
-  /** El boleto vigente de cada pasajero, por id del pasajero. */
+  /** El boleto de cada pasajero (el vigente o, si se anuló o cambió, el suyo), por id del pasajero. */
   async summariesIn(tx: Tx, itemIds: string[]): Promise<Map<string, TicketSummary>> {
     if (itemIds.length === 0) return new Map();
     const rows = await tx.ticket.findMany({
-      where: { bookingItemId: { in: itemIds }, status: { notIn: [...NOT_CURRENT] } },
-      include: { bookingItem: { select: { tripId: true, originSeq: true, destinationSeq: true } } },
+      where: { bookingItemId: { in: itemIds } },
+      orderBy: { createdAt: 'asc' },
+      include: {
+        bookingItem: { select: { tripId: true, originSeq: true, destinationSeq: true } },
+        replacedBy: { select: { id: true, code: true } },
+      },
     });
     return new Map(rows.map((t) => [t.bookingItemId, this.summary(t)]));
   }
@@ -121,7 +161,10 @@ export class TicketsService {
       }
       const ticket = await tx.ticket.findFirst({
         where: { id: p.i },
-        include: { bookingItem: { select: { tripId: true, originSeq: true, destinationSeq: true } } },
+        include: {
+          bookingItem: { select: { tripId: true, originSeq: true, destinationSeq: true } },
+          replacedBy: { select: { code: true } },
+        },
       });
       if (
         !ticket ||
@@ -132,6 +175,12 @@ export class TicketsService {
         ticket.bookingItem.destinationSeq !== p.d
       ) {
         return reject('NOT_FOUND', 'El boleto del QR no existe o no coincide con sus datos');
+      }
+      if (ticket.status === 'CANCELLED' || ticket.status === 'REFUNDED') {
+        return reject('CANCELLED', 'El boleto está anulado');
+      }
+      if (ticket.status === 'EXCHANGED') {
+        return reject('EXCHANGED', `El boleto se cambió por el ${ticket.replacedBy?.code}`);
       }
       return { valid: true as const, ticket: await this.viewIn(tx, ticket.id) };
     });
@@ -150,6 +199,9 @@ export class TicketsService {
     issuedAt: Date;
     signingKeyId: string;
     qrSignature: Uint8Array;
+    closedAt: Date | null;
+    closeReason: string | null;
+    replacedBy: { id: string; code: string } | null;
     bookingItem: { tripId: string; originSeq: number; destinationSeq: number };
   }): TicketSummary {
     const payload: TicketQrPayload = {
@@ -168,6 +220,9 @@ export class TicketsService {
       status: t.status,
       issuedAt: t.issuedAt.toISOString(),
       qr: this.signing.qrOf(payload, t.qrSignature),
+      closedAt: t.closedAt?.toISOString() ?? null,
+      closeReason: t.closeReason,
+      replacedBy: t.replacedBy,
     };
   }
 
@@ -175,12 +230,13 @@ export class TicketsService {
     const t = await tx.ticket.findFirst({
       where: { id },
       include: {
+        replacedBy: { select: { id: true, code: true } },
         bookingItem: {
           include: {
             infant: { select: { givenNames: true, lastNames: true, age: true } },
             booking: { select: { id: true, code: true, channel: { select: { name: true } } } },
             trip: { select: { id: true, code: true, plannedDepartureAt: true } },
-            saleLines: { where: { status: 'ACTIVE' }, select: { lineTotal: true } },
+            saleLines: { select: { lineTotal: true } },
           },
         },
       },

@@ -1,6 +1,6 @@
 # Fase 8 · Pasajeros y boletos (plan)
 
-- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada el 2026-11-28. Ninguna etapa empieza sin autorización.
+- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada y aprobada el 2026-11-28; 8.5 autorizada el 2026-11-28. Ninguna etapa empieza sin autorización.
 - **Rama:** `fase-8/plan`, desde el cierre de la Fase 7 (`9c6b370`).
 - **Criterio de aceptación** ([roadmap](roadmap.md)): «Venta multicanal sin doble venta bajo concurrencia».
 - **Indicación del responsable (2026-11-19):** cada venta registra los datos del pasajero, para la venta y para el manifiesto. No es opcional.
@@ -156,12 +156,38 @@ Autorizada el 2026-11-27 (P4) y aprobada el 2026-11-28 (P11).
 - **Mutaciones detectadas:** sin exigir el pago completo, sin confirmar el inventario, sin verificar la firma y sin el candado de la reserva (falla 1 prueba en cada caso).
 - **Pruebas del esquema actualizadas:** matriz de privilegios (tabla y columna), siembra de permisos y tablas de empresa. Suite completa de integración en verde (40 archivos, 526 pruebas).
 
-## Estado y decisiones (2026-11-27)
+## Etapa 8.4 · Anulación y cambio: aprobada
+
+Autorizada (P13) y aprobada (P16) el 2026-11-28.
+
+| Tema | Decisión |
+|---|---|
+| Módulos | `BookingChangesService` (anular y cambiar) y `BookingPlanner` (lo común con la reserva: ajustes, viaje, lugares, tarifa y hora de salida), en `bookings`. `SalesService.cancelLinesIn` y `moveLinesIn`; `TicketsService.cancelIn` y `replaceIn`; motor: `relocateIn` |
+| Anular | `POST /tickets/{id}/cancel` (un boleto) y `POST /bookings/{id}/cancel` (una retención, como en la 8.2, o la reserva confirmada entera), con motivo. Libera sus lugares, cierra el boleto (CANCELLED, cuándo, quién y por qué) y su línea de venta. Con el último pasajero se anula la reserva; con la última línea, la venta |
+| Dinero | Sin reembolsos (Fase 11): los pagos no cambian. `sale.cancelledTotal` muestra el importe anulado |
+| Cambiar | `POST /bookings/{id}/exchange` con `Idempotency-Key`: los pasajeros indicados pasan juntos a otro viaje, tramo o lugar, en una **reserva nueva** de la misma venta y canal (`replaces` / `replacedBy`), con un boleto nuevo cada uno; el anterior queda EXCHANGED con el que lo reemplaza. Los demás siguen en su reserva |
+| Precio (F8-Q7) | Sin aumento: si el pasaje nuevo cuesta más que el pagado (antes del descuento), 409. Si cuesta menos, se conserva el importe pagado, sin devolución, y ese importe vale para el siguiente cambio. La línea nueva repite el importe y el descuento de la anterior (trigger): la venta no cambia |
+| Hora de salida | Anular y cambiar cierran a la salida programada de la parada de subida (el mostrador, con su margen: P12). El viaje nuevo tampoco puede haber salido |
+| Datos del pasajero | Se copian a la fila nueva (documento y marca de gestante, recifrados con su AAD). La marca de gestante solo sigue con su consentimiento vigente. Las edades se recalculan a la fecha nueva: quien ya es adulto deja de llevar acompañante; un adulto que sería menor, o un infante que cumple 5 años, 409 |
+| Inventario | **Precisión sobre «lo nuevo se ocupa antes de soltar lo viejo»:** en una sola transacción se suelta lo anterior y se ocupa lo nuevo, todo o nada; si lo nuevo no cabe, se revierte y el pasajero conserva su lugar. Ocupar primero impediría cambiar de asiento o de tramo en un viaje lleno. Los contadores de ambos viajes se bloquean juntos en el orden global: dos cambios cruzados no se interbloquean |
+| Rendimiento del motor | La liberación de cupos (7.4) podía tardar más de 1 s con las estadísticas de la tabla desactualizadas, con los contadores bloqueados; las pruebas de cambios simultáneos lo detectaron (503 por el límite de 5 s). Ahora entra por la clave primaria. También beneficia a la anulación y al vencimiento |
+| Verificar un QR | Además: anulado (`CANCELLED`) o cambiado (`EXCHANGED`, con el código del que lo reemplaza) |
+| Base de datos | Migración `20261128020000_fase8_4_changes` (reversión en su cabecera): columnas de cierre y reemplazo, triggers de transición y de reemplazo, y un trigger diferido: un pasajero anulado no conserva boleto, línea ni lugar. `yebo_app`: UPDATE solo del estado de ventas y líneas, y del cierre del boleto |
+| Permisos y estados | `tickets.cancel` (sensible) y `tickets.exchange`, en la plantilla Administrador; anular una retención sigue con `bookings.manage`. AFTER_SALES: también con la empresa suspendida (multitenancy §5) |
+| Fuera de esta etapa | Reembolsos, penalidades y cambios con aumento de precio (Fase 11); cambiar quién viaja; no presentados (8.5); cancelar un viaje con ventas |
+
+**Pruebas:**
+- **Integración `booking-changes.int-spec` (12):** anular un boleto y la reserva (reventa, venta, pagos, infante); hora de salida y margen; cambio de viaje con historial y cambios encadenados; precio y descuento; viaje lleno, intercambio de asientos y fallo sin efectos; idempotencia y concurrencia (misma clave, claves distintas, cambio contra anulación, el mismo asiento, cambios cruzados entre viajes); copia de datos y edades; validaciones; reglas de la base; aislamiento, permisos y empresa suspendida. Reconciliación del inventario tras cada prueba.
+- **Unitarias:** contrato del cambio.
+- **Mutaciones detectadas (7):** sin el tope de precio, sin soltar antes de ocupar, sin el candado de la reserva, QR cambiado que vale, sin la hora de salida, gestante sin consentimiento vigente y sin liberar al anular.
+
+## Estado y decisiones (2026-11-28)
 
 **Estado:**
 - 8.1 aprobada: commits `0fb2fc2` y `1210c24`; migración aplicada a `yebo_dev`.
 - 8.2 aprobada: commits `69a47b9` y `bff5488`; migración aplicada a `yebo_dev` el 2026-11-27 (copia previa `~/yebo-backups/yebo_dev-antes-8.2-reservas-20261127113044.dump`).
-- 8.3 implementada **sin commit**, en revisión: integración completa, typecheck, lint y unitarias en verde. Migración `20261127010000_fase8_3_tickets` **sin aplicar** a `yebo_dev`.
+- 8.3 aprobada: commit `82e303f`; migraciones `20261127010000_fase8_3_tickets` y `20261128010000_fase8_3_departure_cutoff` aplicadas a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.3-boletos-20261128232431.dump`).
+- 8.4 implementada **sin commit**, en revisión. Migración `20261128020000_fase8_4_changes` **sin aplicar** a `yebo_dev`.
 - Rama `fase-8/plan` sin push ni PR.
 
 **Decisiones del responsable (2026-11-27):**
@@ -186,3 +212,13 @@ Autorizada el 2026-11-27 (P4) y aprobada el 2026-11-28 (P11).
 | P11 | Aprobar la 8.3 | Aprobada con la corrección de P12; migraciones a `yebo_dev` con copia previa |
 | P12 | Vender después de la salida | En línea y agencia cierran a la hora programada de la parada de subida; el mostrador, con un margen por empresa. Corregido antes del commit |
 | P13 | Empezar la 8.4 (anulación y cambio) | Autorizada |
+
+**Decisiones de la 8.4 (responsable, 2026-11-28):**
+
+| # | Tema | Decisión |
+|---|---|---|
+| P14 | Quién cambia o anula | Cualquiera con el permiso, desde cualquier sucursal; la venta conserva su canal |
+| P15 | Cambio a un pasaje más barato | Se conserva el importe pagado, sin devolución |
+| P16 | Aprobar la 8.4 y aplicar su migración a `yebo_dev` | Aprobada; commit y migración con copia previa |
+| P17 | Empezar la 8.5 (embarque y manifiesto) | Autorizada |
+| P5 | Textos de consentimiento | Se ve después (sigue pendiente el asesor legal) |

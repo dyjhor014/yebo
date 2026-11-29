@@ -109,12 +109,61 @@ export class SalesService {
     return saleId;
   }
 
+  /**
+   * Anula las líneas activas de los pasajeros (8.4); si la venta se queda sin líneas activas, se anula. Los pagos no
+   * cambian: el reembolso llega con la caja (Fase 11).
+   */
+  async cancelLinesIn(tx: Tx, saleId: string, bookingItemIds: string[]): Promise<void> {
+    const { count } = await tx.saleLine.updateMany({
+      where: { saleId, bookingItemId: { in: bookingItemIds }, status: 'ACTIVE' },
+      data: { status: 'CANCELLED' },
+    });
+    if (count !== bookingItemIds.length) throw new Error('Un pasajero no tiene su línea de venta');
+    if ((await tx.saleLine.count({ where: { saleId, status: 'ACTIVE' } })) === 0) {
+      await tx.sale.update({ where: { id: saleId }, data: { status: 'CANCELLED' }, select: { id: true } });
+    }
+  }
+
+  /** Pasa las líneas activas a otros pasajeros (cambio, 8.4) con su mismo importe: la venta no cambia. */
+  async moveLinesIn(
+    tx: Tx,
+    saleId: string,
+    moves: { fromItemId: string; toItemId: string; description: string }[],
+  ): Promise<void> {
+    for (const m of moves) {
+      const line = await tx.saleLine.findFirstOrThrow({
+        where: { saleId, bookingItemId: m.fromItemId, status: 'ACTIVE' },
+      });
+      await tx.saleLine.updateMany({ where: { id: line.id }, data: { status: 'CANCELLED' } });
+      await tx.saleLine.create({
+        data: {
+          tenantId: line.tenantId,
+          saleId,
+          concept: line.concept,
+          description: m.description,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          discount: line.discount,
+          discountReason: line.discountReason,
+          lineTotal: line.lineTotal,
+          bookingItemId: m.toItemId,
+          replacesLineId: line.id,
+        },
+        select: { id: true },
+      });
+    }
+  }
+
   /** Las ventas con sus pagos, por id. */
   async viewsIn(tx: Tx, saleIds: string[]): Promise<Map<string, SaleView>> {
     if (saleIds.length === 0) return new Map();
     const rows = await tx.sale.findMany({
       where: { id: { in: saleIds } },
       include: {
+        lines: {
+          where: { status: 'CANCELLED', replacedBy: null },
+          select: { lineTotal: true },
+        },
         allocations: { orderBy: { createdAt: 'asc' }, include: { payment: true } },
       },
     });
@@ -130,6 +179,7 @@ export class SalesService {
           discountTotal: s.discountTotal.toFixed(2),
           total: s.total.toFixed(2),
           paidTotal: s.paidTotal.toFixed(2),
+          cancelledTotal: s.lines.reduce((t, l) => t.plus(l.lineTotal), new Prisma.Decimal(0)).toFixed(2),
           payments: s.allocations.map((a): PaymentView => ({
             id: a.payment.id,
             method: a.payment.method,

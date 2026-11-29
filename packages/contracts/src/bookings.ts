@@ -228,6 +228,41 @@ export type CreateBookingRequest = z.infer<typeof CreateBookingRequestSchema>;
 export const CancelBookingRequestSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
 export type CancelBookingRequest = z.infer<typeof CancelBookingRequestSchema>;
 
+/**
+ * Cambio de boletos (8.4; F8-Q7): los pasajeros indicados pasan, juntos, a otro viaje, tramo o lugar, en una reserva
+ * nueva de la misma venta. Sin aumento de precio: si el pasaje nuevo cuesta más que el pagado, 409; si cuesta menos, se
+ * conserva el importe pagado (sin devolución; los reembolsos llegan con la caja, Fase 11).
+ */
+export const ExchangeBookingRequestSchema = z
+  .object({
+    tripId: z.uuid(),
+    fromSeq: z.number().int().min(0).max(48),
+    toSeq: z.number().int().min(1).max(49),
+    passengers: z
+      .array(z.object({ itemId: z.uuid(), place: BookingPlaceSchema }).strict())
+      .min(1)
+      .max(BOOKING_MAX_PASSENGERS),
+    reason: z.string().trim().min(3).max(200),
+  })
+  .strict()
+  .superRefine((b, ctx) => {
+    if (b.toSeq <= b.fromSeq) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'La parada de destino es posterior a la de origen',
+        path: ['toSeq'],
+      });
+    }
+    if (new Set(b.passengers.map((p) => p.itemId)).size !== b.passengers.length) {
+      ctx.addIssue({ code: 'custom', message: 'Un pasajero aparece dos veces', path: ['passengers'] });
+    }
+    const places = b.passengers.flatMap((p) => ('resourceCode' in p.place ? [p.place.resourceCode] : []));
+    if (new Set(places).size !== places.length) {
+      ctx.addIssue({ code: 'custom', message: 'Un lugar aparece dos veces', path: ['passengers'] });
+    }
+  });
+export type ExchangeBookingRequest = z.infer<typeof ExchangeBookingRequestSchema>;
+
 export const BookingsQuerySchema = z.object({ tripId: z.uuid() }).strict();
 export type BookingsQuery = z.infer<typeof BookingsQuerySchema>;
 
@@ -268,7 +303,7 @@ export const BookingItemSchema = z.object({
     })
     .nullable(),
   infant: PassengerViewSchema.extend({ relationship: InfantRelationshipSchema }).nullable(),
-  /** Fase 8.3: descuento manual de su línea de venta y su boleto vigente, una vez confirmada. */
+  /** Fase 8.3: descuento manual de su línea de venta y su boleto (el vigente o, si se anuló o cambió, el suyo). */
   discount: z.string(),
   ticket: TicketSummarySchema.nullable(),
 });
@@ -297,6 +332,9 @@ export const BookingSchema = z.object({
   /** Fase 8.3: la venta que la confirmó, con sus pagos. */
   confirmedAt: z.string().nullable(),
   sale: SaleViewSchema.nullable(),
+  /** Fase 8.4: la reserva de la que nació por un cambio y las que la reemplazaron. */
+  replaces: z.object({ id: z.string(), code: z.string() }).nullable(),
+  replacedBy: z.array(z.object({ id: z.string(), code: z.string() })),
 });
 export type Booking = z.infer<typeof BookingSchema>;
 

@@ -2701,39 +2701,44 @@ enum InfantRelationship {
 /// Reserva de uno o varios pasajeros por un canal. Nace HOLD con vencimiento (F8-Q5); un job y cada venta la vencen
 /// (EXPIRED) y liberan su inventario. Confirmar (8.3) y anular (8.4) llegan después. Transiciones por trigger.
 model Booking {
-  id              String                 @id @default(uuid(7)) @db.Uuid
-  tenantId        String                 @map("tenant_id") @db.Uuid
-  code            String
-  channelId       String                 @map("channel_id") @db.Uuid
-  status          BookingStatus          @default(HOLD)
-  holdExpiresAt   DateTime?              @map("hold_expires_at") @db.Timestamptz(6)
-  currency        String                 @default("PEN")
-  totalAmount     Decimal                @map("total_amount") @db.Decimal(14, 2)
-  createdByKind   MembershipChangeActor  @map("created_by_kind")
-  createdById     String                 @map("created_by_id") @db.Uuid
-  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  expiredAt       DateTime?              @map("expired_at") @db.Timestamptz(6)
-  cancelledAt     DateTime?              @map("cancelled_at") @db.Timestamptz(6)
-  cancelledByKind MembershipChangeActor? @map("cancelled_by_kind")
-  cancelledById   String?                @map("cancelled_by_id") @db.Uuid
-  cancelReason    String?                @map("cancel_reason")
+  id                String                 @id @default(uuid(7)) @db.Uuid
+  tenantId          String                 @map("tenant_id") @db.Uuid
+  code              String
+  channelId         String                 @map("channel_id") @db.Uuid
+  status            BookingStatus          @default(HOLD)
+  holdExpiresAt     DateTime?              @map("hold_expires_at") @db.Timestamptz(6)
+  currency          String                 @default("PEN")
+  totalAmount       Decimal                @map("total_amount") @db.Decimal(14, 2)
+  createdByKind     MembershipChangeActor  @map("created_by_kind")
+  createdById       String                 @map("created_by_id") @db.Uuid
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  expiredAt         DateTime?              @map("expired_at") @db.Timestamptz(6)
+  cancelledAt       DateTime?              @map("cancelled_at") @db.Timestamptz(6)
+  cancelledByKind   MembershipChangeActor? @map("cancelled_by_kind")
+  cancelledById     String?                @map("cancelled_by_id") @db.Uuid
+  cancelReason      String?                @map("cancel_reason")
   /// Fase 8.3: la venta que la confirmó (con su pago) y quién la confirmó.
-  saleId          String?                @map("sale_id") @db.Uuid
-  confirmedAt     DateTime?              @map("confirmed_at") @db.Timestamptz(6)
-  confirmedByKind MembershipChangeActor? @map("confirmed_by_kind")
-  confirmedById   String?                @map("confirmed_by_id") @db.Uuid
+  saleId            String?                @map("sale_id") @db.Uuid
+  confirmedAt       DateTime?              @map("confirmed_at") @db.Timestamptz(6)
+  confirmedByKind   MembershipChangeActor? @map("confirmed_by_kind")
+  confirmedById     String?                @map("confirmed_by_id") @db.Uuid
+  /// Fase 8.4: la reserva de la que nace por un cambio (misma venta).
+  replacesBookingId String?                @map("replaces_booking_id") @db.Uuid
 
-  tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  channel SalesChannel  @relation(fields: [tenantId, channelId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  sale    Sale?         @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  items   BookingItem[]
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel    SalesChannel  @relation(fields: [tenantId, channelId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  sale       Sale?         @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  items      BookingItem[]
+  replaces   Booking?      @relation("BookingReplacement", fields: [tenantId, replacesBookingId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  replacedBy Booking[]     @relation("BookingReplacement")
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
   @@index([tenantId, channelId])
   @@index([tenantId, status, holdExpiresAt])
   @@index([tenantId, saleId])
+  @@index([tenantId, replacesBookingId])
   @@map("bookings")
 }
 
@@ -2938,14 +2943,19 @@ model SaleLine {
   discountReason String?         @map("discount_reason")
   lineTotal      Decimal         @map("line_total") @db.Decimal(14, 2)
   bookingItemId  String?         @map("booking_item_id") @db.Uuid
+  /// Fase 8.4: la línea que reemplaza por un cambio, con su mismo importe.
+  replacesLineId String?         @map("replaces_line_id") @db.Uuid
   status         SaleLineStatus  @default(ACTIVE)
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
 
   tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   sale        Sale         @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   bookingItem BookingItem? @relation(fields: [tenantId, bookingItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  replaces    SaleLine?    @relation("SaleLineReplacement", fields: [tenantId, replacesLineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  replacedBy  SaleLine?    @relation("SaleLineReplacement")
 
   @@unique([tenantId, id])
+  @@unique([tenantId, replacesLineId])
   @@index([tenantId, saleId])
   @@index([tenantId, bookingItemId])
   @@map("sale_lines")
@@ -2997,24 +3007,33 @@ model PaymentAllocation {
 /// Boleto de un pasajero confirmado (F8-Q6): código legible y QR firmado con la clave Ed25519 de la empresa (ADR-011).
 /// Uno vigente por pasajero (índice único parcial). La firma se guarda; el QR se rearma con los datos del boleto.
 model Ticket {
-  id               String                @id @default(uuid(7)) @db.Uuid
-  tenantId         String                @map("tenant_id") @db.Uuid
-  bookingItemId    String                @map("booking_item_id") @db.Uuid
-  code             String
-  status           TicketStatus          @default(ISSUED)
-  signingKeyId     String                @map("signing_key_id") @db.Uuid
-  qrPayloadVersion Int                   @map("qr_payload_version") @db.SmallInt
-  qrSignature      Bytes                 @map("qr_signature")
-  issuedAt         DateTime              @map("issued_at") @db.Timestamptz(6)
-  issuedByKind     MembershipChangeActor @map("issued_by_kind")
-  issuedById       String                @map("issued_by_id") @db.Uuid
-  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                 String                 @id @default(uuid(7)) @db.Uuid
+  tenantId           String                 @map("tenant_id") @db.Uuid
+  bookingItemId      String                 @map("booking_item_id") @db.Uuid
+  code               String
+  status             TicketStatus           @default(ISSUED)
+  signingKeyId       String                 @map("signing_key_id") @db.Uuid
+  qrPayloadVersion   Int                    @map("qr_payload_version") @db.SmallInt
+  qrSignature        Bytes                  @map("qr_signature")
+  issuedAt           DateTime               @map("issued_at") @db.Timestamptz(6)
+  issuedByKind       MembershipChangeActor  @map("issued_by_kind")
+  issuedById         String                 @map("issued_by_id") @db.Uuid
+  /// Fase 8.4: anulado o cambiado (cuándo, quién y por qué) y el boleto que lo reemplaza.
+  closedAt           DateTime?              @map("closed_at") @db.Timestamptz(6)
+  closedByKind       MembershipChangeActor? @map("closed_by_kind")
+  closedById         String?                @map("closed_by_id") @db.Uuid
+  closeReason        String?                @map("close_reason")
+  replacedByTicketId String?                @map("replaced_by_ticket_id") @db.Uuid
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
 
   tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   bookingItem BookingItem      @relation(fields: [tenantId, bookingItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   signingKey  TicketSigningKey @relation(fields: [tenantId, signingKeyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  replacedBy  Ticket?          @relation("TicketReplacement", fields: [tenantId, replacedByTicketId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  replaces    Ticket?          @relation("TicketReplacement")
 
   @@unique([tenantId, id])
+  @@unique([tenantId, replacedByTicketId])
   @@unique([tenantId, code])
   @@index([tenantId, bookingItemId])
   @@index([tenantId, signingKeyId])

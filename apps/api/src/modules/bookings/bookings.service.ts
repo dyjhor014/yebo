@@ -4,7 +4,6 @@ import {
   ADULT_AGE,
   INFANT_MAX_AGE,
   PASSENGER_FIELD_NAME,
-  ZONE_RULES,
   ageOn,
   maskTail,
   type Booking,
@@ -16,7 +15,6 @@ import {
   type SaleView,
   type TicketSummary,
   type PassengerOptionalField,
-  type ZoneKind,
 } from '@yebo/contracts';
 import { ClsService } from 'nestjs-cls';
 import { z } from 'zod';
@@ -33,13 +31,13 @@ import { InventoryService, type HolderDemand } from '../inventory/inventory.serv
 import { SalesService } from '../sales/sales.service';
 import { TicketsService } from '../tickets/tickets.service';
 import { BookingExpiryService } from './booking-expiry.service';
+import { BookingPlanner, saleClosed } from './booking-planner.service';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
 const UUID = z.uuid();
 const NOT_FOUND = () => new AppError('NOT_FOUND', 'Reserva no encontrada', 404);
 const invalid = (message: string) => new AppError('VALIDATION_FAILED', message, 400);
 const conflict = (message: string) => new AppError('CONFLICT', message, 409);
-const DEFAULT_TIMEZONE = 'America/Lima';
 /** Alfabeto del código de la reserva: sin 0, O, 1 ni I (se confunden al dictarlo). */
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const IDEMPOTENCY_SCOPE = 'bookings.create';
@@ -48,12 +46,14 @@ const CARE_PURPOSE = 'TRAVEL_HEALTH_CARE';
 
 const BOOKING_INCLUDE = {
   channel: { select: { id: true, code: true, name: true, kind: true } },
+  replaces: { select: { id: true, code: true } },
+  replacedBy: { orderBy: { createdAt: 'asc' }, select: { id: true, code: true } },
   items: {
     orderBy: { createdAt: 'asc' },
     include: {
       infant: true,
       trip: { select: { id: true, code: true } },
-      saleLines: { where: { status: 'ACTIVE' }, select: { discount: true } },
+      saleLines: { select: { discount: true } },
     },
   },
 } as const satisfies Prisma.BookingInclude;
@@ -101,6 +101,7 @@ export class BookingsService {
     private readonly sales: SalesService,
     private readonly tickets: TicketsService,
     private readonly permissions: PermissionService,
+    private readonly planner: BookingPlanner,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -108,7 +109,7 @@ export class BookingsService {
   // ---------------------------------------------------------------------------------------------------------------
 
   async settings(): Promise<BookingSettings> {
-    return this.db.transaction((tx) => this.loadSettings(tx));
+    return this.db.transaction((tx) => this.planner.settings(tx));
   }
 
   async updateSettings(input: BookingSettings): Promise<BookingSettings> {
@@ -123,7 +124,7 @@ export class BookingsService {
         },
         select: { tenantId: true },
       });
-      return this.loadSettings(tx);
+      return this.planner.settings(tx);
     });
   }
 
@@ -200,7 +201,7 @@ export class BookingsService {
     return { booking: await this.get(bookingId), replayed: false };
   }
 
-  /** Anula una retención antes del pago: libera sus lugares. Una confirmada se anula en la 8.4. */
+  /** Anula una retención antes del pago: libera sus lugares. Una confirmada la anula BookingChangesService (8.4). */
   async cancel(id: string, reason: string): Promise<Booking> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
     return this.db.transaction(async (tx) => {
@@ -339,7 +340,7 @@ export class BookingsService {
         trip: { select: { code: true } },
       },
     });
-    await this.assertItemsBeforeDeparture(tx, channel.kind, items);
+    await this.planner.assertItemsBeforeDeparture(tx, channel.kind, items, saleClosed);
     const discountOf = new Map(input.discounts.map((d) => [d.itemId, d]));
     for (const d of input.discounts) {
       const item = items.find((i) => i.id === d.itemId);
@@ -395,96 +396,15 @@ export class BookingsService {
 
   /** Valida todo y escribe la reserva, sus pasajeros y su ocupación (en la transacción de `create`). */
   private async write(tx: Tx, bookingId: string, input: CreateBookingRequest): Promise<void> {
-    const settings = await this.loadSettings(tx);
+    const settings = await this.planner.settings(tx);
     const channel = await this.loadChannel(tx, input.channelId);
-    const trip = await tx.trip.findFirst({
-      where: { id: input.tripId },
-      select: {
-        id: true,
-        routeId: true,
-        layoutVersionId: true,
-        plannedDepartureAt: true,
-        stops: {
-          orderBy: { seq: 'asc' },
-          select: {
-            seq: true,
-            locationId: true,
-            allowsBoarding: true,
-            allowsAlighting: true,
-            plannedDepartureAt: true,
-            location: { select: { name: true } },
-          },
-        },
-      },
-    });
-    if (!trip) throw new AppError('NOT_FOUND', 'Viaje no encontrado', 404);
-    const origin = trip.stops[input.fromSeq];
-    const destination = trip.stops[input.toSeq];
-    if (!origin || !destination) throw invalid('Ese tramo no es del viaje');
-    if (!origin.allowsBoarding) throw invalid(`En ${origin.location.name} no se sube`);
-    if (!destination.allowsAlighting) throw invalid(`En ${destination.location.name} no se baja`);
-    const departureAt = origin.plannedDepartureAt ?? trip.plannedDepartureAt;
-    this.assertBeforeDeparture(channel.kind, departureAt, origin.location.name, settings);
-    const travelDate = this.localDate(departureAt);
-
-    // Lugares del viaje: recursos vendibles de pasajeros y zonas por personas (con su clase de precio).
-    const codes = input.passengers.flatMap((p) => ('resourceCode' in p.place ? [p.place.resourceCode] : []));
-    const resources = await tx.$queryRaw<
-      { code: string; price_class_code: string; sellable: boolean; service: string | null }[]
-    >`
-      SELECT r.code, r.price_class_code, (r.is_sellable OR r.sellable_as_unit) AS sellable, z.service::text AS service
-        FROM trip_resources r
-        LEFT JOIN layout_zones z ON z.layout_version_id = ${trip.layoutVersionId}::uuid AND z.code = r.zone_code
-       WHERE r.trip_id = ${trip.id}::uuid AND r.code = ANY(${codes}::text[])`;
-    const resourceByCode = new Map(resources.map((r) => [r.code, r]));
-    const pools = await tx.$queryRaw<
-      {
-        id: string;
-        scope: string;
-        zone_code: string | null;
-        kind: string | null;
-        service: string | null;
-        price_class_code: string | null;
-      }[]
-    >`
-      SELECT p.id::text, p.scope::text AS scope, p.zone_code, z.kind::text AS kind, z.service::text AS service,
-             z.price_class_code
-        FROM trip_capacity_pools p
-        LEFT JOIN layout_zones z ON z.layout_version_id = ${trip.layoutVersionId}::uuid AND z.code = p.zone_code
-       WHERE p.trip_id = ${trip.id}::uuid AND p.dimension = 'PERSONS'`;
-    const vehiclePool = pools.find((p) => p.scope === 'VEHICLE');
-    const zonePool = new Map(
-      pools.filter((p) => p.scope === 'ZONE' && p.zone_code).map((p) => [p.zone_code as string, p]),
+    const plan = await this.planner.trip(
+      tx,
+      input,
+      input.passengers.flatMap((p) => ('resourceCode' in p.place ? [p.place.resourceCode] : [])),
     );
-
-    // Precio de cada clase pedida: la tarifa vigente del par en la fecha del viaje.
-    const fares = new Map<string, { id: string; amount: Prisma.Decimal }>();
-    const fareFor = async (priceClassCode: string) => {
-      const cached = fares.get(priceClassCode);
-      if (cached) return cached;
-      const day = new Date(`${travelDate}T00:00:00Z`);
-      const fare = await tx.fare.findFirst({
-        where: {
-          routeId: trip.routeId,
-          originLocationId: origin.locationId,
-          destinationLocationId: destination.locationId,
-          service: 'PASSENGER',
-          priceClassCode,
-          status: 'ACTIVE',
-          validFrom: { lte: day },
-          OR: [{ validTo: null }, { validTo: { gt: day } }],
-        },
-        select: { id: true, amount: true },
-      });
-      if (!fare) {
-        throw conflict(
-          `No hay tarifa ${priceClassCode} de ${origin.location.name} a ${destination.location.name} el ` +
-            travelDate.split('-').reverse().join('/'),
-        );
-      }
-      fares.set(priceClassCode, fare);
-      return fare;
-    };
+    this.planner.assertBeforeDeparture(channel.kind, plan.departureAt, settings, saleClosed(plan.originName));
+    const { travelDate } = plan;
 
     const planned: Planned[] = [];
     for (const p of input.passengers) {
@@ -509,30 +429,11 @@ export class BookingsService {
           throw invalid(`${infantName} tiene ${infantAge} años: desde los 5 viaja en su propio lugar`);
         }
       }
-      let resourceCode: string | null = null;
-      let zoneCode: string | null = null;
-      let priceClassCode: string;
-      const demand: HolderDemand = { holderId: randomUUID(), pools: [] };
-      if ('resourceCode' in p.place) {
-        const r = resourceByCode.get(p.place.resourceCode);
-        if (!r) throw invalid(`El viaje no tiene ${p.place.resourceCode}`);
-        if (!r.sellable || r.service !== 'PASSENGER') {
-          throw invalid(`${p.place.resourceCode} no se vende a pasajeros`);
-        }
-        resourceCode = r.code;
-        priceClassCode = r.price_class_code;
-        demand.resourceCodes = [r.code];
-      } else {
-        const z = zonePool.get(p.place.zoneCode);
-        if (!z || z.service !== 'PASSENGER') {
-          throw invalid(`El viaje no tiene la zona ${p.place.zoneCode} para pasajeros`);
-        }
-        zoneCode = p.place.zoneCode;
-        priceClassCode = z.price_class_code ?? ZONE_RULES[z.kind as ZoneKind].priceClass;
-        demand.pools?.push({ poolId: z.id, quantity: 1 });
-      }
+      const { resourceCode, zoneCode, priceClassCode, pools, fare } = await plan.place(p.place);
+      const demand: HolderDemand = { holderId: randomUUID(), pools: [...pools] };
+      if (resourceCode) demand.resourceCodes = [resourceCode];
       // Ejemplo H: toda persona (también el infante en brazos) cuenta en el aforo de la unidad.
-      if (vehiclePool) demand.pools?.push({ poolId: vehiclePool.id, quantity: p.infant ? 2 : 1 });
+      if (plan.vehiclePoolId) demand.pools?.push({ poolId: plan.vehiclePoolId, quantity: p.infant ? 2 : 1 });
       planned.push({
         id: demand.holderId,
         input: p,
@@ -541,7 +442,7 @@ export class BookingsService {
         resourceCode,
         zoneCode,
         priceClassCode,
-        fare: await fareFor(priceClassCode),
+        fare,
         demand,
       });
     }
@@ -601,7 +502,7 @@ export class BookingsService {
           id: p.id,
           tenantId: this.ctx.tenantId(),
           bookingId,
-          tripId: trip.id,
+          tripId: plan.tripId,
           originSeq: input.fromSeq,
           destinationSeq: input.toSeq,
           customerId,
@@ -662,53 +563,13 @@ export class BookingsService {
     }
     // Todos los lugares a la vez, retenidos hasta el vencimiento (el motor comprueba el viaje a la venta).
     await this.inventory.allocateBatchIn(tx, {
-      tripId: trip.id,
+      tripId: plan.tripId,
       fromSeq: input.fromSeq,
       toSeq: input.toSeq,
       holderType: 'BOOKING_ITEM',
       holdExpiresAt,
       holders: planned.map((p) => p.demand),
     });
-  }
-
-  /**
-   * La venta cierra a la salida programada de la parada de subida (P12); el mostrador, con el margen de la empresa.
-   */
-  private assertBeforeDeparture(
-    channelKind: string,
-    departureAt: Date,
-    stopName: string,
-    settings: BookingSettings,
-  ): void {
-    const graceMs = channelKind === 'COUNTER' ? settings.counterGraceMinutes * 60_000 : 0;
-    if (this.ctx.now().getTime() >= departureAt.getTime() + graceMs) {
-      throw conflict(`La venta desde ${stopName} cerró: ya pasó su hora de salida`);
-    }
-  }
-
-  private async assertItemsBeforeDeparture(
-    tx: Tx,
-    channelKind: string,
-    items: { tripId: string; originSeq: number }[],
-  ): Promise<void> {
-    const settings = await this.loadSettings(tx);
-    const origins = new Map(items.map((i) => [`${i.tripId}|${i.originSeq}`, i]));
-    for (const { tripId, originSeq } of origins.values()) {
-      const stop = await tx.tripStop.findFirstOrThrow({
-        where: { tripId, seq: originSeq },
-        select: {
-          plannedDepartureAt: true,
-          location: { select: { name: true } },
-          trip: { select: { plannedDepartureAt: true } },
-        },
-      });
-      this.assertBeforeDeparture(
-        channelKind,
-        stop.plannedDepartureAt ?? stop.trip.plannedDepartureAt,
-        stop.location.name,
-        settings,
-      );
-    }
   }
 
   private requireFields(
@@ -768,33 +629,14 @@ export class BookingsService {
     return channel;
   }
 
-  private async loadSettings(tx: Tx): Promise<BookingSettings> {
-    const row = await tx.tenantSetting.findUnique({
-      where: { tenantId: this.ctx.tenantId() },
-      select: {
-        bookingHoldMinutes: true,
-        passengerRequiredFields: true,
-        infantFareAmount: true,
-        counterGraceMinutes: true,
-      },
-    });
-    if (!row) throw new Error('La empresa no tiene ajustes');
-    return {
-      holdMinutes: row.bookingHoldMinutes,
-      requiredPassengerFields: row.passengerRequiredFields as PassengerOptionalField[],
-      infantFareAmount: row.infantFareAmount.toFixed(2),
-      counterGraceMinutes: row.counterGraceMinutes,
-    };
-  }
-
-  private async findKey(tx: Tx, key: string, scope = IDEMPOTENCY_SCOPE) {
+  async findKey(tx: Tx, key: string, scope = IDEMPOTENCY_SCOPE) {
     return tx.idempotencyKey.findUnique({
       where: { tenantId_scope_key: { tenantId: this.ctx.tenantId(), scope, key } },
       select: { requestHash: true, resourceId: true },
     });
   }
 
-  private async replay(
+  async replay(
     prior: { requestHash: Uint8Array; resourceId: string },
     hash: Buffer,
   ): Promise<CreateBookingResult> {
@@ -845,7 +687,10 @@ export class BookingsService {
     return new Map(
       stops.map((s) => [
         `${s.tripId}|${s.seq}`,
-        { name: s.location.name, date: this.localDate(s.plannedDepartureAt ?? s.trip.plannedDepartureAt) },
+        {
+          name: s.location.name,
+          date: this.planner.localDate(s.plannedDepartureAt ?? s.trip.plannedDepartureAt),
+        },
       ]),
     );
   }
@@ -874,6 +719,8 @@ export class BookingsService {
       cancelReason: r.cancelReason,
       confirmedAt: r.confirmedAt?.toISOString() ?? null,
       sale: r.saleView,
+      replaces: r.replaces,
+      replacedBy: r.replacedBy,
     };
   }
 
@@ -940,20 +787,9 @@ export class BookingsService {
       ticket,
     };
   }
-
-  /** Fecha `AAAA-MM-DD` de un instante en el calendario de la empresa. */
-  private localDate(d: Date): string {
-    const timeZone = this.cls.get('tenant')?.timezone ?? DEFAULT_TIMEZONE;
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(d);
-  }
 }
 
-function bookingCode(): string {
+export function bookingCode(): string {
   return Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
 }
 
