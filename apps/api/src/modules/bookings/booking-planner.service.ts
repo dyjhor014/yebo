@@ -37,6 +37,8 @@ export interface TripPlan {
   travelDate: string;
   vehiclePoolId: string | null;
   place(place: BookingPlace): Promise<PlannedPlace>;
+  /** La tarifa vigente de una clase en el tramo y la fecha del viaje; null si no hay. */
+  fareOf(priceClassCode: string): Promise<PlannedPlace['fare'] | null>;
 }
 
 /**
@@ -136,7 +138,7 @@ export class BookingPlanner {
 
     // Precio de cada clase pedida: la tarifa vigente del par en la fecha del viaje.
     const fares = new Map<string, PlannedPlace['fare']>();
-    const fareFor = async (priceClassCode: string) => {
+    const fareOf = async (priceClassCode: string): Promise<PlannedPlace['fare'] | null> => {
       const cached = fares.get(priceClassCode);
       if (cached) return cached;
       const day = new Date(`${travelDate}T00:00:00Z`);
@@ -153,13 +155,17 @@ export class BookingPlanner {
         },
         select: { id: true, amount: true },
       });
+      if (fare) fares.set(priceClassCode, fare);
+      return fare;
+    };
+    const fareFor = async (priceClassCode: string) => {
+      const fare = await fareOf(priceClassCode);
       if (!fare) {
         throw conflict(
           `No hay tarifa ${priceClassCode} de ${origin.location.name} a ${destination.location.name} el ` +
             travelDate.split('-').reverse().join('/'),
         );
       }
-      fares.set(priceClassCode, fare);
       return fare;
     };
     return {
@@ -168,6 +174,7 @@ export class BookingPlanner {
       departureAt,
       departedAt: origin.actualDepartureAt,
       travelDate,
+      fareOf,
       vehiclePoolId: pools.find((p) => p.scope === 'VEHICLE')?.id ?? null,
       place: async (place) => {
         if ('resourceCode' in place) {
@@ -188,7 +195,7 @@ export class BookingPlanner {
         if (!z || z.service !== 'PASSENGER') {
           throw invalid(`El viaje no tiene la zona ${place.zoneCode} para pasajeros`);
         }
-        const priceClassCode = z.price_class_code ?? ZONE_RULES[z.kind as ZoneKind].priceClass;
+        const priceClassCode = z.price_class_code ?? this.zonePriceClass(z.kind as ZoneKind);
         return {
           resourceCode: null,
           zoneCode: place.zoneCode,
@@ -210,9 +217,20 @@ export class BookingPlanner {
     settings: BookingSettings,
     message: string,
   ): void {
+    if (this.isClosed(channelKind, { departureAt, departedAt }, settings)) throw conflict(message);
+  }
+
+  isClosed(
+    channelKind: string,
+    { departureAt, departedAt }: { departureAt: Date; departedAt: Date | null },
+    settings: BookingSettings,
+  ): boolean {
     const graceMs = channelKind === 'COUNTER' ? settings.counterGraceMinutes * 60_000 : 0;
-    if (departedAt !== null || this.ctx.now().getTime() >= departureAt.getTime() + graceMs)
-      throw conflict(message);
+    return departedAt !== null || this.ctx.now().getTime() >= departureAt.getTime() + graceMs;
+  }
+
+  zonePriceClass(kind: ZoneKind): string {
+    return ZONE_RULES[kind].priceClass;
   }
 
   /** Lo mismo, para pasajeros ya reservados (por su viaje y su parada de subida). */

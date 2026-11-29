@@ -9,6 +9,8 @@ import { FleetView } from '@/components/fleet/fleet-view';
 import { LayoutDetail } from '@/components/layouts/layout-detail';
 import { LayoutsView } from '@/components/layouts/layouts-view';
 import { LocationsView } from '@/components/locations/locations-view';
+import { BookingSettingsView } from '@/components/sales/booking-settings-view';
+import { SellView } from '@/components/sales/sell-view';
 import { RoutesView } from '@/components/routes/routes-view';
 import { SchedulesView } from '@/components/trips/schedules-view';
 import { TripDetail } from '@/components/trips/trip-detail';
@@ -134,5 +136,36 @@ export function InspectionSection() {
     <Guard permission="inspections.read">
       <InspectionView id={id} />
     </Guard>
+  );
+}
+
+/** Vender pasaje (Fase 8.6a): además del permiso, la empresa necesita el módulo de pasajeros. */
+export function SellSection() {
+  return (
+    <Guard permission="bookings.manage">
+      <PassengersModule>
+        <SellView />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+export function BookingSettingsSection() {
+  return (
+    <Guard permission="bookings.configure">
+      <PassengersModule>
+        <BookingSettingsView />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+function PassengersModule({ children }: { children: ReactNode }) {
+  const { hasModule } = usePanel();
+  if (hasModule('PASSENGERS')) return <>{children}</>;
+  return (
+    <p className="px-4 py-10 text-ink-muted sm:px-8 lg:px-10">
+      Tu empresa aún no tiene el módulo de pasajeros. Si quieres vender pasajes, pídelo a YEBO.
+    </p>
   );
 }

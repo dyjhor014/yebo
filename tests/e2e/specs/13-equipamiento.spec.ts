@@ -377,6 +377,10 @@ test.describe('con la sesión de la empresa', () => {
 
     // Control preoperacional de la ficha: la última inspección, hecha para este viaje (la rectificación lo hereda).
     await page.goto(hostUrl(HOST, '/panel/viajes'));
+    // El viaje es de mañana: en domingo, ya es de la semana siguiente.
+    if (new Date(`${lima(1)}T00:00:00Z`).getUTCDay() === 1) {
+      await page.getByRole('button', { name: 'Semana siguiente' }).click();
+    }
     await page
       .getByRole('link', { name: /07:00 Pucallpa → Contamana/ })
       .first()

@@ -596,7 +596,7 @@ export class BookingsService {
    * El canal de la venta (F8-Q2): activo; un mostrador, solo si la persona trabaja en su sucursal (F6-Q4); una agencia,
    * con el módulo AGENCIES y la agencia sin archivar.
    */
-  private async loadChannel(tx: Tx, channelId: string) {
+  async loadChannel(tx: Tx, channelId: string) {
     const channel = await tx.salesChannel.findFirst({
       where: { id: channelId },
       select: {

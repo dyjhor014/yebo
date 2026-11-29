@@ -1,5 +1,6 @@
 'use client';
 
+import { Logo } from '@yebo/ui/logo';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -12,13 +13,25 @@ type Section = {
   permission: string;
   /** Módulo que la empresa necesita además del permiso (sin él, la sección no aparece). */
   module?: string;
-  icon: 'site' | 'pin' | 'agency' | 'fleet' | 'plan' | 'route' | 'fare' | 'trip' | 'schedule';
-  /** Grupo del carril (maqueta 7.5): la operación diaria y la configuración de la empresa. */
-  group: 'ops' | 'config';
+  icon:
+    | 'site'
+    | 'pin'
+    | 'agency'
+    | 'fleet'
+    | 'plan'
+    | 'route'
+    | 'fare'
+    | 'trip'
+    | 'schedule'
+    | 'sell'
+    | 'settings';
+  /** Grupo del carril (maquetas 7.5 y 8.6): la venta, la operación diaria y la configuración de la empresa. */
+  group: 'sales' | 'ops' | 'config';
 };
 
 /** Grupos del carril, en el orden en que se muestran. */
 const GROUPS: readonly { id: Section['group']; label: string }[] = [
+  { id: 'sales', label: 'Venta' },
   { id: 'ops', label: 'Operación' },
   { id: 'config', label: 'Configuración' },
 ];
@@ -56,6 +69,22 @@ export const SECTIONS: readonly Section[] = [
   },
   { href: '/panel/rutas', label: 'Rutas', permission: 'routes.manage', icon: 'route', group: 'ops' },
   { href: '/panel/tarifas', label: 'Tarifas', permission: 'fares.manage', icon: 'fare', group: 'ops' },
+  {
+    href: '/panel/vender',
+    label: 'Vender',
+    permission: 'bookings.manage',
+    module: 'PASSENGERS',
+    icon: 'sell',
+    group: 'sales',
+  },
+  {
+    href: '/panel/ajustes-venta',
+    label: 'Ajustes de venta',
+    permission: 'bookings.configure',
+    module: 'PASSENGERS',
+    icon: 'settings',
+    group: 'config',
+  },
 ];
 
 /** La persona puede usar la sección: tiene el permiso y la empresa, el módulo. */
@@ -116,6 +145,19 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
     <>
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7v5l3 2" />
+    </>
+  ),
+  sell: (
+    <>
+      <path d="M3 9V6h18v3a3 3 0 0 0 0 6v3H3v-3a3 3 0 0 0 0-6z" />
+      <path d="M14 6v12" />
+    </>
+  ),
+  settings: (
+    <>
+      <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="8" cy="17" r="2" />
     </>
   ),
   fare: (
@@ -186,7 +228,7 @@ function Frame({ children }: { children: ReactNode }) {
             <span className="truncate font-display text-[1.1875rem] font-extrabold tracking-[-0.02em]">
               {company.tenant.tradeName}
             </span>
-            <span className="text-xs font-semibold text-on-rail-muted">Panel de la empresa · YEBO</span>
+            <span className="text-xs font-semibold text-on-rail-muted">Panel de la empresa</span>
           </div>
           <button
             ref={toggle}
@@ -248,7 +290,8 @@ function Frame({ children }: { children: ReactNode }) {
               );
             })}
           </nav>
-          <div className="flex items-center justify-between gap-3 border-t border-rail-track px-2 pt-4 lg:flex-col lg:items-start">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-rail-track px-2 pt-4 lg:flex-col lg:items-start">
+            <Logo className="w-full text-xl text-on-rail" />
             {/* En otra pestaña: no interrumpe una edición sin guardar. */}
             <a
               href="/"

@@ -1,6 +1,18 @@
 'use client';
 
 import {
+  BookingSchema,
+  BookingSettingsSchema,
+  DeskBoardSchema,
+  DeskCareConsentSchema,
+  DeskChannelsResponseSchema,
+  DeskCustomerResponseSchema,
+  DeskTripsResponseSchema,
+  IDEMPOTENCY_KEY_HEADER,
+  type BookingSettings,
+  type ConfirmBookingRequestInput,
+  type CreateBookingRequest,
+  type DocType,
   EquipmentCatalogResponseSchema,
   EQUIPMENT_LIMITS,
   InspectionDetailSchema,
@@ -92,11 +104,13 @@ async function send<T>(
   path: string,
   body?: unknown,
   method: 'POST' | 'PUT' | 'DELETE' = 'POST',
+  headers?: Record<string, string>,
 ): Promise<T> {
   const res = await apiFetch(path, {
     method,
     csrf: readCsrfCookie(),
     body: body === undefined ? undefined : JSON.stringify(body),
+    headers,
   });
   return schema.parse(await res.json());
 }
@@ -329,3 +343,29 @@ export async function uploadInspectionPhoto(id: string, itemId: string | null, f
   });
   return InspectionDetailSchema.parse(await res.json());
 }
+
+// Mostrador (8.6a): lecturas de quien vende, y la venta (8.2 y 8.3)
+export const deskApi = {
+  channels: () => get(DeskChannelsResponseSchema, '/api/v1/booking-desk/channels'),
+  trips: (channelId: string, date: string) =>
+    get(DeskTripsResponseSchema, `/api/v1/booking-desk/trips?channelId=${channelId}&date=${date}`),
+  board: (tripId: string, q: { channelId: string; fromSeq: number; toSeq: number }) =>
+    get(
+      DeskBoardSchema,
+      `/api/v1/booking-desk/trips/${tripId}?channelId=${q.channelId}&fromSeq=${q.fromSeq}&toSeq=${q.toSeq}`,
+    ),
+  customer: (docType: DocType, docNumber: string) =>
+    send(DeskCustomerResponseSchema, '/api/v1/booking-desk/customer', { docType, docNumber }),
+  careConsent: () => get(DeskCareConsentSchema, '/api/v1/booking-desk/care-consent'),
+};
+
+export const bookingsApi = {
+  create: (key: string, input: CreateBookingRequest) =>
+    send(BookingSchema, '/api/v1/bookings', input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
+  confirm: (id: string, key: string, input: ConfirmBookingRequestInput) =>
+    send(BookingSchema, `/api/v1/bookings/${id}/confirm`, input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
+  cancel: (id: string, reason: string) => send(BookingSchema, `/api/v1/bookings/${id}/cancel`, { reason }),
+  settings: () => get(BookingSettingsSchema, '/api/v1/booking-settings'),
+  saveSettings: (input: BookingSettings) =>
+    send(BookingSettingsSchema, '/api/v1/booking-settings', input, 'PUT'),
+};

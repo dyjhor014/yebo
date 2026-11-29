@@ -1,6 +1,6 @@
 # Fase 8 · Pasajeros y boletos (plan)
 
-- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada y aprobada el 2026-11-28; 8.5 autorizada el 2026-11-28 y aprobada el 2026-11-29; 8.6 autorizada el 2026-11-29 (maqueta primero). Ninguna etapa empieza sin autorización.
+- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada y aprobada el 2026-11-28; 8.5 autorizada el 2026-11-28 y aprobada el 2026-11-29; 8.6 autorizada el 2026-11-29 (maqueta primero): maqueta y 8.6a aprobadas, 8.6b autorizada el mismo día. Ninguna etapa empieza sin autorización.
 - **Rama:** `fase-8/plan`, desde el cierre de la Fase 7 (`9c6b370`).
 - **Criterio de aceptación** ([roadmap](roadmap.md)): «Venta multicanal sin doble venta bajo concurrencia».
 - **Indicación del responsable (2026-11-19):** cada venta registra los datos del pasajero, para la venta y para el manifiesto. No es opcional.
@@ -241,6 +241,29 @@ Autorizada el 2026-11-29 (P22): primero la maqueta y la inspección de librería
 
 **División propuesta del código:** 8.6a venta y ajustes; 8.6b reservas, cambio, anulación y boletos impresos; 8.6c embarque (escritorio y celular) y manifiesto. Cada una con sus E2E (axe, teclado, modo oscuro y celular) y su revisión.
 
+### Etapa 8.6a · Vender pasaje y Ajustes de venta: aprobada
+
+Autorizada el 2026-11-29 (P26).
+
+| Tema | Decisión |
+|---|---|
+| Hallazgo previo | Quien vende (`bookings.manage`) no podía leer viajes, disponibilidad, precios, canales ni el texto del consentimiento: cada uno exige su permiso de gestión. Darlos a un cajero sería excesivo |
+| API del mostrador | `booking-desk` (solo lectura, `bookings.manage`, READ): `channels` (mostrador y agencias en los que la venta lo aceptaría), `trips` (viajes con una parada de subida ese día y cuáles están cerradas para ese canal), `trips/{id}` (lugares y cupos libres en **todo** el tramo, con su posición y precio; sin tarifa, precio nulo), `customer` (por documento exacto: nombres, nacionalidad, sexo y nacimiento; sin contactos) y `care-consent`. Reutiliza las reglas de la venta (`BookingPlanner`, `loadChannel`): lo que se muestra es lo que se cobra. Sin migración |
+| Vender | `/panel/vender`: viaje y tramo, lugares (asientos en su posición, camarotes con sus camas y cupos), pasajeros (cliente registrado, menor, infante, gestante), pago (hasta 5 medios, descuento con permiso) y boletos (`YB-XXXXX-XXXXX`). El resumen acompaña todo |
+| **Diferencia con la maqueta** | Los lugares se retienen al **terminar los pasajeros**, no al elegirlos: la reserva exige sus datos (F8-Q3). El tiempo corre desde ahí. Con la retención hecha no se vuelve atrás: se libera y se elige de nuevo |
+| Idempotencia | La clave se conserva mientras la petición sea la misma: reintentar no reserva ni cobra dos veces |
+| Ajustes | `/panel/ajustes-venta`: retención, margen del mostrador, datos exigidos y cobro del infante |
+| Carril | Grupo «Venta»; el logo de YEBO al pie (antes, «· YEBO» en texto) |
+| Fuera de esta parte | Ver, imprimir y enviar los boletos (8.6b); reservas (8.6b) |
+
+**Pruebas:**
+- **Integración `booking-desk.int-spec` (6):** canales por sucursal y estado, viajes del día y paradas cerradas, lugares y precios (lo mostrado es lo cobrado), cliente y consentimiento, y que basta `bookings.manage` (sin abrir los de gestión).
+- **Unitarias `sale-draft.spec` (5).**
+- **E2E `16-venta` (6):** ajustes; venta completa con adulto, infante, gestante y menor con autorización y dos medios; cliente registrado, descuento, liberar, y el asiento que otro tomó; modo oscuro y 390 px. axe en cada paso.
+- **Errores que encontraron las pruebas, corregidos:** avanzar a pasajeros con los datos ya escritos **retenía solo** (React reutilizaba el botón y el clic enviaba el formulario siguiente); el nombre accesible de las camas no contenía su texto; el resumen no mostraba el descuento.
+- **Regresión:** integración 43 archivos y 554 pruebas; E2E completo en verde. Corregida una prueba antigua (`13-equipamiento`) que fallaba los domingos: buscaba el viaje de mañana en la semana actual.
+- **Impeccable (`detect`) sobre 15 capturas:** corregida «tarjeta dentro de tarjeta» en los pasajeros. Lo demás son los avisos ya conocidos de las pantallas aprobadas (fuente de marca, rellenos que la captura estática no lee, animaciones del acceso y del mapa).
+
 ## Estado y decisiones (2026-11-29)
 
 **Estado:**
@@ -249,7 +272,7 @@ Autorizada el 2026-11-29 (P22): primero la maqueta y la inspección de librería
 - 8.3 aprobada: commit `82e303f`; migraciones `20261127010000_fase8_3_tickets` y `20261128010000_fase8_3_departure_cutoff` aplicadas a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.3-boletos-20261128232431.dump`).
 - 8.4 aprobada: commit `35683df`; migración aplicada a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.4-cambios-20261128235715.dump`).
 - 8.5 aprobada: commit `e0af062`; migraciones `20261129010000_fase8_5_boarding` y `20261129020000_fase8_5_revert_times` aplicadas a `yebo_dev` el 2026-11-29 (copia previa `~/yebo-backups/yebo_dev-antes-8.5-embarque-20261129003522.dump`).
-- 8.6: maqueta publicada y librerías inspeccionadas, aprobadas el 2026-11-29; 8.6a (venta y ajustes) en curso.
+- 8.6: maqueta publicada y librerías inspeccionadas, aprobadas el 2026-11-29; 8.6a (venta y ajustes) aprobada el 2026-11-29 (sin migración); 8.6b en curso.
 - Rama `fase-8/plan` sin push ni PR.
 
 **Decisiones del responsable (2026-11-27):**
@@ -306,3 +329,11 @@ Autorizada el 2026-11-29 (P22): primero la maqueta y la inspección de librería
 | P27 | Cómo llega el boleto digital al pasajero | Página pública en el dominio de la empresa, con un enlace largo imposible de adivinar (no el código impreso), en la 8.6b |
 | P28 | Qué lleva el QR | La carga firmada para el embarque; «Código para el embarque» |
 | P29 | Códigos visibles | Boleto `YB-H4T9K-X2MPA` (agrupado); reserva corta al azar |
+
+**Decisiones de la 8.6a (responsable, 2026-11-29, tal como se recomendaron):**
+
+| # | Tema | Decisión |
+|---|---|---|
+| P30 | Cuándo se retienen los lugares | Al terminar los pasajeros (la reserva exige sus datos) |
+| P31 | 8.6a | Aprobada (commit, sin migración) |
+| P32 | 8.6b | Autorizada: reservas, cambio y anulación; boleto digital, PDF y térmicas (instala `qr` 0.7.2); página pública del boleto; búsqueda por código o documento |

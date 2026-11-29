@@ -8,10 +8,12 @@ import { SalesModule } from '../sales/sales.module';
 import { TicketsModule } from '../tickets/tickets.module';
 import { TenancyModule } from '../tenancy/tenancy.module';
 import { BookingChangesService } from './booking-changes.service';
+import { BookingDeskService } from './booking-desk.service';
 import { BookingExpiryRunner } from './booking-expiry.runner';
 import { BookingExpiryService } from './booking-expiry.service';
 import { BookingPlanner } from './booking-planner.service';
 import { BookingsService } from './bookings.service';
+import { BookingDeskController } from './http/booking-desk.controller';
 import { BookingsController } from './http/bookings.controller';
 
 /**
@@ -22,10 +24,11 @@ import { BookingsController } from './http/bookings.controller';
  */
 @Module({
   imports: [PermissionsModule, InventoryModule, CustomersModule, TenancyModule, SalesModule, TicketsModule],
-  controllers: [BookingsController],
+  controllers: [BookingsController, BookingDeskController],
   providers: [
     BookingsService,
     BookingChangesService,
+    BookingDeskService,
     BookingPlanner,
     BookingExpiryService,
     BookingExpiryRunner,
