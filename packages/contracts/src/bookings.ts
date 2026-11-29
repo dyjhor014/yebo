@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { CustomerInputSchema, DocTypeSchema, SexSchema, type CustomerInput } from './customers';
 import { SalesChannelKindSchema } from './locations';
+import { SaleViewSchema } from './sales';
+import { TicketSummarySchema } from './tickets';
 
 /**
  * Fase 8.2 · Reservas y retenciones (main-flows F2; data-dictionary §8; capacity-and-inventory §5; F8-Q2 a F8-Q5,
@@ -11,8 +13,8 @@ import { SalesChannelKindSchema } from './locations';
  * - Los datos del pasajero son **obligatorios** (F8-Q3): nombres, apellidos, documento, nacionalidad, sexo y edad (la
  *   edad se calcula a la fecha del viaje si se da la fecha de nacimiento). Cada empresa puede volver obligatorios la
  *   fecha de nacimiento, el teléfono, el teléfono de emergencia y el correo.
- * - Nace como **retención** (HOLD) con vencimiento (15 minutos por defecto, de 5 a 60 por empresa; F8-Q5). La
- *   confirmación con el pago llega en la 8.3; si vence antes, se libera sola.
+ * - Nace como **retención** (HOLD) con vencimiento (15 minutos por defecto, de 5 a 60 por empresa; F8-Q5). Se
+ *   confirma con el pago completo y emite sus boletos (8.3, `tickets.ts`); si vence antes, se libera sola.
  * - `POST /bookings` exige la cabecera `Idempotency-Key`: el reintento con la misma clave y los mismos datos devuelve
  *   la misma reserva; con otros datos, 422.
  */
@@ -266,6 +268,9 @@ export const BookingItemSchema = z.object({
     })
     .nullable(),
   infant: PassengerViewSchema.extend({ relationship: InfantRelationshipSchema }).nullable(),
+  /** Fase 8.3: descuento manual de su línea de venta y su boleto vigente, una vez confirmada. */
+  discount: z.string(),
+  ticket: TicketSummarySchema.nullable(),
 });
 export type BookingItem = z.infer<typeof BookingItemSchema>;
 
@@ -289,6 +294,9 @@ export const BookingSchema = z.object({
   createdAt: z.string(),
   cancelledAt: z.string().nullable(),
   cancelReason: z.string().nullable(),
+  /** Fase 8.3: la venta que la confirmó, con sus pagos. */
+  confirmedAt: z.string().nullable(),
+  sale: SaleViewSchema.nullable(),
 });
 export type Booking = z.infer<typeof BookingSchema>;
 
@@ -300,6 +308,8 @@ export type BookingsResponse = z.infer<typeof BookingsResponseSchema>;
 // ---------------------------------------------------------------------------------------------------------------
 
 export const BOOKING_HOLD_MINUTES = { min: 5, max: 60, default: 15 } as const;
+/** Margen del mostrador tras la salida programada (P12). En línea y agencia cierran siempre a la hora programada. */
+export const COUNTER_GRACE_MINUTES = { min: 0, max: 720, default: 0 } as const;
 
 const Money = z
   .string()
@@ -317,6 +327,8 @@ export const BookingSettingsSchema = z
       .refine((f) => new Set(f).size === f.length, 'Campos repetidos'),
     /** Cobro del registro de un infante en brazos (cero por defecto, F8-Q11). */
     infantFareAmount: Money,
+    /** Minutos después de la salida programada de la parada de subida en que el mostrador aún vende (retrasos). */
+    counterGraceMinutes: z.number().int().min(COUNTER_GRACE_MINUTES.min).max(COUNTER_GRACE_MINUTES.max),
   })
   .strict();
 export type BookingSettings = z.infer<typeof BookingSettingsSchema>;

@@ -1,6 +1,6 @@
 # Fase 8 · Pasajeros y boletos (plan)
 
-- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día, en revisión. Ninguna etapa empieza sin autorización.
+- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada el 2026-11-28. Ninguna etapa empieza sin autorización.
 - **Rama:** `fase-8/plan`, desde el cierre de la Fase 7 (`9c6b370`).
 - **Criterio de aceptación** ([roadmap](roadmap.md)): «Venta multicanal sin doble venta bajo concurrencia».
 - **Indicación del responsable (2026-11-19):** cada venta registra los datos del pasajero, para la venta y para el manifiesto. No es opcional.
@@ -132,11 +132,36 @@ Autorizada el 2026-11-25 («sí, arranca con la 8.2») y aprobada el 2026-11-27 
 - **Mutaciones detectadas:** sin el aforo de la unidad (fallan 3), sin vencer las retenciones del viaje al vender (falla 1) y sin respetar la clave ya tomada (falla 1).
 - **Pruebas del esquema actualizadas:** matriz de privilegios (tabla y columna), siembra de permisos y tablas de empresa. Suite completa de integración en verde.
 
+## Etapa 8.3 · Confirmación y boletos: aprobada
+
+Autorizada el 2026-11-27 (P4) y aprobada el 2026-11-28 (P11).
+
+| Tema | Decisión |
+|---|---|
+| Módulos | `sales` (capa L2): `SalesService` registra la venta, sus líneas (con su origen tipado, hoy el pasajero) y sus pagos; no conoce boletos ni reservas. `tickets` (capa L3): `TicketsService` (emitir, ver, verificar) y `TicketSigningService` (claves y firma), con su controlador. `BookingsService.confirm` los une. Contratos `sales.ts` y `tickets.ts` en `@yebo/contracts` |
+| Confirmar | `POST /bookings/{id}/confirm` con `Idempotency-Key` obligatoria y `{ payments, discounts }`. Solo una retención vigente (HOLD sin vencer; si venció, 409 y sus lugares ya están libres). En **una transacción**: la clave, el candado de la reserva (el mismo orden que el vencimiento y la anulación), la venta CONFIRMED, la reserva y sus pasajeros CONFIRMED (con la venta y quién confirmó), sus lugares **HELD → CONFIRMED** en el motor (`confirmIn`: bloquea las asignaciones y falla si alguna venció; el vencimiento ya no las toca) y un boleto por pasajero |
+| Pago completo (F8-Q1) | De 1 a 5 pagos que suman **exactamente** el total menos los descuentos (sin pagos solo si no hay nada que cobrar). Medios: efectivo, tarjeta, transferencia, billetera (Yape o Plin, con su marca) y pasarela (con su proveedor). Referencia obligatoria salvo en efectivo. En línea no hay efectivo; la pasarela es solo en línea; un pago de la pasarela (proveedor y referencia) no se registra dos veces. Sin caja (Fase 11): el vuelto del efectivo no se registra. |
+| Descuento (F8-Q10) | Por pasajero, con monto (no mayor que su precio) y motivo; solo en el **mostrador** y con el permiso **`sales.discount`** (sensible, en la plantilla Administrador). Queda en su línea de venta (`discount`, `discount_reason`) |
+| Hora de salida (P12) | Reservar y confirmar cierran a la **salida programada de la parada de subida** (409). En el mostrador, con el margen de la empresa (`counterGraceMinutes`, de 0 a 720 minutos, **0 por defecto**: la empresa lo activa). Migración `20261128010000_fase8_3_departure_cutoff` |
+| Idempotencia | Operación `bookings.confirm` en `idempotency_keys`, en la misma transacción. Misma clave y datos: la misma reserva confirmada (200 e `Idempotent-Replayed: true`); otros datos: 422; otra clave sobre una confirmada: 409. Un fallo no deja la clave |
+| Boleto (F8-Q6) | ISSUED, código de 10 caracteres sin 0, O, 1 ni I; **uno vigente por pasajero** (índice único parcial). `GET /tickets/{id}` devuelve lo que se imprime: empresa, reserva, viaje, tramo, salida, pasajero con el documento **enmascarado**, infante, lugar, monto pagado, canal y el texto del QR |
+| QR firmado (ADR-011) | `YB1.<carga>.<firma>` en base64url: la carga (empresa, clave, boleto, código, viaje y tramo) firmada con **Ed25519** (`node:crypto`, sin librerías nuevas). Una clave por empresa, creada al emitir su primer boleto; la privada **cifrada** (AES-256-GCM, AAD de fila y columna). `GET /ticket-signing-keys` publica las públicas (verificación sin conexión, Fase 14). `POST /tickets/verify` responde `valid` o el motivo: sin formato, de otra empresa, clave desconocida, firma inválida o boleto inexistente o distinto |
+| Base de datos | Migración `20261127010000_fase8_3_tickets` (reversión en su cabecera): `sales`, `sale_lines`, `payments`, `payment_allocations`, `tickets` y `ticket_signing_keys` con RLS forzado; CHECK de montos (total = subtotal − descuentos; confirmada = pagada), descuento con motivo, origen de la línea, medios del pago, código, firma (64 bytes) y claves; triggers `sales_guard`, `sale_lines_guard`, `payments_guard`, `payment_allocations_guard`, `tickets_guard` (nace ISSUED, de un pasajero confirmado, con la clave vigente) y `ticket_signing_keys_guard` (también contra el dueño); `bookings_guard` deja poner la venta solo al confirmar. `yebo_app`: SELECT e INSERT, sin UPDATE ni DELETE en las tablas nuevas. **`yebo_backoffice` no ve ventas, pagos ni boletos** |
+| Permisos y estados | Confirmar: `bookings.manage`, NEW_COMMERCIAL (no con la empresa suspendida); descuento: además `sales.discount`. Ver un boleto, verificar un QR y las claves públicas: `bookings.manage`, READ (también suspendida). El embarque tendrá su propio permiso (8.5) |
+| Fuera de esta etapa | **El boleto impreso** (80 mm y A4, con la imagen del QR): pasa a las pantallas (8.6), con su maqueta y una librería de QR que hay que elegir e instalar (ver P8); impuestos (S5, con el contador); comprobante electrónico (Fase 11); caja, vuelto y reembolsos (Fase 11); anular o cambiar una confirmada (8.4); equipaje (ver P10) |
+
+**Pruebas:**
+- **Integración `booking-confirmation.int-spec` (12):** confirmar con efectivo y Yape (venta, pagos, pasajeros y lugares confirmados; el job y la venta ya no los liberan; dos boletos con código y QR; la firma se verifica con la clave pública publicada y la carga es la del boleto; el boleto para imprimir; verificar; la misma clave para la siguiente venta); pago de menos, de más o sin pagos (400 sin dejar nada; la clave del intento fallido se reusa); medios por canal y pasarela no repetida; idempotencia (reintento, otros datos, otra clave sobre una confirmada, otra operación con la misma clave), **10 confirmaciones simultáneas con claves distintas** (1 gana: una línea y un boleto por pasajero) y la misma clave a la vez; vencida o anulada no se confirma; descuento (motivo, tope, todo con descuento sin pagos, no en la agencia, sin `sales.discount` → 403); QR alterado, con un bit distinto, de otra empresa, con otra clave, de un boleto inexistente o con otros datos (firmado con la clave real) y sin formato; reglas de la base (doble emisión, boleto de un retenido, línea repetida, venta sin pagar, CHECK de pagos, privilegios, triggers también con el dueño, una clave vigente, clave privada cifrada y ligada a su fila, el panel de YEBO sin acceso); aislamiento; permisos y estados. Cierre a la hora de salida por canal, con y sin margen, al reservar y al confirmar (P12). Reconciliación del inventario tras cada prueba.
+- **Unitarias:** contrato `tickets.spec` (4) y `ticket-signing.service.spec` (3: firma y rearmado del QR, alteraciones, formatos inválidos).
+- **Mutaciones detectadas:** sin exigir el pago completo, sin confirmar el inventario, sin verificar la firma y sin el candado de la reserva (falla 1 prueba en cada caso).
+- **Pruebas del esquema actualizadas:** matriz de privilegios (tabla y columna), siembra de permisos y tablas de empresa. Suite completa de integración en verde (40 archivos, 526 pruebas).
+
 ## Estado y decisiones (2026-11-27)
 
 **Estado:**
 - 8.1 aprobada: commits `0fb2fc2` y `1210c24`; migración aplicada a `yebo_dev`.
-- 8.2 aprobada: commit `69a47b9`; migración aplicada a `yebo_dev` el 2026-11-27 (copia previa `~/yebo-backups/yebo_dev-antes-8.2-reservas-20261127113044.dump`).
+- 8.2 aprobada: commits `69a47b9` y `bff5488`; migración aplicada a `yebo_dev` el 2026-11-27 (copia previa `~/yebo-backups/yebo_dev-antes-8.2-reservas-20261127113044.dump`).
+- 8.3 implementada **sin commit**, en revisión: integración completa, typecheck, lint y unitarias en verde. Migración `20261127010000_fase8_3_tickets` **sin aplicar** a `yebo_dev`.
 - Rama `fase-8/plan` sin push ni PR.
 
 **Decisiones del responsable (2026-11-27):**
@@ -150,3 +175,14 @@ Autorizada el 2026-11-25 («sí, arranca con la 8.2») y aprobada el 2026-11-27 
 | P5 | Textos de consentimiento (8.1) | **Pendiente:** validarlos con un asesor legal |
 | P6 | Tolva con cupo compartido de personas y carga | Se deja para la Fase 10 |
 | P7 | Una misma persona en varias reservas del mismo viaje | Se permite (el manifiesto lo mostrará) |
+
+**Decisiones de la 8.3 (responsable, 2026-11-28, «P8 a P12 como recomiendas, y arranca la 8.4»):**
+
+| # | Tema | Decisión |
+|---|---|---|
+| P8 | Boleto impreso (80 mm y A4) con la imagen del QR | Con las pantallas (8.6): maqueta con Impeccable y una librería de QR que se inspecciona y se aprueba antes de instalarla |
+| P9 | Efectivo: lo recibido y el vuelto | Con la caja (Fase 11) |
+| P10 | Equipaje (piezas y kg, sin cobro) | En el embarque (8.5) |
+| P11 | Aprobar la 8.3 | Aprobada con la corrección de P12; migraciones a `yebo_dev` con copia previa |
+| P12 | Vender después de la salida | En línea y agencia cierran a la hora programada de la parada de subida; el mostrador, con un margen por empresa. Corregido antes del commit |
+| P13 | Empezar la 8.4 (anulación y cambio) | Autorizada |

@@ -167,6 +167,39 @@ export class InventoryService {
       UPDATE pool_allocations SET status = 'RELEASED', released_at = ${now} WHERE id = ANY(${ids}::uuid[])`;
   }
 
+  /**
+   * Confirma las retenciones de los titulares (Fase 8.3: la venta pagada) en la transacción en curso: HELD → CONFIRMED,
+   * sin vencimiento desde ese momento. Los contadores no cambian (la cantidad ya estaba ocupada). Falla si alguna ya no
+   * está retenida o venció: nada se confirma a medias.
+   */
+  async confirmIn(tx: Tx, holderIds: string[]): Promise<void> {
+    if (holderIds.length === 0) return;
+    const now = this.ctx.now();
+    // Bloqueadas antes de comprobar, en el orden de la liberación (recursos y luego cupos): una venta simultánea que
+    // libera lo vencido espera aquí, y esta confirmación no se queda a medias.
+    const rows = [
+      ...(await tx.$queryRaw<{ live: boolean }[]>`
+        SELECT (status = 'HELD' AND hold_expires_at > ${now}) AS live FROM resource_allocations
+         WHERE holder_id = ANY(${holderIds}::uuid[]) AND status <> 'RELEASED' ORDER BY id FOR UPDATE`),
+      ...(await tx.$queryRaw<{ live: boolean }[]>`
+        SELECT (status = 'HELD' AND hold_expires_at > ${now}) AS live FROM pool_allocations
+         WHERE holder_id = ANY(${holderIds}::uuid[]) AND status <> 'RELEASED' ORDER BY id FOR UPDATE`),
+    ];
+    if (rows.length === 0 || rows.some((r) => !r.live)) {
+      throw new AppError(
+        'CONFLICT',
+        'La retención ya venció o no está vigente: sus lugares quedaron libres',
+        409,
+      );
+    }
+    await tx.$executeRaw`
+      UPDATE resource_allocations SET status = 'CONFIRMED'
+       WHERE holder_id = ANY(${holderIds}::uuid[]) AND status = 'HELD'`;
+    await tx.$executeRaw`
+      UPDATE pool_allocations SET status = 'CONFIRMED'
+       WHERE holder_id = ANY(${holderIds}::uuid[]) AND status = 'HELD'`;
+  }
+
   /** Disponibilidad tramo por tramo de cada recurso vendible y de cada pool (las retenciones vencidas no ocupan). */
   async availability(tripId: string): Promise<TripAvailability> {
     if (!UUID.safeParse(tripId).success) throw NOT_FOUND();

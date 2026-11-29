@@ -115,6 +115,12 @@ model Tenant {
   bookings            Booking[]
   bookingItems        BookingItem[]
   bookingInfants      BookingItemInfant[]
+  sales               Sale[]
+  saleLines           SaleLine[]
+  payments            Payment[]
+  paymentAllocations  PaymentAllocation[]
+  tickets             Ticket[]
+  ticketSigningKeys   TicketSigningKey[]
 
   @@unique([taxIdType, taxId])
   @@map("tenants")
@@ -807,6 +813,8 @@ model TenantSetting {
   /// Fase 8.2: datos opcionales del pasajero que la empresa exige (F8-Q3) y cobro del infante en brazos (F8-Q11).
   passengerRequiredFields                    String[] @default([]) @map("passenger_required_fields")
   infantFareAmount                           Decimal  @default(0) @map("infant_fare_amount") @db.Decimal(14, 2)
+  /// Fase 8.3 (P12): minutos después de la salida programada en que el mostrador aún vende (retrasos).
+  counterGraceMinutes                        Int      @default(0) @map("counter_grace_minutes")
   settings                                   Json     @default("{}")
   createdAt                                  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                                  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1439,6 +1447,7 @@ model SalesChannel {
   branch   Branch?   @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   agency   Agency?   @relation(fields: [tenantId, agencyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   bookings Booking[]
+  sales    Sale[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -2709,15 +2718,22 @@ model Booking {
   cancelledByKind MembershipChangeActor? @map("cancelled_by_kind")
   cancelledById   String?                @map("cancelled_by_id") @db.Uuid
   cancelReason    String?                @map("cancel_reason")
+  /// Fase 8.3: la venta que la confirmó (con su pago) y quién la confirmó.
+  saleId          String?                @map("sale_id") @db.Uuid
+  confirmedAt     DateTime?              @map("confirmed_at") @db.Timestamptz(6)
+  confirmedByKind MembershipChangeActor? @map("confirmed_by_kind")
+  confirmedById   String?                @map("confirmed_by_id") @db.Uuid
 
   tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   channel SalesChannel  @relation(fields: [tenantId, channelId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  sale    Sale?         @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   items   BookingItem[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
   @@index([tenantId, channelId])
   @@index([tenantId, status, holdExpiresAt])
+  @@index([tenantId, saleId])
   @@map("bookings")
 }
 
@@ -2767,6 +2783,8 @@ model BookingItem {
   fare        Fare               @relation(fields: [tenantId, fareId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   careConsent ConsentRecord?     @relation(fields: [tenantId, careConsentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   infant      BookingItemInfant?
+  saleLines   SaleLine[]
+  tickets     Ticket[]
 
   @@unique([tenantId, id])
   @@index([tenantId, bookingId])
@@ -2804,4 +2822,220 @@ model BookingItemInfant {
   @@unique([tenantId, bookingItemId])
   @@index([tenantId, customerId])
   @@map("booking_item_infants")
+}
+
+// ============================================================================================================
+// Fase 8.3 · Ventas, pagos y boletos (data-dictionary §7 y §8; main-flows F2; F8-Q1, F8-Q6 y F8-Q10)
+// ============================================================================================================
+
+enum SaleStatus {
+  OPEN
+  CONFIRMED
+  CANCELLED
+
+  @@map("sale_status")
+}
+
+enum SaleLineConcept {
+  PASSENGER_FARE
+
+  @@map("sale_line_concept")
+}
+
+enum SaleLineStatus {
+  ACTIVE
+  CANCELLED
+
+  @@map("sale_line_status")
+}
+
+/// Medio de un pago de la venta (distinto de `payment_method`, el de las suscripciones de la plataforma).
+enum SalePaymentMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  WALLET
+  GATEWAY
+
+  @@map("sale_payment_method")
+}
+
+enum SalePaymentStatus {
+  CONFIRMED
+  REVERSED
+
+  @@map("sale_payment_status")
+}
+
+enum WalletBrand {
+  YAPE
+  PLIN
+
+  @@map("wallet_brand")
+}
+
+enum TicketStatus {
+  ISSUED
+  CHECKED_IN
+  BOARDED
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+  REFUNDED
+  EXCHANGED
+
+  @@map("ticket_status")
+}
+
+enum SigningKeyStatus {
+  ACTIVE
+  RETIRED
+
+  @@map("signing_key_status")
+}
+
+/// Venta (capa L2): líneas genéricas con una referencia tipada a lo vendido y los pagos que la cubren. En la 8.3 nace
+/// CONFIRMED con el pago completo (F8-Q1); la caja (Fase 11) se engancha a sus pagos sin cambiarlos. Sin impuestos
+/// todavía (reglas por validar con el contador, S5). Los montos no cambian (trigger).
+model Sale {
+  id            String                @id @default(uuid(7)) @db.Uuid
+  tenantId      String                @map("tenant_id") @db.Uuid
+  code          String
+  channelId     String                @map("channel_id") @db.Uuid
+  status        SaleStatus
+  currency      String                @default("PEN")
+  subtotal      Decimal               @db.Decimal(14, 2)
+  discountTotal Decimal               @default(0) @map("discount_total") @db.Decimal(14, 2)
+  total         Decimal               @db.Decimal(14, 2)
+  paidTotal     Decimal               @map("paid_total") @db.Decimal(14, 2)
+  createdByKind MembershipChangeActor @map("created_by_kind")
+  createdById   String                @map("created_by_id") @db.Uuid
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel     SalesChannel        @relation(fields: [tenantId, channelId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  lines       SaleLine[]
+  allocations PaymentAllocation[]
+  bookings    Booking[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, channelId])
+  @@map("sales")
+}
+
+/// Línea de la venta con su origen tipado (hoy, un pasajero de una reserva). Descuento manual con motivo (F8-Q10).
+/// Una sola línea activa por pasajero. Solo cambia su estado.
+model SaleLine {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  tenantId       String          @map("tenant_id") @db.Uuid
+  saleId         String          @map("sale_id") @db.Uuid
+  concept        SaleLineConcept
+  description    String
+  quantity       Int             @default(1)
+  unitPrice      Decimal         @map("unit_price") @db.Decimal(14, 2)
+  discount       Decimal         @default(0) @db.Decimal(14, 2)
+  discountReason String?         @map("discount_reason")
+  lineTotal      Decimal         @map("line_total") @db.Decimal(14, 2)
+  bookingItemId  String?         @map("booking_item_id") @db.Uuid
+  status         SaleLineStatus  @default(ACTIVE)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sale        Sale         @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  bookingItem BookingItem? @relation(fields: [tenantId, bookingItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, saleId])
+  @@index([tenantId, bookingItemId])
+  @@map("sale_lines")
+}
+
+/// Pago registrado (F8-Q1): medio, monto y referencia (obligatoria salvo en efectivo). Sin caja todavía (Fase 11).
+/// Solo cambia su estado (REVERSED, con la caja).
+model Payment {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  tenantId       String                @map("tenant_id") @db.Uuid
+  method         SalePaymentMethod
+  walletBrand    WalletBrand?          @map("wallet_brand")
+  amount         Decimal               @db.Decimal(14, 2)
+  currency       String                @default("PEN")
+  status         SalePaymentStatus     @default(CONFIRMED)
+  reference      String?
+  provider       String?
+  receivedByKind MembershipChangeActor @map("received_by_kind")
+  receivedById   String                @map("received_by_id") @db.Uuid
+  receivedAt     DateTime              @map("received_at") @db.Timestamptz(6)
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  allocations PaymentAllocation[]
+
+  @@unique([tenantId, id])
+  @@map("payments")
+}
+
+/// Cuánto de un pago cubre una venta. No cambia ni se borra.
+model PaymentAllocation {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  paymentId String   @map("payment_id") @db.Uuid
+  saleId    String   @map("sale_id") @db.Uuid
+  amount    Decimal  @db.Decimal(14, 2)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment Payment @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  sale    Sale    @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, paymentId, saleId])
+  @@index([tenantId, saleId])
+  @@map("payment_allocations")
+}
+
+/// Boleto de un pasajero confirmado (F8-Q6): código legible y QR firmado con la clave Ed25519 de la empresa (ADR-011).
+/// Uno vigente por pasajero (índice único parcial). La firma se guarda; el QR se rearma con los datos del boleto.
+model Ticket {
+  id               String                @id @default(uuid(7)) @db.Uuid
+  tenantId         String                @map("tenant_id") @db.Uuid
+  bookingItemId    String                @map("booking_item_id") @db.Uuid
+  code             String
+  status           TicketStatus          @default(ISSUED)
+  signingKeyId     String                @map("signing_key_id") @db.Uuid
+  qrPayloadVersion Int                   @map("qr_payload_version") @db.SmallInt
+  qrSignature      Bytes                 @map("qr_signature")
+  issuedAt         DateTime              @map("issued_at") @db.Timestamptz(6)
+  issuedByKind     MembershipChangeActor @map("issued_by_kind")
+  issuedById       String                @map("issued_by_id") @db.Uuid
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bookingItem BookingItem      @relation(fields: [tenantId, bookingItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  signingKey  TicketSigningKey @relation(fields: [tenantId, signingKeyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, bookingItemId])
+  @@index([tenantId, signingKeyId])
+  @@map("tickets")
+}
+
+/// Clave Ed25519 de la empresa para firmar los QR de sus boletos (ADR-011). La privada, CIFRADA (AES-256-GCM, AAD de
+/// fila y columna); la pública (SPKI DER) se publica para verificar sin conexión. Una vigente por empresa.
+model TicketSigningKey {
+  id                   String           @id @default(uuid(7)) @db.Uuid
+  tenantId             String           @map("tenant_id") @db.Uuid
+  publicKey            Bytes            @map("public_key")
+  privateKeyCiphertext Bytes            @map("private_key_ciphertext")
+  keyVersion           Int              @map("key_version") @db.SmallInt
+  status               SigningKeyStatus @default(ACTIVE)
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  retiredAt            DateTime?        @map("retired_at") @db.Timestamptz(6)
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tickets Ticket[]
+
+  @@unique([tenantId, id])
+  @@map("ticket_signing_keys")
 }

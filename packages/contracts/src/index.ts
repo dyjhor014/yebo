@@ -23,3 +23,5 @@ export * from './inventory';
 export * from './equipment';
 export * from './customers';
 export * from './bookings';
+export * from './sales';
+export * from './tickets';

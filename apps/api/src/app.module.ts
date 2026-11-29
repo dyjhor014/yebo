@@ -12,6 +12,7 @@ import { InventoryModule } from './modules/inventory/inventory.module';
 import { EquipmentModule } from './modules/equipment/equipment.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { BookingsModule } from './modules/bookings/bookings.module';
+import { TicketsModule } from './modules/tickets/tickets.module';
 import { SiteModule } from './modules/site/site.module';
 import { SupportModule } from './modules/support/support.module';
 import { HealthModule } from './modules/health/health.module';
@@ -41,6 +42,7 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
     EquipmentModule,
     CustomersModule,
     BookingsModule,
+    TicketsModule,
   ],
 })
 export class AppModule {}

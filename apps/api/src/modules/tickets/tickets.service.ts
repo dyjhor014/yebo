@@ -1,0 +1,244 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import {
+  TICKET_QR_VERSION,
+  maskTail,
+  type TicketQrPayload,
+  type TicketSigningKeysResponse,
+  type TicketSummary,
+  type TicketView,
+  type VerifyTicketResponse,
+} from '@yebo/contracts';
+import { ClsService } from 'nestjs-cls';
+import { z } from 'zod';
+import { FieldEncryption } from '../../common/crypto/field-encryption';
+import { AppError } from '../../common/errors/app-error';
+import type { RequestContextStore } from '../../infrastructure/context/request-context';
+import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
+import { FleetContext } from '../fleet/fleet-context';
+import { TicketSigningService } from './ticket-signing.service';
+
+type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
+const UUID = z.uuid();
+const NOT_FOUND = () => new AppError('NOT_FOUND', 'Boleto no encontrado', 404);
+const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const DEFAULT_TIMEZONE = 'America/Lima';
+/** Estados en los que un boleto ya no está vigente (el índice único parcial usa los mismos). */
+const NOT_CURRENT = ['CANCELLED', 'REFUNDED', 'EXCHANGED'] as const;
+
+/** Lo que hace falta de un pasajero confirmado para emitir su boleto. */
+export interface IssuableItem {
+  id: string;
+  tripId: string;
+  originSeq: number;
+  destinationSeq: number;
+}
+
+/**
+ * Boletos (Fase 8.3, capa L3; F8-Q6; ADR-011). Un boleto ISSUED por pasajero confirmado, con código legible y QR
+ * firmado; uno vigente por pasajero (índice único parcial: aunque se reintente, no hay doble emisión). La vista del
+ * boleto es la que se imprime (80 mm o A4, con las pantallas de la 8.6): sin el documento completo.
+ */
+@Injectable()
+export class TicketsService {
+  constructor(
+    private readonly db: TenantDbService,
+    private readonly cls: ClsService<RequestContextStore>,
+    private readonly ctx: FleetContext,
+    private readonly signing: TicketSigningService,
+    private readonly crypto: FieldEncryption,
+  ) {}
+
+  /** Emite el boleto de cada pasajero (ya confirmado) en la transacción del llamador. */
+  async issueIn(tx: Tx, items: IssuableItem[]): Promise<void> {
+    if (items.length === 0) return;
+    const key = await this.signing.activeKeyIn(tx);
+    const actor = this.ctx.actor();
+    const now = this.ctx.now();
+    const tenantId = this.ctx.tenantId();
+    for (const item of items) {
+      const id = randomUUID();
+      const code = ticketCode();
+      const { signature } = this.signing.signQr(key, {
+        v: TICKET_QR_VERSION,
+        t: tenantId,
+        k: key.id,
+        i: id,
+        c: code,
+        r: item.tripId,
+        o: item.originSeq,
+        d: item.destinationSeq,
+      });
+      await tx.ticket.create({
+        data: {
+          id,
+          tenantId,
+          bookingItemId: item.id,
+          code,
+          signingKeyId: key.id,
+          qrPayloadVersion: TICKET_QR_VERSION,
+          qrSignature: new Uint8Array(signature),
+          issuedAt: now,
+          issuedByKind: actor.kind,
+          issuedById: actor.id,
+        },
+        select: { id: true },
+      });
+    }
+  }
+
+  /** El boleto vigente de cada pasajero, por id del pasajero. */
+  async summariesIn(tx: Tx, itemIds: string[]): Promise<Map<string, TicketSummary>> {
+    if (itemIds.length === 0) return new Map();
+    const rows = await tx.ticket.findMany({
+      where: { bookingItemId: { in: itemIds }, status: { notIn: [...NOT_CURRENT] } },
+      include: { bookingItem: { select: { tripId: true, originSeq: true, destinationSeq: true } } },
+    });
+    return new Map(rows.map((t) => [t.bookingItemId, this.summary(t)]));
+  }
+
+  async view(id: string): Promise<TicketView> {
+    if (!UUID.safeParse(id).success) throw NOT_FOUND();
+    return this.db.transaction((tx) => this.viewIn(tx, id));
+  }
+
+  /**
+   * Verifica un QR (para el embarque, 8.5): formato, empresa, clave, firma y que el boleto exista con los mismos datos.
+   * Responde siempre 200 con `valid` y, si no vale, el motivo.
+   */
+  async verify(qr: string): Promise<VerifyTicketResponse> {
+    const reject = (reason: Exclude<VerifyTicketResponse, { valid: true }>['reason'], message: string) =>
+      ({ valid: false, reason, message }) as const;
+    const parsed = this.signing.parse(qr);
+    if (!parsed.ok) return reject('MALFORMED', 'No es un QR de boleto válido');
+    const p = parsed.payload;
+    if (p.t !== this.ctx.tenantId()) return reject('OTHER_COMPANY', 'El boleto es de otra empresa');
+    return this.db.transaction(async (tx) => {
+      const key = await tx.ticketSigningKey.findFirst({ where: { id: p.k }, select: { publicKey: true } });
+      if (!key) return reject('UNKNOWN_KEY', 'El QR está firmado con una clave que la empresa no tiene');
+      if (!this.signing.verifySignature(key.publicKey, parsed.signed, parsed.signature)) {
+        return reject('BAD_SIGNATURE', 'La firma del QR no es válida: el boleto fue alterado');
+      }
+      const ticket = await tx.ticket.findFirst({
+        where: { id: p.i },
+        include: { bookingItem: { select: { tripId: true, originSeq: true, destinationSeq: true } } },
+      });
+      if (
+        !ticket ||
+        ticket.code !== p.c ||
+        ticket.signingKeyId !== p.k ||
+        ticket.bookingItem.tripId !== p.r ||
+        ticket.bookingItem.originSeq !== p.o ||
+        ticket.bookingItem.destinationSeq !== p.d
+      ) {
+        return reject('NOT_FOUND', 'El boleto del QR no existe o no coincide con sus datos');
+      }
+      return { valid: true as const, ticket: await this.viewIn(tx, ticket.id) };
+    });
+  }
+
+  async keys(): Promise<TicketSigningKeysResponse> {
+    return this.db.transaction((tx) => this.signing.keysIn(tx));
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+
+  private summary(t: {
+    id: string;
+    code: string;
+    status: TicketSummary['status'];
+    issuedAt: Date;
+    signingKeyId: string;
+    qrSignature: Uint8Array;
+    bookingItem: { tripId: string; originSeq: number; destinationSeq: number };
+  }): TicketSummary {
+    const payload: TicketQrPayload = {
+      v: TICKET_QR_VERSION,
+      t: this.ctx.tenantId(),
+      k: t.signingKeyId,
+      i: t.id,
+      c: t.code,
+      r: t.bookingItem.tripId,
+      o: t.bookingItem.originSeq,
+      d: t.bookingItem.destinationSeq,
+    };
+    return {
+      id: t.id,
+      code: t.code,
+      status: t.status,
+      issuedAt: t.issuedAt.toISOString(),
+      qr: this.signing.qrOf(payload, t.qrSignature),
+    };
+  }
+
+  private async viewIn(tx: Tx, id: string): Promise<TicketView> {
+    const t = await tx.ticket.findFirst({
+      where: { id },
+      include: {
+        bookingItem: {
+          include: {
+            infant: { select: { givenNames: true, lastNames: true, age: true } },
+            booking: { select: { id: true, code: true, channel: { select: { name: true } } } },
+            trip: { select: { id: true, code: true, plannedDepartureAt: true } },
+            saleLines: { where: { status: 'ACTIVE' }, select: { lineTotal: true } },
+          },
+        },
+      },
+    });
+    if (!t) throw NOT_FOUND();
+    const item = t.bookingItem;
+    const stops = await tx.tripStop.findMany({
+      where: { tripId: item.tripId, seq: { in: [item.originSeq, item.destinationSeq] } },
+      select: { seq: true, plannedDepartureAt: true, location: { select: { name: true } } },
+    });
+    const origin = stops.find((s) => s.seq === item.originSeq);
+    const destination = stops.find((s) => s.seq === item.destinationSeq);
+    const departureAt = origin?.plannedDepartureAt ?? item.trip.plannedDepartureAt;
+    const doc = this.crypto
+      .decrypt(
+        { ciphertext: Buffer.from(item.docNumberCiphertext), keyVersion: item.keyVersion },
+        `booking_items.doc_number:${item.id}`,
+      )
+      .toString('utf8');
+    return {
+      ...this.summary(t),
+      company: { tradeName: this.cls.get('tenant')?.tradeName ?? '' },
+      booking: { id: item.booking.id, code: item.booking.code },
+      trip: { id: item.trip.id, code: item.trip.code },
+      fromSeq: item.originSeq,
+      toSeq: item.destinationSeq,
+      origin: origin?.location.name ?? '',
+      destination: destination?.location.name ?? '',
+      departureAt: departureAt.toISOString(),
+      travelDate: this.localDate(departureAt),
+      passenger: {
+        givenNames: item.givenNames,
+        lastNames: item.lastNames,
+        docType: item.docType,
+        docNumberMasked: maskTail(doc),
+        age: item.age,
+      },
+      infant: item.infant,
+      resourceCode: item.resourceCode,
+      zoneCode: item.zoneCode,
+      priceClassCode: item.priceClassCode,
+      currency: 'PEN',
+      amount: (item.saleLines[0]?.lineTotal ?? item.amount).toFixed(2),
+      channel: { name: item.booking.channel.name },
+    };
+  }
+
+  private localDate(d: Date): string {
+    const timeZone = this.cls.get('tenant')?.timezone ?? DEFAULT_TIMEZONE;
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+  }
+}
+
+function ticketCode(): string {
+  return Array.from({ length: 10 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+}

@@ -11,7 +11,10 @@ import {
   type BookingItem,
   type BookingPassengerInput,
   type BookingSettings,
+  type ConfirmBookingRequest,
   type CreateBookingRequest,
+  type SaleView,
+  type TicketSummary,
   type PassengerOptionalField,
   type ZoneKind,
 } from '@yebo/contracts';
@@ -23,9 +26,12 @@ import { Prisma } from '../../generated/prisma/client';
 import type { RequestContextStore } from '../../infrastructure/context/request-context';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
 import { EffectiveModulesService } from '../access/effective-modules.service';
+import { PermissionService } from '../access/permission.service';
 import { CustomersService } from '../customers/customers.service';
 import { FleetContext } from '../fleet/fleet-context';
 import { InventoryService, type HolderDemand } from '../inventory/inventory.service';
+import { SalesService } from '../sales/sales.service';
+import { TicketsService } from '../tickets/tickets.service';
 import { BookingExpiryService } from './booking-expiry.service';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
@@ -37,16 +43,22 @@ const DEFAULT_TIMEZONE = 'America/Lima';
 /** Alfabeto del código de la reserva: sin 0, O, 1 ni I (se confunden al dictarlo). */
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const IDEMPOTENCY_SCOPE = 'bookings.create';
+const CONFIRM_SCOPE = 'bookings.confirm';
 const CARE_PURPOSE = 'TRAVEL_HEALTH_CARE';
 
 const BOOKING_INCLUDE = {
   channel: { select: { id: true, code: true, name: true, kind: true } },
   items: {
     orderBy: { createdAt: 'asc' },
-    include: { infant: true, trip: { select: { id: true, code: true } } },
+    include: {
+      infant: true,
+      trip: { select: { id: true, code: true } },
+      saleLines: { where: { status: 'ACTIVE' }, select: { discount: true } },
+    },
   },
 } as const satisfies Prisma.BookingInclude;
 type BookingRow = Prisma.BookingGetPayload<{ include: typeof BOOKING_INCLUDE }>;
+type Decorated = BookingRow & { saleView: SaleView | null; tickets: Map<string, TicketSummary> };
 
 export type CreateBookingResult = { booking: Booking; replayed: boolean };
 
@@ -72,6 +84,8 @@ type Planned = {
  *   calendario de la empresa), copiado: cambiar la tarifa después no cambia la reserva.
  * - Vencer: el job (cada minuto) y cada venta del viaje pasan a EXPIRED las retenciones vencidas y liberan su
  *   inventario en la misma transacción.
+ * - Confirmar (8.3; F8-Q1): en UNA transacción con su clave de idempotencia, la venta con el pago completo (L2), la
+ *   reserva y sus pasajeros CONFIRMED, sus lugares confirmados en el motor y un boleto por pasajero (F8-Q6).
  */
 @Injectable()
 export class BookingsService {
@@ -84,6 +98,9 @@ export class BookingsService {
     private readonly crypto: FieldEncryption,
     private readonly modules: EffectiveModulesService,
     private readonly expiry: BookingExpiryService,
+    private readonly sales: SalesService,
+    private readonly tickets: TicketsService,
+    private readonly permissions: PermissionService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -102,6 +119,7 @@ export class BookingsService {
           bookingHoldMinutes: input.holdMinutes,
           passengerRequiredFields: input.requiredPassengerFields,
           infantFareAmount: new Prisma.Decimal(input.infantFareAmount),
+          counterGraceMinutes: input.counterGraceMinutes,
         },
         select: { tenantId: true },
       });
@@ -124,7 +142,7 @@ export class BookingsService {
         take: 200,
         include: BOOKING_INCLUDE,
       });
-      return { rows, names: await this.stopNames(tx, [tripId]) };
+      return { rows: await this.decorate(tx, rows), names: await this.stopNames(tx, [tripId]) };
     });
     return rows.map((r) => this.toBooking(r, names));
   }
@@ -225,7 +243,155 @@ export class BookingsService {
     });
   }
 
+  /**
+   * Confirma una retención vigente con el pago completo y emite sus boletos (8.3). `key` es la `Idempotency-Key`: con la
+   * misma clave y los mismos datos devuelve la reserva ya confirmada (`replayed`); con otros, 422. Una reserva ya
+   * confirmada con otra clave: 409 (no hay doble cobro ni doble emisión).
+   */
+  async confirm(id: string, key: string, input: ConfirmBookingRequest): Promise<CreateBookingResult> {
+    if (!UUID.safeParse(id).success) throw NOT_FOUND();
+    const hash = createHash('sha256')
+      .update(stableJson({ bookingId: id, ...input }))
+      .digest();
+    const prior = await this.db.transaction((tx) => this.findKey(tx, key, CONFIRM_SCOPE));
+    if (prior) return this.replay(prior, hash);
+    if (input.discounts.length > 0 && !(await this.permissions.current()).has('sales.discount')) {
+      throw new AppError('FORBIDDEN', 'No tienes permiso para aplicar descuentos (sales.discount)', 403);
+    }
+    try {
+      const outcome = await this.db.transaction(async (tx) => {
+        const claimed = await tx.$queryRaw<{ id: string }[]>`
+          INSERT INTO idempotency_keys (id, tenant_id, scope, key, request_hash, resource_id)
+          VALUES (gen_random_uuid(), ${this.ctx.tenantId()}::uuid, ${CONFIRM_SCOPE}, ${key}, ${hash}, ${id}::uuid)
+          ON CONFLICT (tenant_id, scope, key) DO NOTHING RETURNING id::text`;
+        if (claimed.length === 0) return { prior: await this.findKey(tx, key, CONFIRM_SCOPE) };
+        await this.confirmIn(tx, id, input);
+        return { prior: null };
+      });
+      if (outcome.prior) return this.replay(outcome.prior, hash);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw conflict(
+          'No se pudo registrar la venta (código repetido o pago ya registrado): vuelve a intentarlo',
+        );
+      }
+      throw e;
+    }
+    return { booking: await this.get(id), replayed: false };
+  }
+
   // ---------------------------------------------------------------------------------------------------------------
+
+  /** Venta, confirmación, inventario y boletos de la reserva (en la transacción de `confirm`). */
+  private async confirmIn(tx: Tx, id: string, input: ConfirmBookingRequest): Promise<void> {
+    // La reserva primero (el mismo orden que el vencimiento y la anulación): dos confirmaciones se serializan aquí.
+    const [row] = await tx.$queryRaw<{ status: string; expired: boolean; channel_id: string }[]>`
+      SELECT status::text AS status, (status = 'HOLD' AND hold_expires_at <= ${this.ctx.now()}) AS expired,
+             channel_id::text
+        FROM bookings WHERE id = ${id}::uuid FOR UPDATE`;
+    if (!row) throw NOT_FOUND();
+    if (row.status !== 'HOLD' || row.expired) {
+      throw conflict(
+        row.status === 'CONFIRMED'
+          ? 'La reserva ya está confirmada'
+          : row.status === 'CANCELLED'
+            ? 'La reserva está anulada'
+            : 'La retención ya venció: sus lugares quedaron libres',
+      );
+    }
+    const channel = await tx.salesChannel.findFirst({
+      where: { id: row.channel_id },
+      select: { id: true, kind: true },
+    });
+    if (!channel) throw new Error('La reserva no tiene canal');
+    for (const p of input.payments) {
+      if (channel.kind === 'ONLINE' && p.method === 'CASH') {
+        throw invalid('En la venta en línea no se cobra en efectivo');
+      }
+      if (channel.kind !== 'ONLINE' && p.method === 'GATEWAY') {
+        throw invalid('La pasarela de pago es solo de la venta en línea');
+      }
+      if (p.method === 'GATEWAY') {
+        const taken = await tx.payment.findFirst({
+          where: { method: 'GATEWAY', provider: p.provider, reference: p.reference },
+          select: { id: true },
+        });
+        if (taken) throw conflict(`El pago ${p.reference} de ${p.provider} ya está registrado`);
+      }
+    }
+    if (input.discounts.length > 0 && channel.kind !== 'COUNTER') {
+      throw invalid('El descuento manual es solo de la venta en el mostrador');
+    }
+
+    const items = await tx.bookingItem.findMany({
+      where: { bookingId: id, status: 'HELD' },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        tripId: true,
+        originSeq: true,
+        destinationSeq: true,
+        givenNames: true,
+        lastNames: true,
+        resourceCode: true,
+        zoneCode: true,
+        amount: true,
+        trip: { select: { code: true } },
+      },
+    });
+    await this.assertItemsBeforeDeparture(tx, channel.kind, items);
+    const discountOf = new Map(input.discounts.map((d) => [d.itemId, d]));
+    for (const d of input.discounts) {
+      const item = items.find((i) => i.id === d.itemId);
+      if (!item) throw invalid('El descuento es de un pasajero que no está en la reserva');
+      if (new Prisma.Decimal(d.amount).greaterThan(item.amount)) {
+        throw invalid(
+          `El descuento de ${item.givenNames} ${item.lastNames} supera su precio (S/ ${item.amount.toFixed(2)})`,
+        );
+      }
+    }
+    const saleId = await this.sales.recordIn(tx, {
+      channelId: channel.id,
+      lines: items.map((i) => {
+        const d = discountOf.get(i.id);
+        return {
+          concept: 'PASSENGER_FARE' as const,
+          description: (
+            `Pasaje ${i.trip.code} [${i.originSeq}-${i.destinationSeq}] ${i.resourceCode ?? i.zoneCode} · ` +
+            `${i.givenNames} ${i.lastNames}`
+          )
+            .slice(0, 200)
+            .trim(),
+          unitPrice: i.amount,
+          discount: d ? new Prisma.Decimal(d.amount) : new Prisma.Decimal(0),
+          discountReason: d?.reason ?? null,
+          bookingItemId: i.id,
+        };
+      }),
+      payments: input.payments,
+    });
+    const actor = this.ctx.actor();
+    await tx.booking.update({
+      where: { id },
+      data: {
+        status: 'CONFIRMED',
+        saleId,
+        confirmedAt: this.ctx.now(),
+        confirmedByKind: actor.kind,
+        confirmedById: actor.id,
+      },
+      select: { id: true },
+    });
+    await tx.bookingItem.updateMany({
+      where: { bookingId: id, status: 'HELD' },
+      data: { status: 'CONFIRMED' },
+    });
+    await this.inventory.confirmIn(
+      tx,
+      items.map((i) => i.id),
+    );
+    await this.tickets.issueIn(tx, items);
+  }
 
   /** Valida todo y escribe la reserva, sus pasajeros y su ocupación (en la transacción de `create`). */
   private async write(tx: Tx, bookingId: string, input: CreateBookingRequest): Promise<void> {
@@ -257,7 +423,9 @@ export class BookingsService {
     if (!origin || !destination) throw invalid('Ese tramo no es del viaje');
     if (!origin.allowsBoarding) throw invalid(`En ${origin.location.name} no se sube`);
     if (!destination.allowsAlighting) throw invalid(`En ${destination.location.name} no se baja`);
-    const travelDate = this.localDate(origin.plannedDepartureAt ?? trip.plannedDepartureAt);
+    const departureAt = origin.plannedDepartureAt ?? trip.plannedDepartureAt;
+    this.assertBeforeDeparture(channel.kind, departureAt, origin.location.name, settings);
+    const travelDate = this.localDate(departureAt);
 
     // Lugares del viaje: recursos vendibles de pasajeros y zonas por personas (con su clase de precio).
     const codes = input.passengers.flatMap((p) => ('resourceCode' in p.place ? [p.place.resourceCode] : []));
@@ -503,6 +671,46 @@ export class BookingsService {
     });
   }
 
+  /**
+   * La venta cierra a la salida programada de la parada de subida (P12); el mostrador, con el margen de la empresa.
+   */
+  private assertBeforeDeparture(
+    channelKind: string,
+    departureAt: Date,
+    stopName: string,
+    settings: BookingSettings,
+  ): void {
+    const graceMs = channelKind === 'COUNTER' ? settings.counterGraceMinutes * 60_000 : 0;
+    if (this.ctx.now().getTime() >= departureAt.getTime() + graceMs) {
+      throw conflict(`La venta desde ${stopName} cerró: ya pasó su hora de salida`);
+    }
+  }
+
+  private async assertItemsBeforeDeparture(
+    tx: Tx,
+    channelKind: string,
+    items: { tripId: string; originSeq: number }[],
+  ): Promise<void> {
+    const settings = await this.loadSettings(tx);
+    const origins = new Map(items.map((i) => [`${i.tripId}|${i.originSeq}`, i]));
+    for (const { tripId, originSeq } of origins.values()) {
+      const stop = await tx.tripStop.findFirstOrThrow({
+        where: { tripId, seq: originSeq },
+        select: {
+          plannedDepartureAt: true,
+          location: { select: { name: true } },
+          trip: { select: { plannedDepartureAt: true } },
+        },
+      });
+      this.assertBeforeDeparture(
+        channelKind,
+        stop.plannedDepartureAt ?? stop.trip.plannedDepartureAt,
+        stop.location.name,
+        settings,
+      );
+    }
+  }
+
   private requireFields(
     required: PassengerOptionalField[],
     person: BookingPassengerInput['person'],
@@ -563,19 +771,25 @@ export class BookingsService {
   private async loadSettings(tx: Tx): Promise<BookingSettings> {
     const row = await tx.tenantSetting.findUnique({
       where: { tenantId: this.ctx.tenantId() },
-      select: { bookingHoldMinutes: true, passengerRequiredFields: true, infantFareAmount: true },
+      select: {
+        bookingHoldMinutes: true,
+        passengerRequiredFields: true,
+        infantFareAmount: true,
+        counterGraceMinutes: true,
+      },
     });
     if (!row) throw new Error('La empresa no tiene ajustes');
     return {
       holdMinutes: row.bookingHoldMinutes,
       requiredPassengerFields: row.passengerRequiredFields as PassengerOptionalField[],
       infantFareAmount: row.infantFareAmount.toFixed(2),
+      counterGraceMinutes: row.counterGraceMinutes,
     };
   }
 
-  private async findKey(tx: Tx, key: string) {
+  private async findKey(tx: Tx, key: string, scope = IDEMPOTENCY_SCOPE) {
     return tx.idempotencyKey.findUnique({
-      where: { tenantId_scope_key: { tenantId: this.ctx.tenantId(), scope: IDEMPOTENCY_SCOPE, key } },
+      where: { tenantId_scope_key: { tenantId: this.ctx.tenantId(), scope, key } },
       select: { requestHash: true, resourceId: true },
     });
   }
@@ -587,7 +801,7 @@ export class BookingsService {
     if (!Buffer.from(prior.requestHash).equals(hash)) {
       throw new AppError(
         'IDEMPOTENCY_KEY_REUSED',
-        'Esa Idempotency-Key ya se usó con otros datos: usa una clave nueva para otra reserva',
+        'Esa Idempotency-Key ya se usó con otros datos: usa una clave nueva para otra operación',
         422,
       );
     }
@@ -599,7 +813,21 @@ export class BookingsService {
     const row = await tx.booking.findUnique({ where: { id }, include: BOOKING_INCLUDE });
     if (!row) throw NOT_FOUND();
     const names = await this.stopNames(tx, [...new Set(row.items.map((i) => i.tripId))]);
-    return this.toBooking(row, names);
+    const [decorated] = await this.decorate(tx, [row]);
+    return this.toBooking(decorated as Decorated, names);
+  }
+
+  /** La venta y el boleto vigente de cada pasajero (8.3). */
+  private async decorate(tx: Tx, rows: BookingRow[]): Promise<Decorated[]> {
+    const sales = await this.sales.viewsIn(
+      tx,
+      rows.flatMap((r) => (r.saleId ? [r.saleId] : [])),
+    );
+    const tickets = await this.tickets.summariesIn(
+      tx,
+      rows.flatMap((r) => r.items.map((i) => i.id)),
+    );
+    return rows.map((r) => ({ ...r, saleView: r.saleId ? (sales.get(r.saleId) ?? null) : null, tickets }));
   }
 
   /** Nombre de cada parada y fecha local de salida, por viaje y orden. */
@@ -622,7 +850,7 @@ export class BookingsService {
     );
   }
 
-  private toBooking(r: BookingRow, names: Map<string, { name: string; date: string }>): Booking {
+  private toBooking(r: Decorated, names: Map<string, { name: string; date: string }>): Booking {
     const first = r.items[0];
     const expired = r.status === 'HOLD' && r.holdExpiresAt !== null && r.holdExpiresAt <= this.ctx.now();
     const at = (seq: number) => names.get(`${first?.tripId}|${seq}`);
@@ -640,14 +868,20 @@ export class BookingsService {
       travelDate: at(first?.originSeq ?? 0)?.date ?? '',
       currency: 'PEN',
       total: r.totalAmount.toFixed(2),
-      items: r.items.map((i) => this.toItem(i, expired)),
+      items: r.items.map((i) => this.toItem(i, expired, r.tickets.get(i.id) ?? null)),
       createdAt: r.createdAt.toISOString(),
       cancelledAt: r.cancelledAt?.toISOString() ?? null,
       cancelReason: r.cancelReason,
+      confirmedAt: r.confirmedAt?.toISOString() ?? null,
+      sale: r.saleView,
     };
   }
 
-  private toItem(i: BookingRow['items'][number], expired: boolean): BookingItem {
+  private toItem(
+    i: BookingRow['items'][number],
+    expired: boolean,
+    ticket: TicketSummary | null,
+  ): BookingItem {
     const doc = (bytes: Uint8Array, keyVersion: number, aad: string) =>
       maskTail(this.crypto.decrypt({ ciphertext: Buffer.from(bytes), keyVersion }, aad).toString('utf8'));
     return {
@@ -702,6 +936,8 @@ export class BookingsService {
             relationship: i.infant.relationship,
           }
         : null,
+      discount: (i.saleLines[0]?.discount ?? new Prisma.Decimal(0)).toFixed(2),
+      ticket,
     };
   }
 

@@ -129,6 +129,12 @@ export const PERMISSION_CATALOG = {
     sensitive: false,
     description: 'Configurar la venta de pasajes: tiempo de retención, datos exigidos y cobro del infante',
   },
+  // Fase 8.3: descuento manual en el mostrador, con motivo (F8-Q10). Núcleo de ventas (capa L2), no es un módulo.
+  'sales.discount': {
+    module: 'SALES',
+    sensitive: true,
+    description: 'Aplicar un descuento manual en una venta del mostrador, con su motivo',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

@@ -646,6 +646,7 @@ describe('Fase 8.2 · reservas y retenciones', () => {
           holdMinutes: 15,
           requiredPassengerFields: [],
           infantFareAmount: '10',
+          counterGraceMinutes: 0,
         })
       ).status,
     ).toBe(200);
@@ -701,6 +702,7 @@ describe('Fase 8.2 · reservas y retenciones', () => {
       holdMinutes: 15,
       requiredPassengerFields: [],
       infantFareAmount: '0',
+      counterGraceMinutes: 0,
     });
   });
 
@@ -844,9 +846,15 @@ describe('Fase 8.2 · reservas y retenciones', () => {
           holdMinutes: 10,
           requiredPassengerFields: ['phone'],
           infantFareAmount: '0',
+          counterGraceMinutes: 0,
         })
       ).body,
-    ).toEqual({ holdMinutes: 10, requiredPassengerFields: ['phone'], infantFareAmount: '0.00' });
+    ).toEqual({
+      holdMinutes: 10,
+      requiredPassengerFields: ['phone'],
+      infantFareAmount: '0.00',
+      counterGraceMinutes: 0,
+    });
     expectError(
       await book(seat('2C', {})),
       400,
@@ -859,6 +867,7 @@ describe('Fase 8.2 · reservas y retenciones', () => {
       holdMinutes: 15,
       requiredPassengerFields: [],
       infantFareAmount: '0',
+      counterGraceMinutes: 0,
     });
 
     // Gestante (F8-Q12): solo una pasajera, con el consentimiento escrito de la versión vigente; queda cifrado.
@@ -1072,7 +1081,9 @@ describe('Fase 8.2 · reservas y retenciones', () => {
         [minorItem?.id],
       ),
     ).toBe('23514');
-    // Ajustes: la retención de 5 a 60 minutos y solo los campos conocidos.
+    // Ajustes: la retención de 5 a 60 minutos, el margen del mostrador y solo los campos conocidos.
+    expect(await run(`UPDATE tenant_settings SET counter_grace_minutes = 721`)).toBe('23514');
+    expect(await run(`UPDATE tenant_settings SET counter_grace_minutes = -1`)).toBe('23514');
     expect(await run(`UPDATE tenant_settings SET booking_hold_minutes = 4`)).toBe('23514');
     expect(await run(`UPDATE tenant_settings SET passenger_required_fields = ARRAY['sex']`)).toBe('23514');
     expectError(
@@ -1080,6 +1091,7 @@ describe('Fase 8.2 · reservas y retenciones', () => {
         holdMinutes: 61,
         requiredPassengerFields: [],
         infantFareAmount: '0',
+        counterGraceMinutes: 0,
       }),
       400,
       'VALIDATION_FAILED',
@@ -1169,6 +1181,7 @@ describe('Fase 8.2 · reservas y retenciones', () => {
           holdMinutes: 20,
           requiredPassengerFields: [],
           infantFareAmount: '0',
+          counterGraceMinutes: 0,
         }),
         403,
         'TENANT_RESTRICTED',

@@ -127,17 +127,28 @@ describe('reservas', () => {
         holdMinutes: 15,
         requiredPassengerFields: ['phone'],
         infantFareAmount: '10',
+        counterGraceMinutes: 0,
       }),
-    ).toEqual({ holdMinutes: 15, requiredPassengerFields: ['phone'], infantFareAmount: '10.00' });
+    ).toEqual({
+      holdMinutes: 15,
+      requiredPassengerFields: ['phone'],
+      infantFareAmount: '10.00',
+      counterGraceMinutes: 0,
+    });
     expect(
-      BookingSettingsSchema.safeParse({ holdMinutes: 4, requiredPassengerFields: [], infantFareAmount: '0' })
-        .success,
+      BookingSettingsSchema.safeParse({
+        holdMinutes: 4,
+        requiredPassengerFields: [],
+        infantFareAmount: '0',
+        counterGraceMinutes: 0,
+      }).success,
     ).toBe(false);
     expect(
       BookingSettingsSchema.safeParse({
         holdMinutes: 15,
         requiredPassengerFields: ['phone', 'phone'],
         infantFareAmount: '0',
+        counterGraceMinutes: 0,
       }).success,
     ).toBe(false);
   });
