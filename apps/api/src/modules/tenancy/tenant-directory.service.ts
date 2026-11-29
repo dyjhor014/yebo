@@ -27,6 +27,14 @@ export class TenantDirectoryService {
     return this.list(null);
   }
 
+  /** Razón social, nombre comercial y RUC de una empresa (cabecera del manifiesto, 8.5). */
+  async legalIdentity(id: string): Promise<{ legalName: string; tradeName: string; taxId: string }> {
+    return this.platform.client.tenant.findUniqueOrThrow({
+      where: { id },
+      select: { legalName: true, tradeName: true, taxId: true },
+    });
+  }
+
   private async list(statuses: (typeof OPERATIVE)[number][] | null): Promise<ResolvedTenant[]> {
     const rows = await this.platform.client.tenant.findMany({
       where: statuses ? { status: { in: statuses } } : {},

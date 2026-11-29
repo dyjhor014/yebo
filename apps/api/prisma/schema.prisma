@@ -120,6 +120,9 @@ model Tenant {
   payments            Payment[]
   paymentAllocations  PaymentAllocation[]
   tickets             Ticket[]
+  boardingRecords     BoardingRecord[]
+  tripStopEvents      TripStopEvent[]
+  manifests           Manifest[]
   ticketSigningKeys   TicketSigningKey[]
 
   @@unique([taxIdType, taxId])
@@ -2006,18 +2009,21 @@ model Trip {
   createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  route        Route                @relation(fields: [tenantId, routeId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  vehicle      Vehicle?             @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  version      LayoutVersion?       @relation(fields: [tenantId, layoutVersionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  schedule     Schedule?            @relation(fields: [tenantId, scheduleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  stops        TripStop[]
-  resources    TripResource[]
-  pools        TripCapacityPool[]
-  allocations  ResourceAllocation[]
-  blocks       TripBlock[]
-  inspections  VehicleInspection[]
-  bookingItems BookingItem[]
+  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  route           Route                @relation(fields: [tenantId, routeId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  vehicle         Vehicle?             @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  version         LayoutVersion?       @relation(fields: [tenantId, layoutVersionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  schedule        Schedule?            @relation(fields: [tenantId, scheduleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  stops           TripStop[]
+  resources       TripResource[]
+  pools           TripCapacityPool[]
+  allocations     ResourceAllocation[]
+  blocks          TripBlock[]
+  inspections     VehicleInspection[]
+  bookingItems    BookingItem[]
+  boardingRecords BoardingRecord[]
+  stopEvents      TripStopEvent[]
+  manifests       Manifest[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -2040,6 +2046,9 @@ model TripStop {
   locationId         String    @map("location_id") @db.Uuid
   plannedArrivalAt   DateTime? @map("planned_arrival_at") @db.Timestamptz(6)
   plannedDepartureAt DateTime? @map("planned_departure_at") @db.Timestamptz(6)
+  /// Fase 8.5: horas reales (una vez, en orden).
+  actualArrivalAt    DateTime? @map("actual_arrival_at") @db.Timestamptz(6)
+  actualDepartureAt  DateTime? @map("actual_departure_at") @db.Timestamptz(6)
   allowsBoarding     Boolean   @map("allows_boarding")
   allowsAlighting    Boolean   @map("allows_alighting")
 
@@ -2516,6 +2525,7 @@ enum PiiField {
   PHONE
   EMERGENCY_PHONE
   EMAIL
+  CARE
 
   @@map("pii_field")
 }
@@ -3026,11 +3036,12 @@ model Ticket {
   replacedByTicketId String?                @map("replaced_by_ticket_id") @db.Uuid
   createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  bookingItem BookingItem      @relation(fields: [tenantId, bookingItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  signingKey  TicketSigningKey @relation(fields: [tenantId, signingKeyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  replacedBy  Ticket?          @relation("TicketReplacement", fields: [tenantId, replacedByTicketId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  replaces    Ticket?          @relation("TicketReplacement")
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bookingItem     BookingItem      @relation(fields: [tenantId, bookingItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  signingKey      TicketSigningKey @relation(fields: [tenantId, signingKeyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  replacedBy      Ticket?          @relation("TicketReplacement", fields: [tenantId, replacedByTicketId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  boardingRecords BoardingRecord[]
+  replaces        Ticket?          @relation("TicketReplacement")
 
   @@unique([tenantId, id])
   @@unique([tenantId, replacedByTicketId])
@@ -3057,4 +3068,108 @@ model TicketSigningKey {
 
   @@unique([tenantId, id])
   @@map("ticket_signing_keys")
+}
+
+enum BoardingEvent {
+  BOARDED
+  UNBOARDED
+  DENIED
+  NO_SHOW
+  REINSTATED
+
+  @@map("boarding_event")
+}
+
+enum BoardingMethod {
+  QR
+  MANUAL
+
+  @@map("boarding_method")
+}
+
+enum ManifestType {
+  PASSENGER
+
+  @@map("manifest_type")
+}
+
+/// Historial del embarque por boleto y parada (Fase 8.5), con el equipaje. Solo se agrega. RLS de tenant.
+model BoardingRecord {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  seq             BigInt                @default(autoincrement())
+  tenantId        String                @map("tenant_id") @db.Uuid
+  tripId          String                @map("trip_id") @db.Uuid
+  ticketId        String                @map("ticket_id") @db.Uuid
+  stopSeq         Int                   @map("stop_seq")
+  event           BoardingEvent
+  method          BoardingMethod?
+  reason          String?
+  luggagePieces   Int                   @default(0) @map("luggage_pieces")
+  luggageWeightKg Decimal?              @map("luggage_weight_kg") @db.Decimal(8, 2)
+  recordedByKind  MembershipChangeActor @map("recorded_by_kind")
+  recordedById    String                @map("recorded_by_id") @db.Uuid
+  occurredAt      DateTime              @map("occurred_at") @db.Timestamptz(6)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trip   Trip   @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  ticket Ticket @relation(fields: [tenantId, ticketId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, tripId])
+  @@index([tenantId, ticketId, seq])
+  @@map("boarding_records")
+}
+
+/// Manifiesto de pasajeros por viaje o parada, versionado (Fase 8.5); el contenido, cifrado. No cambia. RLS de tenant.
+model Manifest {
+  id                String                @id @default(uuid(7)) @db.Uuid
+  tenantId          String                @map("tenant_id") @db.Uuid
+  type              ManifestType          @default(PASSENGER)
+  tripId            String                @map("trip_id") @db.Uuid
+  stopSeq           Int?                  @map("stop_seq")
+  version           Int
+  passengerCount    Int                   @map("passenger_count")
+  contentCiphertext Bytes                 @map("content_ciphertext")
+  keyVersion        Int                   @map("key_version") @db.SmallInt
+  issuedByKind      MembershipChangeActor @map("issued_by_kind")
+  issuedById        String                @map("issued_by_id") @db.Uuid
+  issuedAt          DateTime              @map("issued_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trip   Trip   @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, tripId])
+  @@map("manifests")
+}
+
+enum TripStopEventKind {
+  ARRIVED
+  DEPARTED
+  ARRIVAL_REVERTED
+  DEPARTURE_REVERTED
+
+  @@map("trip_stop_event")
+}
+
+/// Historial de llegadas, salidas y sus reversiones (Fase 8.5, P19). Solo se agrega. RLS de tenant.
+model TripStopEvent {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  seq            BigInt                @default(autoincrement())
+  tenantId       String                @map("tenant_id") @db.Uuid
+  tripId         String                @map("trip_id") @db.Uuid
+  stopSeq        Int                   @map("stop_seq")
+  event          TripStopEventKind
+  reason         String?
+  recordedByKind MembershipChangeActor @map("recorded_by_kind")
+  recordedById   String                @map("recorded_by_id") @db.Uuid
+  occurredAt     DateTime              @map("occurred_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trip   Trip   @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, tripId, seq])
+  @@map("trip_stop_events")
 }

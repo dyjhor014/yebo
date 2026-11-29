@@ -146,6 +146,27 @@ export class CustomersService {
     });
   }
 
+  /** Registra el acceso a un dato completo de varios clientes (embarque y manifiesto, 8.5), en la transacción del llamador. */
+  async logAccessIn(
+    tx: Tx,
+    customerIds: string[],
+    field: 'DOC_NUMBER' | 'CARE',
+    purpose: 'BOARDING' | 'MANIFEST',
+  ): Promise<void> {
+    const actor = this.actor();
+    const tenantId = this.tenantId();
+    await tx.personalDataAccessLog.createMany({
+      data: [...new Set(customerIds)].map((customerId) => ({
+        tenantId,
+        customerId,
+        field,
+        purpose,
+        actorKind: actor.kind,
+        actorId: actor.id,
+      })),
+    });
+  }
+
   /** Quién vio los datos completos del cliente, para qué y cuándo (lo más reciente primero). */
   async accessLog(id: string): Promise<AccessLogResponse> {
     const { rows, members } = await this.db.transaction(async (tx) => {
@@ -173,7 +194,7 @@ export class CustomersService {
     >;
     return {
       entries: rows.map((r) => ({
-        field: field[r.field] as PiiField,
+        field: r.field === 'CARE' ? ('care' as const) : (field[r.field] as PiiField),
         purpose: r.purpose,
         actor: {
           kind: r.actorKind as Actor['kind'],

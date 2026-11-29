@@ -146,6 +146,23 @@ export const PERMISSION_CATALOG = {
     sensitive: false,
     description: 'Cambiar un boleto de viaje, tramo o lugar sin aumento de precio',
   },
+  // Fase 8.5: embarque en línea y manifiesto de pasajeros (F8-Q8 y F8-Q9).
+  'boarding.manage': {
+    module: 'PASSENGERS',
+    sensitive: false,
+    description: 'Embarcar pasajeros y registrar la llegada y la salida de cada parada',
+  },
+  'manifests.issue': {
+    module: 'PASSENGERS',
+    sensitive: true,
+    description: 'Emitir y ver manifiestos de pasajeros (con sus documentos completos)',
+  },
+  // P19: corregir una hora real registrada por error.
+  'boarding.correct': {
+    module: 'PASSENGERS',
+    sensitive: true,
+    description: 'Revertir la última llegada o salida de un viaje registrada por error, con su motivo',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

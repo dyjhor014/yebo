@@ -403,7 +403,7 @@ export class BookingsService {
       input,
       input.passengers.flatMap((p) => ('resourceCode' in p.place ? [p.place.resourceCode] : [])),
     );
-    this.planner.assertBeforeDeparture(channel.kind, plan.departureAt, settings, saleClosed(plan.originName));
+    this.planner.assertBeforeDeparture(channel.kind, plan, settings, saleClosed(plan.originName));
     const { travelDate } = plan;
 
     const planned: Planned[] = [];

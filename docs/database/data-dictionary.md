@@ -215,7 +215,7 @@ Fase 6.5 (registro mínimo, F6-Q2): `name`, `tax_id` (RUC de 11 dígitos; único
 `code`, `route_id`, `schedule_id?`, `departure_kind enum SCHEDULED|ON_DEMAND`, `service_mode enum SHARED|PRIVATE`, `vehicle_id?`, `layout_version_id?` (obligatorio antes de vender), `status enum PLANNED|OPEN_FOR_SALE|CONFIRMED|BOARDING|DEPARTED|ARRIVED|CLOSED|CANCELLED`, `min_passengers?`, `confirmation_deadline?`, `planned_departure_at`, `actual_departure_at?`, `planned_arrival_at?`, `actual_arrival_at?`, `cancel_reason?`. Fase 7.3a: `code` único por empresa (`RUTA-AAMMDD-HHMM`, con `-2`… si se repite con un cancelado); `opened_at`/`opened_by_kind`/`opened_by_id` y `cancelled_at`/`cancelled_by_kind`/`cancelled_by_id` (autor de abrir y cancelar). Estados de la Fase 7: PLANNED ⇄ OPEN_FOR_SALE (sin ocupación) y → CANCELLED (con motivo, definitivo), por trigger; desde la apertura, la unidad, el plano, las horas y el mínimo quedan fijos. Un vehículo no está en dos viajes no cancelados con horarios `[salida, llegada)` que se solapan (`EXCLUDE USING gist` con `tstzrange`); una ruta no sale dos veces a la misma hora (UNIQUE parcial sin cancelados). Solo `SHARED` (CHECK; los privados, Fase 8). Los `actual_*` llegan con el embarque (Fase 8).
 
 ### trip_stops
-`trip_id`, `seq int`, `location_id`, `planned_arrival_at?`, `planned_departure_at?`, `actual_arrival_at?`, `actual_departure_at?`, `allows_boarding`, `allows_alighting`. UNIQUE (trip_id, seq). Copiadas de la ruta al crear el viaje. Fase 7.3a: solo cambian sus horas planificadas, y solo con el viaje PLANNED (trigger); los `actual_*` llegan con el embarque (Fase 8).
+`trip_id`, `seq int`, `location_id`, `planned_arrival_at?`, `planned_departure_at?`, `actual_arrival_at?`, `actual_departure_at?`, `allows_boarding`, `allows_alighting`. UNIQUE (trip_id, seq). Copiadas de la ruta al crear el viaje. Fase 7.3a: solo cambian sus horas planificadas, y solo con el viaje PLANNED (trigger); los `actual_*` llegan con el embarque (Fase 8). Fase 8.5: `actual_arrival_at` y `actual_departure_at`, una vez y en orden, con el viaje a la venta o en viaje (trigger `trip_stops_guard`); estados OPEN_FOR_SALE → DEPARTED (sale de la primera) → ARRIVED (llega a la última).
 
 ### trip_resources
 `trip_id`, `layout_element_id`, `parent_trip_resource_id?`, `code`, `kind`, `zone_code`, `price_class_code`, `capacity int`, `is_sellable bool`, `sellable_as_unit bool` (camarote que se vende completo). UNIQUE (trip_id, code). Fase 7.3a: materializados de la versión del plano con `deriveInventory` al fijar la unidad y el plano; se reemplazan (DELETE + INSERT) solo con el viaje PLANNED.
@@ -246,7 +246,7 @@ Fase 6.5 (registro mínimo, F6-Q2): `name`, `tax_id` (RUC de 11 dígitos; único
 - **retention_policies:** `data_category`, `retention_days`, `action enum ANONYMIZE|DELETE`, `legal_hold_reason?`.
 - **subject_requests:** `customer_id?`, `requester_name`, `type enum ACCESS|RECTIFICATION|CANCELLATION|OPPOSITION`, `status`, `received_at`, `due_at`, `resolution`, `evidence_asset_ids uuid[]`.
 - **access_logs:** `membership_id`, `customer_id`, `field`, `purpose`, `accessed_at`. Append-only, particionada.
-- **Fase 8.1:** `data_processing_purposes` es global (catálogo de YEBO con base legal, `sensitive` y el texto de consentimiento con su versión); `consent_records` (`purpose_code`, `text_version`, `channel`, `written_acceptance`, `granted_by_*`, `revoked_at`/`revoked_by_*`; uno vigente por cliente y finalidad; solo se revoca, por trigger) y `personal_data_access_logs` (`field enum DOC_NUMBER|PHONE|EMERGENCY_PHONE|EMAIL`, `purpose enum SALE|BOARDING|MANIFEST|CUSTOMER_SERVICE|DATA_REQUEST`, `actor_kind/id`; solo INSERT y SELECT, y un trigger que impide UPDATE y DELETE incluso al dueño; aún sin partición). Retención y ARCO: más adelante.
+- **Fase 8.1:** `data_processing_purposes` es global (catálogo de YEBO con base legal, `sensitive` y el texto de consentimiento con su versión); `consent_records` (`purpose_code`, `text_version`, `channel`, `written_acceptance`, `granted_by_*`, `revoked_at`/`revoked_by_*`; uno vigente por cliente y finalidad; solo se revoca, por trigger) y `personal_data_access_logs` (`field enum DOC_NUMBER|PHONE|EMERGENCY_PHONE|EMAIL|CARE` (CARE: lista de atención, 8.5), `purpose enum SALE|BOARDING|MANIFEST|CUSTOMER_SERVICE|DATA_REQUEST`, `actor_kind/id`; solo INSERT y SELECT, y un trigger que impide UPDATE y DELETE incluso al dueño; aún sin partición). Retención y ARCO: más adelante.
 
 ## 7. Ventas, pagos, caja e impuestos
 
@@ -328,6 +328,11 @@ Clave Ed25519 de la empresa para los QR (ADR-011): `public_key` (SPKI DER, 44 by
 ### boarding_records
 `ticket_id`, `trip_stop_seq`, `event enum BOARDED|ALIGHTED|NO_SHOW|DENIED`, `device_id?`, `membership_id`, `occurred_at`, `offline_client_id?`, `synced_at?`. UNIQUE (device_id, offline_client_id).
 
+> **Fase 8.5 (implementado, en línea):** `seq` (identidad, orden del historial), `trip_id`, `ticket_id`, `stop_seq` (la parada de subida del boleto), `event` (BOARDED, UNBOARDED, DENIED, NO_SHOW; ALIGHTED no todavía), `method` (QR o MANUAL, solo y siempre en BOARDED), `reason` (en DENIED y UNBOARDED), equipaje en BOARDED (`luggage_pieces`, `luggage_weight_kg?`, sin cobro: P10), `recorded_by_kind/id`, `occurred_at`. Solo se agrega (trigger, también contra el dueño). El estado del boleto y su último registro se corresponden (trigger diferido y `tickets_guard`). Dispositivo y sincronización sin conexión: Fase 14. `REINSTATED`: devuelve a ISSUED al no presentado cuando se revierte la salida.
+
+### trip_stop_events (Fase 8.5)
+Historial de horas reales: `seq` (identidad), `trip_id`, `stop_seq`, `event` (ARRIVED, DEPARTED, ARRIVAL_REVERTED, DEPARTURE_REVERTED), `reason?` (solo y siempre al revertir), `recorded_by_kind/id`, `occurred_at`. Solo se agrega. Una hora real solo se quita si es la última del viaje y con su registro (trigger `trip_stops_guard`).
+
 ## 9. Encomiendas
 
 ### rate_tables / rate_table_versions / rate_rules
@@ -388,6 +393,8 @@ Clave Ed25519 de la empresa para los QR (ADR-011): `public_key` (SPKI DER, 44 by
 
 ### manifests
 `type enum PASSENGER|PARCEL|CARGO|VEHICLE`, `trip_id? | transfer_id?` (exactamente uno), `version int`, `status enum DRAFT|ISSUED|SUPERSEDED`, `content snap`, `template_id?`, `pdf_asset_id?`, `issued_by`, `issued_at`. UNIQUE (tenant_id, type, trip_id, version).
+
+> **Fase 8.5 (implementado, PASSENGER):** `trip_id`, `stop_seq?` (null: todo el viaje), `version` (consecutiva por viaje o parada, trigger; dos índices únicos parciales), `passenger_count`, `content_ciphertext` (el contenido, con los documentos completos, cifrado con AES-256-GCM, AAD `manifests.content:{id}`), `key_version`, `issued_by_kind/id`, `issued_at`. No cambia ni se borra: la última versión es la vigente. Plantilla y PDF: más adelante.
 
 ### site_versions
 `version`, `status enum DRAFT|PUBLISHED|ARCHIVED`, `schema_version`, `config jsonb` (tema, fuentes de lista blanca, header, footer, secciones y su orden, contactos, políticas, FAQ, redes; validado con Zod: `SiteConfigSchema` de `@yebo/contracts`), `published_at?`, `published_by_kind?` + `published_by_id?` (membresía o staff con soporte FULL). Fase 5.1: 1 `PUBLISHED` y 1 `DRAFT` por tenant mediante `live_slot` (= estado, o NULL si `ARCHIVED`) con UNIQUE (tenant_id, live_slot); trigger `site_versions_guard` (borrador editable; publicada → solo archivarse; archivada inmutable; sin borrados). Restaurar publica una copia como versión nueva.

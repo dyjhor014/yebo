@@ -359,7 +359,8 @@ export class InventoryService {
     const [trip] = await tx.$queryRaw<{ status: string }[]>`
       SELECT status::text AS status FROM trips WHERE id = ${tripId}::uuid FOR SHARE`;
     if (!trip) throw NOT_FOUND();
-    if (trip.status !== 'OPEN_FOR_SALE') {
+    // También en viaje (8.5): las paradas siguientes venden; la de cada venta la cierra su salida real.
+    if (trip.status !== 'OPEN_FOR_SALE' && trip.status !== 'DEPARTED') {
       throw new AppError('CONFLICT', 'El viaje no está a la venta', 409);
     }
     return this.segments(tx, tripId);

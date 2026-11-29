@@ -187,7 +187,8 @@ export const RevealResponseSchema = z.object({
 export type RevealResponse = z.infer<typeof RevealResponseSchema>;
 
 export const AccessLogEntrySchema = z.object({
-  field: PiiFieldSchema,
+  /** `care`: la lista de atención del embarque (8.5). */
+  field: z.enum([...PII_FIELDS, 'care']),
   purpose: AccessPurposeSchema,
   actor: z.object({
     kind: z.enum(['MEMBERSHIP', 'PLATFORM_USER']),

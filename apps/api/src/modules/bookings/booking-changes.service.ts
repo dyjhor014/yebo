@@ -221,7 +221,7 @@ export class BookingChangesService {
     );
     this.planner.assertBeforeDeparture(
       booking.channelKind,
-      plan.departureAt,
+      plan,
       await this.planner.settings(tx),
       saleClosed(plan.originName),
     );

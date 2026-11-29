@@ -1,6 +1,6 @@
 # Fase 8 · Pasajeros y boletos (plan)
 
-- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada y aprobada el 2026-11-28; 8.5 autorizada el 2026-11-28. Ninguna etapa empieza sin autorización.
+- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada y aprobada el 2026-11-28; 8.5 autorizada el 2026-11-28 y aprobada el 2026-11-29; 8.6 autorizada el 2026-11-29 (maqueta primero). Ninguna etapa empieza sin autorización.
 - **Rama:** `fase-8/plan`, desde el cierre de la Fase 7 (`9c6b370`).
 - **Criterio de aceptación** ([roadmap](roadmap.md)): «Venta multicanal sin doble venta bajo concurrencia».
 - **Indicación del responsable (2026-11-19):** cada venta registra los datos del pasajero, para la venta y para el manifiesto. No es opcional.
@@ -181,13 +181,39 @@ Autorizada (P13) y aprobada (P16) el 2026-11-28.
 - **Unitarias:** contrato del cambio.
 - **Mutaciones detectadas (7):** sin el tope de precio, sin soltar antes de ocupar, sin el candado de la reserva, QR cambiado que vale, sin la hora de salida, gestante sin consentimiento vigente y sin liberar al anular.
 
-## Estado y decisiones (2026-11-28)
+## Etapa 8.5 · Embarque y manifiesto: aprobada
+
+Autorizada el 2026-11-28 (P17) y aprobada el 2026-11-29 (P21).
+
+| Tema | Decisión |
+|---|---|
+| Módulos | `boarding` (embarque y horas reales) y `manifests`, capa L3. Contratos `boarding.ts` y `manifests.ts` |
+| Embarcar (F8-Q8) | `POST /trips/{id}/boarding` con el QR (firma, empresa, vigencia, viaje y parada) o con el boleto elegido en la lista. `POST …/boarding/search`: por documento exacto (índice ciego), también el del infante. `GET …/boarding`: paradas con sus horas y conteos, y pasajeros con el documento **enmascarado**. Desde 24 horas antes de la salida programada |
+| Denegar y deshacer | `…/boarding/deny` (con motivo; el boleto sigue emitido y puede embarcar después) y `…/boarding/undo` (con motivo), antes de salir. Todo queda en el historial, que solo se agrega |
+| Equipaje (P10) | Piezas y peso al embarcar, sin cobro |
+| Horas reales (F7-Q4) | `POST /trips/{id}/stops/{seq}/depart` y `/arrive`, en orden, una vez, con la hora del servidor. La salida real cierra la venta, el cambio, la anulación y el embarque de **esa** parada para todos (también el mostrador con margen) y marca **no presentado** (NO_SHOW) a quien no embarcó; a quien se denegó, no |
+| Revertir (P19) | `POST /trips/{id}/stops/revert-last` con motivo y **`boarding.correct`** (sensible): la última hora registrada, de una en una. Una salida reabre la parada y devuelve a los no presentados por ella (los embarcados y denegados siguen igual); la primera, el viaje a la venta; la llegada final, a en viaje. Historial de horas en `trip_stop_events`, que solo se agrega. Migración `20261129020000_fase8_5_revert_times` |
+| Estados del viaje | OPEN_FOR_SALE → **DEPARTED** al salir de la primera parada (las siguientes siguen vendiendo) → **ARRIVED** al llegar a la última. CONFIRMED, BOARDING y CLOSED no se usan todavía |
+| Lista de atención (F8-Q12) | `GET …/boarding/care`: gestantes con consentimiento vigente; cada consulta, en el registro de accesos (`CARE`) |
+| Manifiesto (F8-Q9) | `POST /trips/{id}/manifests` (todo el viaje o una parada), `GET` del viaje y de cada uno. Versiones consecutivas que no cambian; la última es la vigente. Cabecera con razón social y RUC, unidad y matrícula, y la **tripulación escrita al emitir** (no hay registro de tripulantes). Documentos completos, nacionalidad, sexo, edad, origen y destino, lugar, menores con su acompañante y autorización, e infantes. **Sin la marca de gestante.** Tras salir de una parada, de ella solo los embarcados. Contenido **cifrado**; emitir o ver deja una fila por persona en el registro de accesos. El formato oficial (MTC o DICAPI) se ajusta cuando lo tengas |
+| Candados | El viaje primero (compartido al embarcar, confirmar, cambiar o anular; exclusivo al salir, llegar o emitir) y después los boletos: ningún boleto queda emitido sin resolver al salir |
+| Base de datos | Migración `20261129010000_fase8_5_boarding` (reversión en su cabecera): `boarding_records`, `manifests`, horas reales, y los triggers de viajes, paradas, asignaciones y boletos |
+| Permisos y estados | `boarding.manage`, `boarding.correct` (sensible) y `manifests.issue` (sensible), en la plantilla Administrador. FULFILL: también con la empresa suspendida |
+| Fuera de esta etapa | Desembarque (ALIGHTED) y boleto COMPLETED; embarque sin conexión (Fase 14); liberar el lugar de un no presentado; incidencias del viaje; pantallas, cámara e impresión (8.6) |
+
+**Pruebas:**
+- **Integración `boarding.int-spec` (10):** embarque por QR y lista, doble lectura simultánea, rechazos (otro viaje, otra parada, antes de tiempo, anulado, falso), equipaje; búsqueda, denegar y deshacer; horas reales, no presentados, cierre por parada y fin del viaje; revertir horas; embarques, anulaciones, confirmaciones y salida a la vez; lista de atención; manifiesto; reglas de la base; aislamiento, permisos y empresa suspendida. Reconciliación tras cada prueba.
+- **Mutaciones detectadas (12; además, al revertir: no presentados sin devolver, sin permiso propio y la primera en vez de la última):** sin candado del boleto, boleto de otro viaje, denegado como no presentado, salida real que no cierra la venta, sin bloquear el viaje al confirmar, sin la ventana de 24 horas, atención con consentimiento revocado, manifiesto con quien no embarcó y sin registro de accesos. (La del manifiesto sobrevivía al principio: se añadió el caso del pasajero denegado.)
+- **Ajustadas:** dos aserciones de `trips.int-spec` (mensaje del viaje terminado y un cambio real de hora), y las matrices de privilegios y permisos. Suite completa: 42 archivos, 548 pruebas.
+
+## Estado y decisiones (2026-11-29)
 
 **Estado:**
 - 8.1 aprobada: commits `0fb2fc2` y `1210c24`; migración aplicada a `yebo_dev`.
 - 8.2 aprobada: commits `69a47b9` y `bff5488`; migración aplicada a `yebo_dev` el 2026-11-27 (copia previa `~/yebo-backups/yebo_dev-antes-8.2-reservas-20261127113044.dump`).
 - 8.3 aprobada: commit `82e303f`; migraciones `20261127010000_fase8_3_tickets` y `20261128010000_fase8_3_departure_cutoff` aplicadas a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.3-boletos-20261128232431.dump`).
-- 8.4 implementada **sin commit**, en revisión. Migración `20261128020000_fase8_4_changes` **sin aplicar** a `yebo_dev`.
+- 8.4 aprobada: commit `35683df`; migración aplicada a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.4-cambios-20261128235715.dump`).
+- 8.5 implementada **sin commit**, en revisión. Migración `20261129010000_fase8_5_boarding` **sin aplicar** a `yebo_dev`.
 - Rama `fase-8/plan` sin push ni PR.
 
 **Decisiones del responsable (2026-11-27):**
@@ -222,3 +248,13 @@ Autorizada (P13) y aprobada (P16) el 2026-11-28.
 | P16 | Aprobar la 8.4 y aplicar su migración a `yebo_dev` | Aprobada; commit y migración con copia previa |
 | P17 | Empezar la 8.5 (embarque y manifiesto) | Autorizada |
 | P5 | Textos de consentimiento | Se ve después (sigue pendiente el asesor legal) |
+
+**Decisiones de la 8.5 (responsable, 2026-11-29, «la P19 que se pueda revertir con quien tenga el permiso, lo demás aprobado, prosigue»):**
+
+| # | Tema | Decisión |
+|---|---|---|
+| P18 | Lugar de un no presentado en los tramos siguientes | Sigue ocupado |
+| P19 | Hora de salida o llegada registrada por error | **Se puede revertir** con el permiso `boarding.correct` y un motivo. Hecho antes del commit |
+| P20 | Tripulación en el manifiesto | Se escribe al emitir |
+| P21 | Aprobar la 8.5 y aplicar sus migraciones a `yebo_dev` | Aprobada; copia previa |
+| P22 | Empezar la 8.6 (pantallas) | Autorizada: primero la maqueta con Impeccable y la inspección de librerías |

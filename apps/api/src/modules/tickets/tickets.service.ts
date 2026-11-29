@@ -123,6 +123,18 @@ export class TicketsService {
     }
   }
 
+  /** Bloquea el boleto y devuelve su estado (embarque, 8.5), en la transacción del llamador. */
+  async lockIn(tx: Tx, id: string): Promise<{ status: TicketSummary['status'] } | null> {
+    const [row] = await tx.$queryRaw<{ status: TicketSummary['status'] }[]>`
+      SELECT status::text AS status FROM tickets WHERE id = ${id}::uuid FOR UPDATE`;
+    return row ?? null;
+  }
+
+  /** Estado que da el embarque (8.5); la base exige su registro en la misma transacción. */
+  async setBoardingIn(tx: Tx, ids: string[], status: 'ISSUED' | 'BOARDED' | 'NO_SHOW'): Promise<void> {
+    await tx.ticket.updateMany({ where: { id: { in: ids } }, data: { status } });
+  }
+
   /** El boleto de cada pasajero (el vigente o, si se anuló o cambió, el suyo), por id del pasajero. */
   async summariesIn(tx: Tx, itemIds: string[]): Promise<Map<string, TicketSummary>> {
     if (itemIds.length === 0) return new Map();

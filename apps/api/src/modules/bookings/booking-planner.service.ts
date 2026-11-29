@@ -31,6 +31,8 @@ export interface TripPlan {
   tripId: string;
   originName: string;
   departureAt: Date;
+  /** Salida real de la parada de origen, si ya salió (8.5). */
+  departedAt: Date | null;
   /** Fecha del viaje: la salida de la parada de origen en el calendario de la empresa. */
   travelDate: string;
   vehiclePoolId: string | null;
@@ -73,6 +75,7 @@ export class BookingPlanner {
     input: { tripId: string; fromSeq: number; toSeq: number },
     codes: string[],
   ): Promise<TripPlan> {
+    await this.shareTrips(tx, [input.tripId]);
     const trip = await tx.trip.findFirst({
       where: { id: input.tripId },
       select: {
@@ -88,6 +91,7 @@ export class BookingPlanner {
             allowsBoarding: true,
             allowsAlighting: true,
             plannedDepartureAt: true,
+            actualDepartureAt: true,
             location: { select: { name: true } },
           },
         },
@@ -162,6 +166,7 @@ export class BookingPlanner {
       tripId: trip.id,
       originName: origin.location.name,
       departureAt,
+      departedAt: origin.actualDepartureAt,
       travelDate,
       vehiclePoolId: pools.find((p) => p.scope === 'VEHICLE')?.id ?? null,
       place: async (place) => {
@@ -197,16 +202,17 @@ export class BookingPlanner {
 
   /**
    * Vender, cambiar y anular cierran a la salida programada de la parada de subida (P12); el mostrador, con el margen
-   * de la empresa.
+   * de la empresa. La salida real (8.5) cierra para todos.
    */
   assertBeforeDeparture(
     channelKind: string,
-    departureAt: Date,
+    { departureAt, departedAt }: { departureAt: Date; departedAt: Date | null },
     settings: BookingSettings,
     message: string,
   ): void {
     const graceMs = channelKind === 'COUNTER' ? settings.counterGraceMinutes * 60_000 : 0;
-    if (this.ctx.now().getTime() >= departureAt.getTime() + graceMs) throw conflict(message);
+    if (departedAt !== null || this.ctx.now().getTime() >= departureAt.getTime() + graceMs)
+      throw conflict(message);
   }
 
   /** Lo mismo, para pasajeros ya reservados (por su viaje y su parada de subida). */
@@ -217,23 +223,33 @@ export class BookingPlanner {
     message: (stopName: string) => string,
   ): Promise<void> {
     const settings = await this.settings(tx);
+    await this.shareTrips(tx, [...new Set(items.map((i) => i.tripId))]);
     const origins = new Map(items.map((i) => [`${i.tripId}|${i.originSeq}`, i]));
     for (const { tripId, originSeq } of origins.values()) {
       const stop = await tx.tripStop.findFirstOrThrow({
         where: { tripId, seq: originSeq },
         select: {
           plannedDepartureAt: true,
+          actualDepartureAt: true,
           location: { select: { name: true } },
           trip: { select: { plannedDepartureAt: true } },
         },
       });
       this.assertBeforeDeparture(
         channelKind,
-        stop.plannedDepartureAt ?? stop.trip.plannedDepartureAt,
+        {
+          departureAt: stop.plannedDepartureAt ?? stop.trip.plannedDepartureAt,
+          departedAt: stop.actualDepartureAt,
+        },
         settings,
         message(stop.location.name),
       );
     }
+  }
+
+  /** Los viajes en modo compartido: la salida real de una parada (8.5) espera a esta operación, o esta la ve. */
+  private async shareTrips(tx: Tx, ids: string[]): Promise<void> {
+    await tx.$queryRaw`SELECT 1 FROM trips WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR SHARE`;
   }
 
   localDate(d: Date): string {

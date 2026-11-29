@@ -25,3 +25,5 @@ export * from './customers';
 export * from './bookings';
 export * from './sales';
 export * from './tickets';
+export * from './boarding';
+export * from './manifests';
