@@ -163,6 +163,12 @@ export const PERMISSION_CATALOG = {
     sensitive: true,
     description: 'Revertir la última llegada o salida de un viaje registrada por error, con su motivo',
   },
+  // Fase 9.1: tarifario de encomiendas (F9-Q1); las rutas exigen además el módulo PARCELS.
+  'rates.manage': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Gestionar los tarifarios de encomiendas y las categorías de mercancía',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

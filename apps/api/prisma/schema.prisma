@@ -94,6 +94,10 @@ model Tenant {
   routes              Route[]
   routeStops          RouteStop[]
   fares               Fare[]
+  goodsCategories     GoodsCategory[]
+  rateTables          RateTable[]
+  rateTableVersions   RateTableVersion[]
+  rateRules           RateRule[]
   trips               Trip[]
   tripStops           TripStop[]
   tripResources       TripResource[]
@@ -1390,6 +1394,8 @@ model Location {
   routeStops RouteStop[]
   faresFrom  Fare[]       @relation("FareOrigin")
   faresTo    Fare[]       @relation("FareDestination")
+  ratesFrom  RateRule[]   @relation("RateOrigin")
+  ratesTo    RateRule[]   @relation("RateDestination")
   tripStops  TripStop[]
 
   @@unique([tenantId, id])
@@ -3198,4 +3204,122 @@ model TripStopEvent {
   @@unique([tenantId, id])
   @@index([tenantId, tripId, seq])
   @@map("trip_stop_events")
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fase 9.1 · Tarifario de encomiendas (data-dictionary §9; F9-Q1 a F9-Q3 y F9-Q15)
+// ---------------------------------------------------------------------------------------------------------------------
+
+enum ChargeBasis {
+  WEIGHT
+  VOLUME
+  GREATER_OF
+  SUM
+  PER_PACKAGE
+  FIXED
+
+  @@map("charge_basis")
+}
+
+enum RateVersionStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+
+  @@map("rate_version_status")
+}
+
+/// Categoría de mercancía de la empresa. `accepted` = false: no se recibe (F9-Q15).
+model GoodsCategory {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  code       String
+  name       String
+  accepted   Boolean
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rules  RateRule[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("goods_categories")
+}
+
+model RateTable {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  tenantId   String           @map("tenant_id") @db.Uuid
+  name       String
+  service    TransportService @default(PARCEL)
+  archivedAt DateTime?        @map("archived_at") @db.Timestamptz(6)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  versions RateTableVersion[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("rate_tables")
+}
+
+/// Un borrador por tarifario; publicada no cambia (trigger), solo se anula si aún no empieza.
+model RateTableVersion {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  tenantId         String            @map("tenant_id") @db.Uuid
+  rateTableId      String            @map("rate_table_id") @db.Uuid
+  version          Int
+  revision         Int               @default(1)
+  status           RateVersionStatus @default(DRAFT)
+  currency         String            @default("PEN")
+  chargeBasis      ChargeBasis       @map("charge_basis")
+  volumetricFactor Int?              @map("volumetric_factor")
+  weightStep       Decimal           @map("weight_step") @db.Decimal(6, 3)
+  volumeStep       Decimal           @map("volume_step") @db.Decimal(8, 6)
+  amountStep       Decimal           @map("amount_step") @db.Decimal(4, 2)
+  minCharge        Decimal?          @map("min_charge") @db.Decimal(7, 2)
+  validFrom        DateTime?         @map("valid_from") @db.Date
+  publishedAt      DateTime?         @map("published_at") @db.Timestamptz(6)
+  cancelledAt      DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  table  RateTable  @relation(fields: [tenantId, rateTableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  rules  RateRule[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, rateTableId, version])
+  @@map("rate_table_versions")
+}
+
+model RateRule {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  versionId             String   @map("version_id") @db.Uuid
+  seq                   Int
+  originLocationId      String?  @map("origin_location_id") @db.Uuid
+  destinationLocationId String?  @map("destination_location_id") @db.Uuid
+  goodsCategoryId       String?  @map("goods_category_id") @db.Uuid
+  rangeFrom             Decimal  @map("range_from") @db.Decimal(12, 6)
+  rangeTo               Decimal? @map("range_to") @db.Decimal(12, 6)
+  pricePerKg            Decimal? @map("price_per_kg") @db.Decimal(7, 2)
+  pricePerM3            Decimal? @map("price_per_m3") @db.Decimal(7, 2)
+  pricePerPackage       Decimal? @map("price_per_package") @db.Decimal(7, 2)
+  fixedPrice            Decimal? @map("fixed_price") @db.Decimal(7, 2)
+  minCharge             Decimal? @map("min_charge") @db.Decimal(7, 2)
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  version     RateTableVersion @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  origin      Location?        @relation("RateOrigin", fields: [tenantId, originLocationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  destination Location?        @relation("RateDestination", fields: [tenantId, destinationLocationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  category    GoodsCategory?   @relation(fields: [tenantId, goodsCategoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, versionId, seq])
+  @@index([tenantId, originLocationId])
+  @@index([tenantId, destinationLocationId])
+  @@index([tenantId, goodsCategoryId])
+  @@map("rate_rules")
 }

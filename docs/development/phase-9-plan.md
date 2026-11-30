@@ -88,6 +88,35 @@ Cada etapa con migración documenta su reversión y se aplica a `yebo_dev` solo 
 - **Criterio:** una empresa sin `PASSENGERS`, de la configuración a la entrega; y los pasajes, en verde sin cambios.
 - **Regresión completa y mutaciones** en cada etapa.
 
+## Etapa 9.1 · Tarifario: aprobada
+
+Autorizada el 2026-11-30. Solo API: las pantallas llegan en la 9.6.
+
+| Tema | Decisión |
+|---|---|
+| Módulo | `rates` (`RatesService`, `GoodsCategoriesService`), con el módulo `PARCELS` y el permiso nuevo **`rates.manage`** (plantilla Administrador). Contrato `rates.ts` en `@yebo/contracts`, con el cálculo puro `computeRateQuote`: será el mismo en la recepción y en las pantallas |
+| Formas de cobro (F9-Q1) | Peso, volumen, el mayor de los dos, la suma, por bulto o fijo: una por versión del tarifario |
+| El mayor de los dos | **Bulto por bulto**, y después se suma: una caja grande y ligera no se compensa con una chica y pesada. Factor volumétrico sin valor por defecto (F9-Q2) |
+| Reglas | Para un par origen → destino (con sentido) o para todos; para una categoría o para todas; en un rango `[desde, hasta)`. Gana la más específica: par y categoría, par, categoría, general. Si el par no cubre ese rango, se busca en la siguiente |
+| Rangos | Sobre lo que se cobra: m³ al cobrar volumen; kg en lo demás (los volumétricos, con el mayor de los dos) |
+| Líneas | Los bultos se agrupan por categoría: cada grupo es una línea con su regla. El monto fijo es **por línea** |
+| Mínimos y redondeo | Mínimo por regla (línea) y por versión (envío). La cantidad sube al paso elegido; el total va al múltiplo más cercano, la mitad hacia arriba, y nunca queda gratis por redondeo |
+| Exactitud | Enteros (gramos, cm³ y céntimos), sin coma flotante |
+| Versiones (ADR-010) | Un borrador por tarifario, que se guarda entero con su **revisión** (si otro lo guardó antes, 409). Publicada, no cambia. Vale la de inicio más reciente ya llegado y, a igual inicio, la de número mayor: un error se corrige el mismo día. Una que aún no empieza se anula. Nada se publica hacia atrás |
+| Categorías (F9-Q15) | De cada empresa, con «se recibe» sí o no. Una no aceptada da 409 al cotizar, con su nombre |
+| Cotizar | `POST rate-tables/{id}/quote`: con la versión vigente en una fecha o con el borrador, para probarlo. Devuelve el desglose que la 9.2 congelará |
+| Base de datos | Migración `20261201010000_fase9_1_rates` (reversión en su cabecera, comprobada en una transacción revertida): 4 tablas con RLS forzado; EXCLUDE de rangos; CHECK; triggers (publicada no cambia, sin reglas o con precios de otra forma de cobro no se publica); privilegios por columna. Aplicada a `yebo_dev` el 2026-11-30 con copia previa |
+| Diferencias con el diccionario | Sin `modality` ni `route_id` (la regla es por par), sin `surcharges` ni `priority` (gana lo específico), sin `formula_ast` (F9-Q3). `ARCHIVED` de la versión pasa a `CANCELLED` |
+
+**Pruebas:**
+- **Unitarias `rates.spec` (12):** cada forma de cobro con cifras a mano, mínimos, redondeos, especificidad, extremos y validación del borrador.
+- **Integración `rates.int-spec` (10), con una empresa solo de encomiendas** (sin `PASSENGERS`): categorías, borrador y revisiones en carrera, vigencias, cotización, reglas de la base, publicar y escribir a la vez, aislamiento, permisos, módulo y estados.
+- **Mutaciones detectadas: 20 de 20** (9 de la API, 3 de la base y 8 del cálculo).
+- **Matrices actualizadas:** privilegios por tabla y columna, siembra de permisos y modelos de empresa.
+- **Regresión completa:** integración 590, E2E 108 (+3 opcionales), unitarias API 163, contratos 90, web 60 y plataforma 18; lint, tipos y formato en verde.
+- **Corregido en la revisión final:** un número de versión que no cabe en la base (`…/versions/99999999999`) daba 500; ahora 404, con su prueba. Es posterior a la regresión de integración: después se repitió `rates.int-spec` (10 de 10).
+
 ## Estado
 
-- Plan aprobado el 2026-11-30. 9.1 (tarifario) autorizada.
+- Plan aprobado el 2026-11-30 (commit `50a080a`).
+- 9.1 aprobada el 2026-11-30 («aprobado todo, continua»): P45 (commit), P46 (migración a `yebo_dev` con copia previa), P47 (el mayor, bulto por bulto), P48 (monto fijo por línea) y P49 (9.2 autorizada). Ninguna otra etapa empieza sin autorización.

@@ -28,3 +28,4 @@ export * from './tickets';
 export * from './boarding';
 export * from './manifests';
 export * from './desk';
+export * from './rates';
