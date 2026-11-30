@@ -32,11 +32,14 @@ export class FleetContext {
     return this.clock.now();
   }
 
+  timeZone(): string {
+    return this.cls.get('tenant')?.timezone ?? DEFAULT_TIMEZONE;
+  }
+
   /** Fecha de calendario `AAAA-MM-DD` de hoy para la empresa (los vencimientos son de su calendario). */
   today(): string {
-    const timeZone = this.cls.get('tenant')?.timezone ?? DEFAULT_TIMEZONE;
     return new Intl.DateTimeFormat('en-CA', {
-      timeZone,
+      timeZone: this.timeZone(),
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',

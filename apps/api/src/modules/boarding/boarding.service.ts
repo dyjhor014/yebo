@@ -6,9 +6,11 @@ import {
   type BoardRequest,
   type BoardingPassenger,
   type BoardingSearchRequest,
+  type BoardingTrip,
   type BoardingView,
   type CareListResponse,
   type DenyBoardingRequest,
+  type ScanBoardingRequest,
   type UndoBoardingRequest,
 } from '@yebo/contracts';
 import { z } from 'zod';
@@ -18,7 +20,10 @@ import { Prisma } from '../../generated/prisma/client';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
 import { CustomersService } from '../customers/customers.service';
 import { FleetContext } from '../fleet/fleet-context';
+import { UserDirectoryService } from '../identity/user-directory.service';
 import { TicketsService } from '../tickets/tickets.service';
+import { localToInstant } from '../trips/local-time';
+import { actorNames } from './actor-names';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
 const UUID = z.uuid();
@@ -59,6 +64,9 @@ const TICKET_SELECT = {
 } as const satisfies Prisma.TicketSelect;
 type TicketRow = Prisma.TicketGetPayload<{ select: typeof TICKET_SELECT }>;
 
+/** Cómo se nombra cada parada y cada lugar del viaje. */
+type Names = { stops: Map<number, string>; kinds: Map<string, string>; zones: Map<string, string> };
+const PLACE_NOUN: Record<string, string> = { SEAT: 'Asiento ', BED: 'Cama ', CABIN: 'Camarote ' };
 type LockedTrip = { id: string; code: string; status: string };
 type Stop = {
   seq: number;
@@ -81,7 +89,44 @@ export class BoardingService {
     private readonly tickets: TicketsService,
     private readonly customers: CustomersService,
     private readonly crypto: FieldEncryption,
+    private readonly directory: UserDirectoryService,
   ) {}
+
+  /** Viajes a la venta, en viaje o que ya llegaron, con alguna parada ese día. */
+  async trips(date: string): Promise<BoardingTrip[]> {
+    const tz = this.ctx.timeZone();
+    const from = localToInstant(`${date}T00:00`, tz);
+    const to = new Date(localToInstant(`${date}T23:59`, tz).getTime() + 60_000);
+    const day = { gte: from, lt: to };
+    return this.db.transaction(async (tx) => {
+      const rows = await tx.trip.findMany({
+        where: {
+          status: { in: ['OPEN_FOR_SALE', 'DEPARTED', 'ARRIVED'] },
+          stops: { some: { OR: [{ plannedDepartureAt: day }, { plannedArrivalAt: day }] } },
+        },
+        orderBy: [{ plannedDepartureAt: 'asc' }, { code: 'asc' }],
+        select: {
+          id: true,
+          code: true,
+          status: true,
+          plannedDepartureAt: true,
+          route: { select: { name: true } },
+          vehicle: { select: { code: true, name: true } },
+          stops: { orderBy: { seq: 'asc' }, select: { location: { select: { name: true } } } },
+        },
+      });
+      return rows.map((t) => ({
+        id: t.id,
+        code: t.code,
+        status: t.status,
+        routeName: t.route.name,
+        vehicle: t.vehicle,
+        plannedDepartureAt: t.plannedDepartureAt.toISOString(),
+        origin: t.stops[0]?.location.name ?? '',
+        destination: t.stops[t.stops.length - 1]?.location.name ?? '',
+      }));
+    });
+  }
 
   /** Paradas con sus horas y conteos, y los pasajeros (todos o los que suben en una parada). */
   async view(tripId: string, stopSeq?: number): Promise<BoardingView> {
@@ -93,13 +138,21 @@ export class BoardingService {
           id: true,
           code: true,
           status: true,
+          plannedDepartureAt: true,
+          route: { select: { name: true, modality: true } },
+          vehicle: { select: { code: true, name: true } },
           stops: { orderBy: { seq: 'asc' }, include: { location: { select: { name: true } } } },
           stopEvents: { orderBy: { seq: 'asc' } },
         },
       });
       if (!trip) throw NOT_FOUND();
       const rows = await this.rows(tx, tripId, {});
-      const names = new Map(trip.stops.map((s) => [s.seq, s.location.name]));
+      const names = await this.names(tx, tripId);
+      const actor = (e: { recordedByKind: string; recordedById: string }) => ({
+        kind: e.recordedByKind,
+        id: e.recordedById,
+      });
+      const people = await actorNames(tx, this.directory, trip.stopEvents.map(actor));
       const situation = (t: TicketRow) =>
         t.status === 'BOARDED'
           ? 'boarded'
@@ -109,7 +162,15 @@ export class BoardingService {
               ? 'denied'
               : 'pending';
       return {
-        trip: { id: trip.id, code: trip.code, status: trip.status },
+        trip: {
+          id: trip.id,
+          code: trip.code,
+          status: trip.status,
+          routeName: trip.route.name,
+          modality: trip.route.modality,
+          vehicle: trip.vehicle,
+          plannedDepartureAt: trip.plannedDepartureAt.toISOString(),
+        },
         stops: trip.stops.map((s) => {
           const here = rows.filter((t) => t.bookingItem.originSeq === s.seq).map(situation);
           const count = (x: string) => here.filter((h) => h === x).length;
@@ -131,6 +192,7 @@ export class BoardingService {
           stopSeq: e.stopSeq,
           event: e.event,
           reason: e.reason,
+          by: people(actor(e)),
           at: e.occurredAt.toISOString(),
         })),
         passengers: rows
@@ -150,21 +212,24 @@ export class BoardingService {
       const rows = await this.rows(tx, tripId, {
         OR: [{ customerId: { in: ids } }, { infant: { customerId: { in: ids } } }],
       });
-      const names = await this.stopNames(tx, tripId);
+      const names = await this.names(tx, tripId);
       return rows.map((t) => this.toPassenger(t, names));
+    });
+  }
+
+  /** Lee un QR sin embarcar: rechaza lo mismo que embarcar, con el mismo motivo, y no deja registro. */
+  async scan(tripId: string, input: ScanBoardingRequest): Promise<BoardingPassenger> {
+    const ticketId = await this.ticketOfQr(input.qr);
+    return this.db.transaction(async (tx) => {
+      const trip = await this.lockTrip(tx, tripId, false);
+      await this.assertRecordable(tx, trip, ticketId, input.stopSeq, 'BOARDED');
+      return this.passengerIn(tx, tripId, ticketId);
     });
   }
 
   /** Embarca con el QR (firma y empresa verificadas) o por el boleto elegido en la lista. */
   async board(tripId: string, input: BoardRequest): Promise<BoardingPassenger> {
-    let ticketId: string;
-    if ('qr' in input.ticket) {
-      const result = await this.tickets.verify(input.ticket.qr);
-      if (!result.valid) throw conflict(result.message);
-      ticketId = result.ticket.id;
-    } else {
-      ticketId = input.ticket.ticketId;
-    }
+    const ticketId = 'qr' in input.ticket ? await this.ticketOfQr(input.ticket.qr) : input.ticket.ticketId;
     return this.record(tripId, ticketId, input.stopSeq, 'BOARDED', {
       method: 'qr' in input.ticket ? 'QR' : 'MANUAL',
       luggagePieces: input.luggage.pieces,
@@ -344,6 +409,12 @@ export class BoardingService {
 
   // ---------------------------------------------------------------------------------------------------------------
 
+  private async ticketOfQr(qr: string): Promise<string> {
+    const result = await this.tickets.verify(qr);
+    if (!result.valid) throw conflict(result.message);
+    return result.ticket.id;
+  }
+
   private async record(
     tripId: string,
     ticketId: string,
@@ -353,40 +424,56 @@ export class BoardingService {
   ): Promise<BoardingPassenger> {
     return this.db.transaction(async (tx) => {
       const trip = await this.lockTrip(tx, tripId, false);
-      const ticket = await this.tickets.lockIn(tx, ticketId);
-      const item = await tx.bookingItem.findFirst({
-        where: { tickets: { some: { id: ticketId } } },
-        select: { tripId: true, originSeq: true, trip: { select: { code: true } } },
-      });
-      if (!ticket || !item) throw TICKET_NOT_FOUND();
-      if (item.tripId !== tripId)
-        throw conflict(`El boleto es del viaje ${item.trip.code}, no del ${trip.code}`);
-      const stops = await this.stops(tx, tripId);
-      const stop = this.stopOf(stops, item.originSeq);
-      if (stopSeq !== null && stopSeq !== item.originSeq) {
-        throw conflict(`El pasajero sube en ${stop.name}, no en ${this.stopOf(stops, stopSeq).name}`);
-      }
-      if (stop.actualDepartureAt) throw conflict(`El embarque en ${stop.name} cerró: el viaje ya salió`);
-      const expected = event === 'UNBOARDED' ? 'BOARDED' : 'ISSUED';
-      if (ticket.status !== expected) {
-        throw conflict(
-          ticket.status === 'BOARDED'
-            ? 'El pasajero ya embarcó'
-            : ticket.status === 'ISSUED'
-              ? 'El pasajero no ha embarcado'
-              : 'El boleto ya no está vigente',
-        );
-      }
-      if (event === 'BOARDED') this.assertOpenWindow(stop, `El embarque en ${stop.name}`);
+      const originSeq = await this.assertRecordable(tx, trip, ticketId, stopSeq, event);
       await tx.boardingRecord.create({
-        data: this.row(tripId, ticketId, item.originSeq, event, extra),
+        data: this.row(tripId, ticketId, originSeq, event, extra),
         select: { id: true },
       });
       if (event === 'BOARDED') await this.tickets.setBoardingIn(tx, [ticketId], 'BOARDED');
       if (event === 'UNBOARDED') await this.tickets.setBoardingIn(tx, [ticketId], 'ISSUED');
-      const row = await tx.ticket.findFirstOrThrow({ where: { id: ticketId }, select: TICKET_SELECT });
-      return this.toPassenger(row, new Map(stops.map((s) => [s.seq, s.name])));
+      return this.passengerIn(tx, tripId, ticketId);
     });
+  }
+
+  /** El boleto (bloqueado) admite ese registro en ese viaje y parada, ahora. Devuelve su parada de subida. */
+  private async assertRecordable(
+    tx: Tx,
+    trip: LockedTrip,
+    ticketId: string,
+    stopSeq: number | null,
+    event: 'BOARDED' | 'DENIED' | 'UNBOARDED',
+  ): Promise<number> {
+    const ticket = await this.tickets.lockIn(tx, ticketId);
+    const item = await tx.bookingItem.findFirst({
+      where: { tickets: { some: { id: ticketId } } },
+      select: { tripId: true, originSeq: true, trip: { select: { code: true } } },
+    });
+    if (!ticket || !item) throw TICKET_NOT_FOUND();
+    if (item.tripId !== trip.id)
+      throw conflict(`El boleto es del viaje ${item.trip.code}, no del ${trip.code}`);
+    const stops = await this.stops(tx, trip.id);
+    const stop = this.stopOf(stops, item.originSeq);
+    if (stopSeq !== null && stopSeq !== item.originSeq) {
+      throw conflict(`El pasajero sube en ${stop.name}, no en ${this.stopOf(stops, stopSeq).name}`);
+    }
+    if (stop.actualDepartureAt) throw conflict(`El embarque en ${stop.name} cerró: el viaje ya salió`);
+    const expected = event === 'UNBOARDED' ? 'BOARDED' : 'ISSUED';
+    if (ticket.status !== expected) {
+      throw conflict(
+        ticket.status === 'BOARDED'
+          ? 'El pasajero ya embarcó'
+          : ticket.status === 'ISSUED'
+            ? 'El pasajero no ha embarcado'
+            : 'El boleto ya no está vigente',
+      );
+    }
+    if (event === 'BOARDED') this.assertOpenWindow(stop, `El embarque en ${stop.name}`);
+    return item.originSeq;
+  }
+
+  private async passengerIn(tx: Tx, tripId: string, ticketId: string): Promise<BoardingPassenger> {
+    const row = await tx.ticket.findFirstOrThrow({ where: { id: ticketId }, select: TICKET_SELECT });
+    return this.toPassenger(row, await this.names(tx, tripId));
   }
 
   private row(
@@ -479,8 +566,23 @@ export class BoardingService {
     return rows.map(({ location, ...s }) => ({ ...s, name: location.name }));
   }
 
-  private async stopNames(tx: Tx, tripId: string): Promise<Map<number, string>> {
-    return new Map((await this.stops(tx, tripId)).map((s) => [s.seq, s.name]));
+  private async names(tx: Tx, tripId: string): Promise<Names> {
+    const [stops, resources, trip] = await Promise.all([
+      this.stops(tx, tripId),
+      tx.tripResource.findMany({ where: { tripId }, select: { code: true, kind: true } }),
+      tx.trip.findFirst({ where: { id: tripId }, select: { layoutVersionId: true } }),
+    ]);
+    const zones = trip?.layoutVersionId
+      ? await tx.layoutZone.findMany({
+          where: { layoutVersionId: trip.layoutVersionId },
+          select: { code: true, name: true },
+        })
+      : [];
+    return {
+      stops: new Map(stops.map((s) => [s.seq, s.name])),
+      kinds: new Map(resources.map((r) => [r.code, r.kind])),
+      zones: new Map(zones.map((z) => [z.code, z.name])),
+    };
   }
 
   private stopOf(stops: Stop[], seq: number): Stop {
@@ -502,20 +604,16 @@ export class BoardingService {
     }
   }
 
-  private rows(tx: Tx, tripId: string, item: Prisma.BookingItemWhereInput): Promise<TicketRow[]> {
-    return tx.ticket.findMany({
+  private async rows(tx: Tx, tripId: string, item: Prisma.BookingItemWhereInput): Promise<TicketRow[]> {
+    const rows = await tx.ticket.findMany({
       where: { status: { in: ['ISSUED', 'BOARDED', 'NO_SHOW'] }, bookingItem: { ...item, tripId } },
-      orderBy: [
-        { bookingItem: { originSeq: 'asc' } },
-        { bookingItem: { lastNames: 'asc' } },
-        { bookingItem: { givenNames: 'asc' } },
-        { id: 'asc' },
-      ],
+      orderBy: { id: 'asc' },
       select: TICKET_SELECT,
     });
+    return rows.sort((a, b) => byStopAndName(a.bookingItem, b.bookingItem));
   }
 
-  private toPassenger(t: TicketRow, names: Map<number, string>): BoardingPassenger {
+  private toPassenger(t: TicketRow, names: Names): BoardingPassenger {
     const i = t.bookingItem;
     const last = t.boardingRecords[0];
     const doc = this.crypto
@@ -537,10 +635,14 @@ export class BoardingService {
       age: i.age,
       fromSeq: i.originSeq,
       toSeq: i.destinationSeq,
-      origin: names.get(i.originSeq) ?? '',
-      destination: names.get(i.destinationSeq) ?? '',
+      origin: names.stops.get(i.originSeq) ?? '',
+      destination: names.stops.get(i.destinationSeq) ?? '',
       resourceCode: i.resourceCode,
       zoneCode: i.zoneCode,
+      place:
+        i.resourceCode === null
+          ? (names.zones.get(i.zoneCode ?? '') ?? i.zoneCode ?? '')
+          : `${PLACE_NOUN[names.kinds.get(i.resourceCode) ?? ''] ?? ''}${i.resourceCode}`,
       minor: minorOf(i),
       infant: i.infant,
       lastEvent: last
@@ -558,6 +660,14 @@ export class BoardingService {
     };
   }
 }
+
+const NAMES = new Intl.Collator('es');
+type Named = { originSeq: number; lastNames: string; givenNames: string };
+/** Por parada de subida y apellidos, en español: la base pondría «Prado» antes que «Pérez». */
+export const byStopAndName = (a: Named, b: Named): number =>
+  a.originSeq - b.originSeq ||
+  NAMES.compare(a.lastNames, b.lastNames) ||
+  NAMES.compare(a.givenNames, b.givenNames);
 
 type Extra = {
   method?: 'QR' | 'MANUAL';

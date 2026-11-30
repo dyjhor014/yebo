@@ -72,7 +72,7 @@ type Data = {
  * control preoperacional, que es opcional y solo informa.
  */
 export function TripDetail({ id }: { id: string }) {
-  const { can } = usePanel();
+  const { can, hasModule } = usePanel();
   const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -142,6 +142,13 @@ export function TripDetail({ id }: { id: string }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-x-3 gap-y-2">
+          {['OPEN_FOR_SALE', 'DEPARTED', 'ARRIVED'].includes(trip.status) &&
+            can('boarding.manage') &&
+            hasModule('PASSENGERS') && (
+              <Link href={`/panel/embarque/${id}`} className={PRIMARY}>
+                Embarque
+              </Link>
+            )}
           {trip.status === 'PLANNED' && (
             <>
               <button type="button" className={SECONDARY} disabled={busy} onClick={() => setDialog('edit')}>

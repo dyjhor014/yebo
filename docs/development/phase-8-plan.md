@@ -1,6 +1,6 @@
 # Fase 8 · Pasajeros y boletos (plan)
 
-- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada y aprobada el 2026-11-28; 8.5 autorizada el 2026-11-28 y aprobada el 2026-11-29; 8.6 autorizada el 2026-11-29 (maqueta primero): maqueta y 8.6a aprobadas, 8.6b autorizada el mismo día; 8.6b aprobada y 8.6c autorizada el 2026-11-30. Ninguna etapa empieza sin autorización.
+- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada y aprobada el 2026-11-28; 8.5 autorizada el 2026-11-28 y aprobada el 2026-11-29; 8.6 autorizada el 2026-11-29 (maqueta primero): maqueta y 8.6a aprobadas, 8.6b autorizada el mismo día; 8.6b aprobada y 8.6c autorizada el 2026-11-30; 8.6c aprobada y 8.7 autorizada el mismo día. Ninguna etapa empieza sin autorización.
 - **Rama:** `fase-8/plan`, desde el cierre de la Fase 7 (`9c6b370`).
 - **Criterio de aceptación** ([roadmap](roadmap.md)): «Venta multicanal sin doble venta bajo concurrencia».
 - **Indicación del responsable (2026-11-19):** cada venta registra los datos del pasajero, para la venta y para el manifiesto. No es opcional.
@@ -292,6 +292,33 @@ Autorizada el 2026-11-29 (P32).
 - **Regresión completa:** integración 568, E2E 94 (+3 opcionales), unitarias API 163, contratos 78, web 48 y plataforma 18.
 - **Detector de Impeccable:** falsos positivos (márgenes y fuente de marca ya aceptados; contraste 1,1:1 por leer las reglas de impresión como activas; axe lo verifica en verde).
 
+### Etapa 8.6c · Embarque y manifiesto en pantalla: aprobada
+
+Autorizada el 2026-11-30 (P37). Sin migración.
+
+| Tema | Decisión |
+|---|---|
+| Hallazgo previo | Quien embarca (`boarding.manage`) no podía ver qué viajes hay (exige `trips.manage`) ni leer un QR sin embarcar (`tickets/verify` exige `bookings.manage`) |
+| API (solo lectura, `boarding.manage`) | `GET boarding/trips?date=`: viajes a la venta, en viaje o que ya llegaron, con alguna parada ese día. `POST trips/{id}/boarding/scan`: lee un QR y devuelve al pasajero con las **mismas comprobaciones y motivos** que embarcar, sin dejar registro. La vista suma ruta, modalidad y unidad, el lugar con su nombre y quién registró cada hora; el manifiesto, quién lo emitió. Listas por apellidos **en español** (la base ponía «Prado» antes que «Pérez») |
+| Embarque | `/panel/embarque`: viajes del día. `/panel/embarque/{id}`: paradas con horas y conteos, pasajeros (embarcar con equipaje, denegar, deshacer), lista de atención y manifiesto. Se pone al día sola cada 30 s |
+| Salida | Antes de confirmar se vuelve a pedir la lista: los nombres de los no presentados son los del momento. Si otro equipo la registró antes, lo dice y muestra lo que hay |
+| Revertir | Solo con `boarding.correct`, plegado tras «Se registró por error» |
+| Celular | `/panel/embarque/{id}/escanear`, a pantalla completa. Lectura en el equipo con `qr`: la imagen no se envía. Leer no embarca: primero muestra a la persona y pide su equipaje. Un **rechazo** (lo decide la API) se distingue de **no haber podido comprobar** (sin conexión), que se reintenta. El mismo QR delante de la cámara no se relee solo. Sin permiso o sin cámara: documento y lista |
+| Manifiesto | Tripulación escrita, versiones y `/panel/manifiestos/{id}` en A4 horizontal, con cabecera de tabla, viaje, versión y «Página n de m» en cada hoja. Cada apertura es una sola consulta (queda registrada) |
+| **Diferencias con la maqueta** | «Lista de atención» sin número: contarla ya es consultarla, y cada consulta se registra; se pide al abrirla. Las versiones muestran pasajeros, no personas (ese total va cifrado). «Se registró por error» antes del motivo. Se agregó el selector de parada. La búsqueda por documento también acepta el del infante |
+| Limitación | «Página n de m» la pone el navegador al imprimir: Chrome y Edge actuales; Firefox y Safari pueden omitirla |
+| Fuera de esta parte | Embarque sin conexión (Fase 14); desembarque; registro de tripulantes; formato oficial del manifiesto |
+
+**Pruebas:**
+- **Integración `boarding.int-spec` (11, una nueva):** con un miembro que solo tiene `boarding.manage` y `manifests.issue`: viajes del día y de la llegada, leer sin registro, los mismos rechazos, otra empresa, sin permiso y nombres de quien registró.
+- **Mutaciones detectadas (8 de 8):** leer sin comprobar, leer que embarca, viajes sin fecha, sin la llegada, dos permisos cambiados, sin nombre y lugar sin tipo.
+- **Unitarias `boarding-draft.spec` (12):** qué toca registrar en cada parada, equipaje, tripulación, filas del manifiesto y lectura de un QR del tamaño real.
+- **E2E `18-embarque` (10):** la cámara simulada lee el **QR que dibuja el boleto**, algo girado; rechazos, sin conexión, sin cámara, documento e infante, lista, salida con no presentados, llegada en orden, revertir, otro equipo que se adelanta, manifiesto por versiones y uno de 240 personas. axe en cada pantalla, modo oscuro y 390 px.
+- **Corregidos por las pruebas:** el foco no volvía al botón al cancelar la salida; columnas del manifiesto que partían palabras; el orden de los apellidos.
+- **Regresión completa:** integración 569, E2E 104 (+3 opcionales), unitarias API 163, contratos 78, web 60 y plataforma 18.
+- **Detector de Impeccable (14 capturas):** «tarjeta dentro de tarjeta» en la confirmación de la salida, que se acepta (así está en la maqueta, junto a su botón). Lo demás, los falsos positivos ya conocidos (reglas de impresión leídas como activas, márgenes y fuente de marca).
+- **Falta en equipo real:** la cámara de un celular (por HTTPS) y la impresora.
+
 ## Estado y decisiones (2026-11-29)
 
 **Estado:**
@@ -300,7 +327,7 @@ Autorizada el 2026-11-29 (P32).
 - 8.3 aprobada: commit `82e303f`; migraciones `20261127010000_fase8_3_tickets` y `20261128010000_fase8_3_departure_cutoff` aplicadas a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.3-boletos-20261128232431.dump`).
 - 8.4 aprobada: commit `35683df`; migración aplicada a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.4-cambios-20261128235715.dump`).
 - 8.5 aprobada: commit `e0af062`; migraciones `20261129010000_fase8_5_boarding` y `20261129020000_fase8_5_revert_times` aplicadas a `yebo_dev` el 2026-11-29 (copia previa `~/yebo-backups/yebo_dev-antes-8.5-embarque-20261129003522.dump`).
-- 8.6: maqueta publicada y librerías inspeccionadas, aprobadas el 2026-11-29; 8.6a (venta y ajustes) aprobada el 2026-11-29 (sin migración); 8.6b aprobada el 2026-11-30.
+- 8.6: maqueta publicada y librerías inspeccionadas, aprobadas el 2026-11-29; 8.6a (venta y ajustes) aprobada el 2026-11-29 (sin migración); 8.6b aprobada el 2026-11-30 (migración `20261129030000_fase8_6_ticket_links` aplicada a `yebo_dev`; copia previa `~/yebo-backups/yebo_dev-antes-8.6b-enlaces-20261130112123.dump`); 8.6c aprobada el 2026-11-30 (sin migración). 8.7 autorizada el mismo día.
 - Rama `fase-8/plan` sin push ni PR.
 
 **Decisiones del responsable (2026-11-27):**
@@ -375,3 +402,13 @@ Autorizada el 2026-11-29 (P32).
 | P35 | Cuándo se crea el enlace | Al pedirlo en el panel |
 | P36 | PDF | Se guarda con el navegador |
 | P37 | 8.6c | Autorizada: embarque (escritorio y celular con cámara) y manifiesto |
+
+**Decisiones de la 8.6c (responsable, 2026-11-30, «aprobado todo, los textos legales lo haré luego con un documento»):**
+
+| # | Tema | Decisión |
+|---|---|---|
+| P38 | 8.6c | Aprobada (commit, sin migración) |
+| P39 | Lista de atención | Sin número en el botón |
+| P40 | Probar en equipo real | Aprobada: cámara de un celular por `pnpm https:up`, e impresoras térmica y A4. La hace el responsable con sus equipos; sin resultado todavía |
+| P41 | 8.7 | Autorizada: cierre de la Fase 8 |
+| P5 | Textos legales | El responsable los entregará más adelante en un documento |

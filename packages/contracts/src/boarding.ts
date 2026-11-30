@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BookingItemSchema } from './bookings';
 import { DocTypeSchema, SexSchema } from './customers';
+import { ModalitySchema } from './fleet';
 import { TicketStatusSchema } from './tickets';
 import { TripStatusSchema } from './trips';
 
@@ -50,6 +51,12 @@ export const BoardRequestSchema = z
   .strict();
 export type BoardRequest = z.infer<typeof BoardRequestSchema>;
 
+/** Lee un boleto sin embarcarlo (8.6c): quién es y qué lleva, antes de decidir. No deja registro. */
+export const ScanBoardingRequestSchema = z
+  .object({ stopSeq: StopSeq, qr: z.string().min(1).max(2000) })
+  .strict();
+export type ScanBoardingRequest = z.infer<typeof ScanBoardingRequestSchema>;
+
 export const DenyBoardingRequestSchema = z
   .object({ stopSeq: StopSeq, ticketId: z.uuid(), reason: Reason })
   .strict();
@@ -86,6 +93,8 @@ export const BoardingPassengerSchema = z.object({
   destination: z.string(),
   resourceCode: z.string().nullable(),
   zoneCode: z.string().nullable(),
+  /** «Asiento 2C», «Cama C1-B1» o el nombre de la zona. */
+  place: z.string(),
   minor: BookingItemSchema.shape.minor,
   infant: z.object({ givenNames: z.string(), lastNames: z.string(), age: z.number().int() }).nullable(),
   /** Lo último registrado en el embarque. */
@@ -125,18 +134,44 @@ export const StopTimeEventSchema = z.object({
   stopSeq: z.number().int(),
   event: z.enum(['ARRIVED', 'DEPARTED', 'ARRIVAL_REVERTED', 'DEPARTURE_REVERTED']),
   reason: z.string().nullable(),
+  /** Quién la registró; null si ya no se sabe su nombre. */
+  by: z.string().nullable(),
   at: z.string(),
 });
 export type StopTimeEvent = z.infer<typeof StopTimeEventSchema>;
 
 export const BoardingViewSchema = z.object({
-  trip: z.object({ id: z.string(), code: z.string(), status: TripStatusSchema }),
+  trip: z.object({
+    id: z.string(),
+    code: z.string(),
+    status: TripStatusSchema,
+    routeName: z.string(),
+    modality: ModalitySchema,
+    vehicle: z.object({ code: z.string(), name: z.string() }).nullable(),
+    plannedDepartureAt: z.string(),
+  }),
   stops: z.array(BoardingStopSchema),
   /** Llegadas, salidas y reversiones, en orden. */
   timeEvents: z.array(StopTimeEventSchema),
   passengers: z.array(BoardingPassengerSchema),
 });
 export type BoardingView = z.infer<typeof BoardingViewSchema>;
+
+/** Viajes de un día (8.6c): a la venta, en viaje o que ya llegaron, con alguna parada ese día. */
+export const BoardingTripsQuerySchema = z.object({ date: z.iso.date() }).strict();
+export const BoardingTripSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  status: TripStatusSchema,
+  routeName: z.string(),
+  vehicle: z.object({ code: z.string(), name: z.string() }).nullable(),
+  plannedDepartureAt: z.string(),
+  origin: z.string(),
+  destination: z.string(),
+});
+export type BoardingTrip = z.infer<typeof BoardingTripSchema>;
+export const BoardingTripsResponseSchema = z.object({ trips: z.array(BoardingTripSchema) });
+export type BoardingTripsResponse = z.infer<typeof BoardingTripsResponseSchema>;
 
 export const BoardingSearchResponseSchema = z.object({ passengers: z.array(BoardingPassengerSchema) });
 export type BoardingSearchResponse = z.infer<typeof BoardingSearchResponseSchema>;

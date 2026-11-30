@@ -1136,6 +1136,154 @@ describe('Fase 8.5 · embarque y manifiesto', () => {
     expect(rows.map((r) => r.can)).toEqual([false, false]);
   });
 
+  it('8.6c · viajes del día, leer sin embarcar y quién registró: basta boarding.manage; leer no deja registro', async () => {
+    const t = await openTrip();
+    const other = await openTrip();
+    const done = await sold(t, ['1A', '1B']);
+    const [one, two] = done.items;
+    const elsewhere = (await sold(other, ['1A'])).items[0].ticket;
+    const info = (await as(a, 'get', `/api/v1/trips/${t.id}`)).body;
+    const date = info.departureLocal.slice(0, 10) as string;
+    // Quien solo embarca: un miembro con un rol que no gestiona viajes.
+    const userId = (
+      await seed.query<{ id: string }>(
+        `INSERT INTO users (id, email, password_hash, full_name, status, updated_at)
+         VALUES (gen_random_uuid(), 'embarque@emb-a.pe', 'x', 'Carla Torres', 'ACTIVE', now()) RETURNING id`,
+      )
+    ).rows[0]?.id as string;
+    const membershipId = (
+      await seed.query<{ id: string }>(
+        `INSERT INTO tenant_memberships (id, tenant_id, user_id, status, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, 'ACTIVE', now()) RETURNING id`,
+        [a.id, userId],
+      )
+    ).rows[0]?.id as string;
+    const roleId = (
+      await seed.query<{ id: string }>(
+        `INSERT INTO roles (id, tenant_id, name, updated_at)
+         VALUES (gen_random_uuid(), $1, 'Muelle', now()) RETURNING id`,
+        [a.id],
+      )
+    ).rows[0]?.id as string;
+    await seed.query(
+      `INSERT INTO role_permissions (tenant_id, role_id, permission_id)
+       SELECT $1, $2, id FROM permissions WHERE code IN ('boarding.manage', 'manifests.issue')`,
+      [a.id, roleId],
+    );
+    await seed.query(`INSERT INTO membership_roles (tenant_id, membership_id, role_id) VALUES ($1, $2, $3)`, [
+      a.id,
+      membershipId,
+      roleId,
+    ]);
+    const day = (d: string, c: Company = a, u: string | undefined = userId) =>
+      as(c, 'get', `/api/v1/boarding/trips?date=${d}`, undefined, u);
+    const scan = (qr: string, stopSeq = 0, c: Company = a, u: string | undefined = userId) =>
+      as(c, 'post', `/api/v1/trips/${t.id}/boarding/scan`, { qr, stopSeq }, u);
+
+    expectError(await as(a, 'get', `/api/v1/trips/${t.id}`, undefined, userId), 403, 'FORBIDDEN');
+    const list = await day(date);
+    expect(list.status).toBe(200);
+    expect(list.body.trips).toEqual([
+      {
+        id: t.id,
+        code: info.code,
+        status: 'OPEN_FOR_SALE',
+        routeName: info.routeName ?? expect.any(String),
+        vehicle: { code: info.vehicle.code, name: info.vehicle.name },
+        plannedDepartureAt: expect.any(String),
+        origin: 'Pucallpa',
+        destination: 'Iquitos',
+      },
+    ]);
+    // El día de la llegada también; un día sin paradas, no.
+    const arrival = info.arrivalLocal.slice(0, 10) as string;
+    expect((await day(arrival)).body.trips.map((x: { id: string }) => x.id)).toContain(t.id);
+    expect((await day('2020-01-01')).body.trips).toEqual([]);
+    expectError(await day('ayer'), 400, 'VALIDATION_FAILED');
+    expect((await day(date, b, b.adminUserId)).body.trips).toEqual([]);
+
+    expectError(
+      await scan(one.ticket.qr),
+      409,
+      'CONFLICT',
+      'El embarque en Pucallpa se registra desde 24 horas antes de la salida programada',
+    );
+    await atDeparture(t, -60);
+    const records = () =>
+      count(a, `SELECT count(*)::int AS n FROM boarding_records WHERE ticket_id = $1`, [one.ticket.id]);
+    const read = await scan(one.ticket.qr);
+    expect([read.status, read.body.error?.message]).toEqual([200, undefined]);
+    expect(read.body).toMatchObject({
+      ticketId: one.ticket.id,
+      ticketStatus: 'ISSUED',
+      place: 'Asiento 1A',
+      docNumberMasked: one.passenger.docNumberMasked,
+      lastEvent: null,
+      luggage: null,
+    });
+    expect(JSON.stringify(read.body)).not.toContain('docNumberCiphertext');
+    expect(await records()).toBe(0);
+    expect((await ticketOf(one.ticket.id)).status).toBe('ISSUED');
+    // Rechaza lo mismo que embarcar.
+    expectError(
+      await scan(one.ticket.qr, 1),
+      409,
+      'CONFLICT',
+      'El pasajero sube en Pucallpa, no en Contamana',
+    );
+    expect((await scan(elsewhere.qr)).body.error.message).toMatch(/^El boleto es del viaje /);
+    expectError(await scan('hola'), 409, 'CONFLICT', 'No es un QR de boleto válido');
+    expectError(await scan(`${two.ticket.qr.slice(0, -4)}AAAA`), 409, 'CONFLICT');
+    expectError(
+      await scan(one.ticket.qr, 0, b, b.adminUserId),
+      409,
+      'CONFLICT',
+      'El boleto es de otra empresa',
+    );
+    const put = (path: string, body?: object) => as(a, 'post', `/api/v1/trips/${t.id}/${path}`, body, userId);
+    const boarded = await put('boarding', {
+      stopSeq: 0,
+      ticket: { qr: one.ticket.qr },
+      luggage: { pieces: 0, weightKg: null },
+    });
+    expect(boarded.status).toBe(200);
+    expectError(await scan(one.ticket.qr), 409, 'CONFLICT', 'El pasajero ya embarcó');
+    expect((await cancelTicket(two.ticket.id)).status).toBe(200);
+    expectError(await scan(two.ticket.qr), 409, 'CONFLICT', 'El boleto está anulado');
+
+    const m = await put('manifests', { stopSeq: null, crew: [] });
+    expect(m.body.issuedBy).toBe('Carla Torres');
+    expect((await as(a, 'get', `/api/v1/trips/${t.id}/manifests`)).body.manifests[0].issuedBy).toBe(
+      'Carla Torres',
+    );
+    expect((await as(a, 'get', `/api/v1/manifests/${m.body.id}`)).body.issuedBy).toBe('Carla Torres');
+    expect((await put('stops/0/depart')).status).toBe(200);
+    const view = await boarding(t);
+    expect(view.trip).toMatchObject({
+      status: 'DEPARTED',
+      modality: 'RIVER',
+      vehicle: info.vehicle && { code: info.vehicle.code },
+    });
+    expect(view.timeEvents).toEqual([
+      { stopSeq: 0, event: 'DEPARTED', reason: null, by: 'Carla Torres', at: expect.any(String) },
+    ]);
+    expectError(
+      await scan(one.ticket.qr),
+      409,
+      'CONFLICT',
+      'El embarque en Pucallpa cerró: el viaje ya salió',
+    );
+    // Sin el permiso, nada; y corregir horas sigue siendo otro permiso.
+    expectError(await put('stops/revert-last', { reason: 'Error de hora' }), 403, 'FORBIDDEN');
+    await seed.query(`DELETE FROM membership_roles WHERE membership_id = $1`, [membershipId]);
+    await seed.query(
+      `UPDATE tenant_memberships SET permissions_version = permissions_version + 1 WHERE id = $1`,
+      [membershipId],
+    );
+    expectError(await day(date), 403, 'FORBIDDEN');
+    expectError(await scan(one.ticket.qr), 403, 'FORBIDDEN');
+  });
+
   it('aislamiento, permisos y estados: otra empresa 404; sin permiso 403; suspendida embarca, sale y emite', async () => {
     const t = await openTrip();
     const done = await sold(t, ['1A', '1B']);

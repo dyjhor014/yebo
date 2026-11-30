@@ -1,6 +1,15 @@
 'use client';
 
 import {
+  BoardingPassengerSchema,
+  BoardingSearchResponseSchema,
+  BoardingTripsResponseSchema,
+  BoardingViewSchema,
+  CareListResponseSchema,
+  ManifestSchema,
+  ManifestsResponseSchema,
+  type BoardRequest,
+  type IssueManifestRequest,
   BookingSchema,
   BookingSettingsSchema,
   BookingsResponseSchema,
@@ -389,4 +398,34 @@ export const ticketsApi = {
   get: (id: string) => get(TicketViewSchema, `/api/v1/tickets/${id}`),
   share: (id: string) => send(TicketLinkSchema, `/api/v1/tickets/${id}/link`),
   revoke: (id: string) => send(TicketLinkRevokedSchema, `/api/v1/tickets/${id}/link/revoke`),
+};
+
+// Embarque, horas reales y manifiesto (8.5; lecturas de la 8.6c)
+export const boardingApi = {
+  trips: (date: string) => get(BoardingTripsResponseSchema, `/api/v1/boarding/trips?date=${date}`),
+  view: (tripId: string) => get(BoardingViewSchema, `/api/v1/trips/${tripId}/boarding`),
+  scan: (tripId: string, stopSeq: number, qr: string) =>
+    send(BoardingPassengerSchema, `/api/v1/trips/${tripId}/boarding/scan`, { stopSeq, qr }),
+  search: (tripId: string, docType: DocType, docNumber: string) =>
+    send(BoardingSearchResponseSchema, `/api/v1/trips/${tripId}/boarding/search`, { docType, docNumber }),
+  board: (tripId: string, input: BoardRequest) =>
+    send(BoardingPassengerSchema, `/api/v1/trips/${tripId}/boarding`, input),
+  deny: (tripId: string, input: { stopSeq: number; ticketId: string; reason: string }) =>
+    send(BoardingPassengerSchema, `/api/v1/trips/${tripId}/boarding/deny`, input),
+  undo: (tripId: string, input: { ticketId: string; reason: string }) =>
+    send(BoardingPassengerSchema, `/api/v1/trips/${tripId}/boarding/undo`, input),
+  care: (tripId: string) => get(CareListResponseSchema, `/api/v1/trips/${tripId}/boarding/care`),
+  arrive: (tripId: string, seq: number) =>
+    send(BoardingViewSchema, `/api/v1/trips/${tripId}/stops/${seq}/arrive`),
+  depart: (tripId: string, seq: number) =>
+    send(BoardingViewSchema, `/api/v1/trips/${tripId}/stops/${seq}/depart`),
+  revertLast: (tripId: string, reason: string) =>
+    send(BoardingViewSchema, `/api/v1/trips/${tripId}/stops/revert-last`, { reason }),
+};
+
+export const manifestsApi = {
+  list: (tripId: string) => get(ManifestsResponseSchema, `/api/v1/trips/${tripId}/manifests`),
+  get: (id: string) => get(ManifestSchema, `/api/v1/manifests/${id}`),
+  issue: (tripId: string, input: IssueManifestRequest) =>
+    send(ManifestSchema, `/api/v1/trips/${tripId}/manifests`, input),
 };

@@ -12,9 +12,11 @@ import { FieldEncryption } from '../../common/crypto/field-encryption';
 import { AppError } from '../../common/errors/app-error';
 import type { Prisma } from '../../generated/prisma/client';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
-import { minorOf } from '../boarding/boarding.service';
+import { actorNames } from '../boarding/actor-names';
+import { byStopAndName, minorOf } from '../boarding/boarding.service';
 import { CustomersService } from '../customers/customers.service';
 import { FleetContext } from '../fleet/fleet-context';
+import { UserDirectoryService } from '../identity/user-directory.service';
 import { TenantDirectoryService } from '../tenancy/tenant-directory.service';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
@@ -31,6 +33,8 @@ const SUMMARY_SELECT = {
   version: true,
   passengerCount: true,
   issuedAt: true,
+  issuedByKind: true,
+  issuedById: true,
 } as const satisfies Prisma.ManifestSelect;
 type SummaryRow = Prisma.ManifestGetPayload<{ select: typeof SUMMARY_SELECT }>;
 
@@ -47,6 +51,7 @@ export class ManifestsService {
     private readonly crypto: FieldEncryption,
     private readonly customers: CustomersService,
     private readonly tenants: TenantDirectoryService,
+    private readonly directory: UserDirectoryService,
   ) {}
 
   async issue(tripId: string, input: IssueManifestRequest): Promise<Manifest> {
@@ -90,7 +95,8 @@ export class ManifestsService {
         select: SUMMARY_SELECT,
       });
       await this.customers.logAccessIn(tx, customerIds, 'DOC_NUMBER', 'MANIFEST');
-      return { ...this.summary(row, true), content };
+      const by = await this.issuers(tx, [row]);
+      return { ...this.summary(row, true, by), content };
     });
   }
 
@@ -106,7 +112,8 @@ export class ManifestsService {
       });
       const latest = new Map<number | null, number>();
       for (const r of rows) latest.set(r.stopSeq, Math.max(latest.get(r.stopSeq) ?? 0, r.version));
-      return rows.map((r) => this.summary(r, latest.get(r.stopSeq) === r.version));
+      const by = await this.issuers(tx, rows);
+      return rows.map((r) => this.summary(r, latest.get(r.stopSeq) === r.version, by));
     });
   }
 
@@ -134,7 +141,8 @@ export class ManifestsService {
         select: { customerId: true, infant: { select: { customerId: true } } },
       });
       await this.customers.logAccessIn(tx, items.flatMap(customersOf), 'DOC_NUMBER', 'MANIFEST');
-      return { ...this.summary(row, newer === 0), content };
+      const by = await this.issuers(tx, [row]);
+      return { ...this.summary(row, newer === 0, by), content };
     });
   }
 
@@ -165,14 +173,10 @@ export class ManifestsService {
         bookingItem: { tripId, ...(input.stopSeq === null ? {} : { originSeq: input.stopSeq }) },
         OR: [{ status: 'BOARDED' }, { status: 'ISSUED', bookingItem: { originSeq: { notIn: departed } } }],
       },
-      orderBy: [
-        { bookingItem: { originSeq: 'asc' } },
-        { bookingItem: { lastNames: 'asc' } },
-        { bookingItem: { givenNames: 'asc' } },
-        { id: 'asc' },
-      ],
+      orderBy: { id: 'asc' },
       select: { code: true, status: true, bookingItem: { include: { infant: true } } },
     });
+    tickets.sort((x, y) => byStopAndName(x.bookingItem, y.bookingItem));
     const doc = (bytes: Uint8Array, keyVersion: number, of: string) =>
       this.crypto.decrypt({ ciphertext: Buffer.from(bytes), keyVersion }, of).toString('utf8');
     const passengers = tickets.map(
@@ -229,7 +233,13 @@ export class ManifestsService {
     };
   }
 
-  private summary(r: SummaryRow, current: boolean): ManifestSummary {
+  private async issuers(tx: Tx, rows: SummaryRow[]): Promise<(row: SummaryRow) => string | null> {
+    const actor = (r: SummaryRow) => ({ kind: r.issuedByKind, id: r.issuedById });
+    const names = await actorNames(tx, this.directory, rows.map(actor));
+    return (r) => names(actor(r));
+  }
+
+  private summary(r: SummaryRow, current: boolean, by: (row: SummaryRow) => string | null): ManifestSummary {
     return {
       id: r.id,
       tripId: r.tripId,
@@ -238,6 +248,7 @@ export class ManifestsService {
       current,
       passengerCount: r.passengerCount,
       issuedAt: r.issuedAt.toISOString(),
+      issuedBy: by(r),
     };
   }
 }

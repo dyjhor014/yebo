@@ -31,8 +31,10 @@ const DOC_SHORT: Partial<Record<TicketFace['passenger']['docType'], string>> = {
   CPP: 'CPP',
   BIRTH_CERT: 'Partida',
 };
+export const docShort = (type: TicketFace['passenger']['docType']): string =>
+  DOC_SHORT[type] ?? DOC_TYPE_NAME[type];
 export const ticketDocument = (t: TicketFace): string =>
-  `${DOC_SHORT[t.passenger.docType] ?? DOC_TYPE_NAME[t.passenger.docType]} ${t.passenger.docNumberMasked}`;
+  `${docShort(t.passenger.docType)} ${t.passenger.docNumberMasked}`;
 
 const age = (years: number) => (years === 0 ? 'menos de 1 año' : years === 1 ? '1 año' : `${years} años`);
 export const ticketInfant = (t: TicketFace): string | null =>

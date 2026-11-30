@@ -25,6 +25,7 @@ type Section = {
     | 'schedule'
     | 'sell'
     | 'booking'
+    | 'boarding'
     | 'settings';
   /** Grupo del carril (maquetas 7.5 y 8.6): la venta, la operación diaria y la configuración de la empresa. */
   group: 'sales' | 'ops' | 'config';
@@ -60,6 +61,14 @@ export const SECTIONS: readonly Section[] = [
   },
   { href: '/panel/flota', label: 'Flota', permission: 'fleet.manage', icon: 'fleet', group: 'config' },
   { href: '/panel/planos', label: 'Planos', permission: 'layouts.manage', icon: 'plan', group: 'config' },
+  {
+    href: '/panel/embarque',
+    label: 'Embarque',
+    permission: 'boarding.manage',
+    module: 'PASSENGERS',
+    icon: 'boarding',
+    group: 'ops',
+  },
   { href: '/panel/viajes', label: 'Viajes', permission: 'trips.manage', icon: 'trip', group: 'ops' },
   {
     href: '/panel/programaciones',
@@ -162,6 +171,12 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
       <path d="M14 6v12" />
     </>
   ),
+  boarding: (
+    <>
+      <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" />
+      <path d="m8 12 3 3 5-6" />
+    </>
+  ),
   booking: (
     <>
       <path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z" />
@@ -227,6 +242,10 @@ function Frame({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [path]);
+  // Escanear boletos usa toda la pantalla del celular (maqueta 8.6): sin carril.
+  if (/^\/panel\/embarque\/[^/]+\/escanear$/.test(path)) {
+    return <div className="min-h-dvh bg-canvas text-ink">{children}</div>;
+  }
   return (
     <div className="flex min-h-dvh flex-col bg-canvas text-ink lg:flex-row print:block print:bg-white">
       <aside
@@ -289,8 +308,9 @@ function Frame({ children }: { children: ReactNode }) {
                     const active =
                       path === s.href ||
                       path.startsWith(`${s.href}/`) ||
-                      // Los boletos se ven desde una reserva.
-                      (s.href === '/panel/reservas' && path === '/panel/boletos');
+                      // Los boletos se ven desde una reserva; los manifiestos, desde el embarque.
+                      (s.href === '/panel/reservas' && path === '/panel/boletos') ||
+                      (s.href === '/panel/embarque' && path.startsWith('/panel/manifiestos/'));
                     return (
                       <Link
                         key={s.href}

@@ -3,6 +3,10 @@
 import { useParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { AgenciesView } from '@/components/agencies/agencies-view';
+import { BoardingList } from '@/components/boarding/boarding-list';
+import { BoardingScan } from '@/components/boarding/boarding-scan';
+import { BoardingTripView } from '@/components/boarding/boarding-trip';
+import { ManifestView } from '@/components/boarding/manifest-view';
 import { InspectionView } from '@/components/equipment/inspection-view';
 import { FaresView } from '@/components/fares/fares-view';
 import { FleetView } from '@/components/fleet/fleet-view';
@@ -169,6 +173,53 @@ export function TicketsSection() {
     <Guard permission="bookings.manage">
       <PassengersModule>
         <TicketsView />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Embarque (Fase 8.6c): los viajes del día. */
+export function BoardingSection() {
+  return (
+    <Guard permission="boarding.manage">
+      <PassengersModule>
+        <BoardingList />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Embarque de un viaje (Fase 8.6c): horas reales, pasajeros y manifiesto. */
+export function BoardingTripSection() {
+  const { id } = useParams<{ id: string }>();
+  return (
+    <Guard permission="boarding.manage">
+      <PassengersModule>
+        <BoardingTripView id={id} />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Embarque en el celular (Fase 8.6c): escanear boletos. */
+export function BoardingScanSection() {
+  const { id } = useParams<{ id: string }>();
+  return (
+    <Guard permission="boarding.manage">
+      <PassengersModule>
+        <BoardingScan id={id} />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Manifiesto emitido (Fase 8.6c): ver e imprimir. */
+export function ManifestSection() {
+  const { id } = useParams<{ id: string }>();
+  return (
+    <Guard permission="manifests.issue">
+      <PassengersModule>
+        <ManifestView id={id} />
       </PassengersModule>
     </Guard>
   );

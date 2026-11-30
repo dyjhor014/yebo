@@ -103,6 +103,8 @@ export const ManifestSummarySchema = z.object({
   current: z.boolean(),
   passengerCount: z.number().int(),
   issuedAt: z.string(),
+  /** Quién la emitió; null si ya no se sabe su nombre. */
+  issuedBy: z.string().nullable(),
 });
 export type ManifestSummary = z.infer<typeof ManifestSummarySchema>;
 
