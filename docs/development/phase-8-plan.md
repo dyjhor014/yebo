@@ -1,6 +1,6 @@
 # Fase 8 · Pasajeros y boletos (plan)
 
-- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada y aprobada el 2026-11-28; 8.5 autorizada el 2026-11-28 y aprobada el 2026-11-29; 8.6 autorizada el 2026-11-29 (maqueta primero): maqueta y 8.6a aprobadas, 8.6b autorizada el mismo día; 8.6b aprobada y 8.6c autorizada el 2026-11-30; 8.6c aprobada y 8.7 autorizada el mismo día. Ninguna etapa empieza sin autorización.
+- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada y aprobada el 2026-11-28; 8.5 autorizada el 2026-11-28 y aprobada el 2026-11-29; 8.6 autorizada el 2026-11-29 (maqueta primero): maqueta y 8.6a aprobadas, 8.6b autorizada el mismo día; 8.6b aprobada y 8.6c autorizada el 2026-11-30; 8.6c aprobada, y 8.7 autorizada y aprobada, el mismo día: **fase cerrada**. Ninguna etapa empieza sin autorización.
 - **Rama:** `fase-8/plan`, desde el cierre de la Fase 7 (`9c6b370`).
 - **Criterio de aceptación** ([roadmap](roadmap.md)): «Venta multicanal sin doble venta bajo concurrencia».
 - **Indicación del responsable (2026-11-19):** cada venta registra los datos del pasajero, para la venta y para el manifiesto. No es opcional.
@@ -84,7 +84,7 @@
 
 ## Etapa 8.1 · Clientes y datos personales (aprobada el 2026-11-25)
 
-Autorizada el 2026-11-25 («empieza la 8.1») y aprobada el mismo día (commit `0fb2fc2`). Migración sin aplicar a `yebo_dev`.
+Autorizada el 2026-11-25 («empieza la 8.1») y aprobada el mismo día (commit `0fb2fc2`). Migración aplicada a `yebo_dev` el mismo día.
 
 | Tema | Decisión |
 |---|---|
@@ -319,6 +319,14 @@ Autorizada el 2026-11-30 (P37). Sin migración.
 - **Detector de Impeccable (14 capturas):** «tarjeta dentro de tarjeta» en la confirmación de la salida, que se acepta (así está en la maqueta, junto a su botón). Lo demás, los falsos positivos ya conocidos (reglas de impresión leídas como activas, márgenes y fuente de marca).
 - **Falta en equipo real:** la cámara de un celular (por HTTPS) y la impresora.
 
+### Etapa 8.7 · Cierre: aprobada
+
+Autorizada el 2026-11-30 (P41). Solo pruebas y documentación, sin migración. Resultados en [phase-8-results.md](phase-8-results.md).
+
+- **Integración `phase8-criterion.int-spec` (11):** dos instancias de la API y cuatro vendedores (dos mostradores, agencia y en línea) sobre la lancha y el bus de la 6.6, con una auditoría de la base después de cada prueba. 12 mutaciones detectadas de 12.
+- **E2E `19-criterio-fase8` (4):** mostrador y agencia en dos ventanas, y en línea por la API, por el mismo asiento y el último cupo.
+- **Regresión completa:** integración 580, E2E 108 (+3 opcionales), unitarias API 163, contratos 78, web 60 y plataforma 18.
+
 ## Estado y decisiones (2026-11-29)
 
 **Estado:**
@@ -327,8 +335,8 @@ Autorizada el 2026-11-30 (P37). Sin migración.
 - 8.3 aprobada: commit `82e303f`; migraciones `20261127010000_fase8_3_tickets` y `20261128010000_fase8_3_departure_cutoff` aplicadas a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.3-boletos-20261128232431.dump`).
 - 8.4 aprobada: commit `35683df`; migración aplicada a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.4-cambios-20261128235715.dump`).
 - 8.5 aprobada: commit `e0af062`; migraciones `20261129010000_fase8_5_boarding` y `20261129020000_fase8_5_revert_times` aplicadas a `yebo_dev` el 2026-11-29 (copia previa `~/yebo-backups/yebo_dev-antes-8.5-embarque-20261129003522.dump`).
-- 8.6: maqueta publicada y librerías inspeccionadas, aprobadas el 2026-11-29; 8.6a (venta y ajustes) aprobada el 2026-11-29 (sin migración); 8.6b aprobada el 2026-11-30 (migración `20261129030000_fase8_6_ticket_links` aplicada a `yebo_dev`; copia previa `~/yebo-backups/yebo_dev-antes-8.6b-enlaces-20261130112123.dump`); 8.6c aprobada el 2026-11-30 (sin migración). 8.7 autorizada el mismo día.
-- Rama `fase-8/plan` sin push ni PR.
+- 8.6: maqueta publicada y librerías inspeccionadas, aprobadas el 2026-11-29; 8.6a (venta y ajustes) aprobada el 2026-11-29 (sin migración); 8.6b aprobada el 2026-11-30 (migración `20261129030000_fase8_6_ticket_links` aplicada a `yebo_dev`; copia previa `~/yebo-backups/yebo_dev-antes-8.6b-enlaces-20261130112123.dump`); 8.6c aprobada el 2026-11-30 (commit `4c9d88f`, sin migración). 8.7 autorizada y aprobada el mismo día (sin migración): Fase 8 cerrada.
+- Rama `fase-8/plan`: push y PR apilado sobre #13 autorizados el 2026-11-30, sin merge.
 
 **Decisiones del responsable (2026-11-27):**
 
@@ -412,3 +420,11 @@ Autorizada el 2026-11-30 (P37). Sin migración.
 | P40 | Probar en equipo real | Aprobada: cámara de un celular por `pnpm https:up`, e impresoras térmica y A4. La hace el responsable con sus equipos; sin resultado todavía |
 | P41 | 8.7 | Autorizada: cierre de la Fase 8 |
 | P5 | Textos legales | El responsable los entregará más adelante en un documento |
+
+**Decisiones de la 8.7 (responsable, 2026-11-30, «aprobado todo, levanta el modo https y continua»):**
+
+| # | Tema | Decisión |
+|---|---|---|
+| P42 | 8.7 | Aprobada (commit, sin migración). **Fase 8 cerrada** |
+| P43 | Push de `fase-8/plan` y PR apilado sobre #13 | Autorizado, sin merge |
+| P44 | Fase 9 (encomiendas) | Autorizado su plan con las decisiones por aprobar; sin código |
