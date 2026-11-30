@@ -16,8 +16,28 @@ export class TenantDirectoryService {
 
   /** Empresas en TRIAL, ACTIVE o PAST_DUE, con lo que el contexto necesita de ellas. */
   async operative(): Promise<ResolvedTenant[]> {
+    return this.list([...OPERATIVE]);
+  }
+
+  /**
+   * Todas las empresas que aún pueden tener operación viva (Fase 8.2: vencer las retenciones también en una empresa
+   * suspendida o vencida, para liberar su inventario). Las canceladas también: su periodo de cierre sigue abierto.
+   */
+  async all(): Promise<ResolvedTenant[]> {
+    return this.list(null);
+  }
+
+  /** Razón social, nombre comercial y RUC de una empresa (cabecera del manifiesto, 8.5). */
+  async legalIdentity(id: string): Promise<{ legalName: string; tradeName: string; taxId: string }> {
+    return this.platform.client.tenant.findUniqueOrThrow({
+      where: { id },
+      select: { legalName: true, tradeName: true, taxId: true },
+    });
+  }
+
+  private async list(statuses: (typeof OPERATIVE)[number][] | null): Promise<ResolvedTenant[]> {
     const rows = await this.platform.client.tenant.findMany({
-      where: { status: { in: [...OPERATIVE] } },
+      where: statuses ? { status: { in: statuses } } : {},
       orderBy: { id: 'asc' },
       select: { id: true, slug: true, tradeName: true, status: true, cancelledAt: true, timezone: true },
     });

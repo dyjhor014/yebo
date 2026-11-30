@@ -3,12 +3,20 @@
 import { useParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { AgenciesView } from '@/components/agencies/agencies-view';
+import { BoardingList } from '@/components/boarding/boarding-list';
+import { BoardingScan } from '@/components/boarding/boarding-scan';
+import { BoardingTripView } from '@/components/boarding/boarding-trip';
+import { ManifestView } from '@/components/boarding/manifest-view';
 import { InspectionView } from '@/components/equipment/inspection-view';
 import { FaresView } from '@/components/fares/fares-view';
 import { FleetView } from '@/components/fleet/fleet-view';
 import { LayoutDetail } from '@/components/layouts/layout-detail';
 import { LayoutsView } from '@/components/layouts/layouts-view';
 import { LocationsView } from '@/components/locations/locations-view';
+import { BookingSettingsView } from '@/components/sales/booking-settings-view';
+import { BookingsView } from '@/components/sales/bookings-view';
+import { SellView } from '@/components/sales/sell-view';
+import { TicketsView } from '@/components/ticket/tickets-view';
 import { RoutesView } from '@/components/routes/routes-view';
 import { SchedulesView } from '@/components/trips/schedules-view';
 import { TripDetail } from '@/components/trips/trip-detail';
@@ -134,5 +142,105 @@ export function InspectionSection() {
     <Guard permission="inspections.read">
       <InspectionView id={id} />
     </Guard>
+  );
+}
+
+/** Vender pasaje (Fase 8.6a): además del permiso, la empresa necesita el módulo de pasajeros. */
+export function SellSection() {
+  return (
+    <Guard permission="bookings.manage">
+      <PassengersModule>
+        <SellView />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Reservas y boletos (Fase 8.6b): buscar, reimprimir, cambiar y anular. */
+export function BookingsSection() {
+  return (
+    <Guard permission="bookings.manage">
+      <PassengersModule>
+        <BookingsView />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Boletos de una reserva (Fase 8.6b): digital, PDF A4 y térmicas, y el enlace del pasajero. */
+export function TicketsSection() {
+  return (
+    <Guard permission="bookings.manage">
+      <PassengersModule>
+        <TicketsView />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Embarque (Fase 8.6c): los viajes del día. */
+export function BoardingSection() {
+  return (
+    <Guard permission="boarding.manage">
+      <PassengersModule>
+        <BoardingList />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Embarque de un viaje (Fase 8.6c): horas reales, pasajeros y manifiesto. */
+export function BoardingTripSection() {
+  const { id } = useParams<{ id: string }>();
+  return (
+    <Guard permission="boarding.manage">
+      <PassengersModule>
+        <BoardingTripView id={id} />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Embarque en el celular (Fase 8.6c): escanear boletos. */
+export function BoardingScanSection() {
+  const { id } = useParams<{ id: string }>();
+  return (
+    <Guard permission="boarding.manage">
+      <PassengersModule>
+        <BoardingScan id={id} />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Manifiesto emitido (Fase 8.6c): ver e imprimir. */
+export function ManifestSection() {
+  const { id } = useParams<{ id: string }>();
+  return (
+    <Guard permission="manifests.issue">
+      <PassengersModule>
+        <ManifestView id={id} />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+export function BookingSettingsSection() {
+  return (
+    <Guard permission="bookings.configure">
+      <PassengersModule>
+        <BookingSettingsView />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+function PassengersModule({ children }: { children: ReactNode }) {
+  const { hasModule } = usePanel();
+  if (hasModule('PASSENGERS')) return <>{children}</>;
+  return (
+    <p className="px-4 py-10 text-ink-muted sm:px-8 lg:px-10">
+      Tu empresa aún no tiene el módulo de pasajeros. Si quieres vender pasajes, pídelo a YEBO.
+    </p>
   );
 }

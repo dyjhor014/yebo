@@ -106,6 +106,63 @@ export const PERMISSION_CATALOG = {
     sensitive: false,
     description: 'Ver el equipamiento y las inspecciones de las unidades',
   },
+  'customers.manage': {
+    module: 'CUSTOMERS',
+    sensitive: false,
+    description:
+      'Buscar, registrar y corregir clientes y sus consentimientos (datos personales enmascarados)',
+  },
+  'customers.pii.read': {
+    module: 'CUSTOMERS',
+    sensitive: true,
+    description:
+      'Ver completos el documento, los teléfonos y el correo de un cliente (cada acceso queda registrado)',
+  },
+  // Fase 8.2: reservas y retenciones (venta de pasajes; las rutas exigen además el módulo PASSENGERS).
+  'bookings.manage': {
+    module: 'PASSENGERS',
+    sensitive: false,
+    description: 'Reservar pasajes (retener lugares), ver las reservas y anular sus retenciones',
+  },
+  'bookings.configure': {
+    module: 'PASSENGERS',
+    sensitive: false,
+    description: 'Configurar la venta de pasajes: tiempo de retención, datos exigidos y cobro del infante',
+  },
+  // Fase 8.3: descuento manual en el mostrador, con motivo (F8-Q10). Núcleo de ventas (capa L2), no es un módulo.
+  'sales.discount': {
+    module: 'SALES',
+    sensitive: true,
+    description: 'Aplicar un descuento manual en una venta del mostrador, con su motivo',
+  },
+  // Fase 8.4: anular y cambiar boletos pagados, antes de la salida (F8-Q7).
+  'tickets.cancel': {
+    module: 'PASSENGERS',
+    sensitive: true,
+    description: 'Anular boletos pagados antes de la salida (libera sus lugares)',
+  },
+  'tickets.exchange': {
+    module: 'PASSENGERS',
+    sensitive: false,
+    description: 'Cambiar un boleto de viaje, tramo o lugar sin aumento de precio',
+  },
+  // Fase 8.5: embarque en línea y manifiesto de pasajeros (F8-Q8 y F8-Q9).
+  'boarding.manage': {
+    module: 'PASSENGERS',
+    sensitive: false,
+    description: 'Embarcar pasajeros y registrar la llegada y la salida de cada parada',
+  },
+  'manifests.issue': {
+    module: 'PASSENGERS',
+    sensitive: true,
+    description: 'Emitir y ver manifiestos de pasajeros (con sus documentos completos)',
+  },
+  // P19: corregir una hora real registrada por error.
+  'boarding.correct': {
+    module: 'PASSENGERS',
+    sensitive: true,
+    description: 'Revertir la última llegada o salida de un viaje registrada por error, con su motivo',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

@@ -10,6 +10,8 @@ export const CARD = 'flex flex-col gap-3 rounded-xl border border-divider bg-rai
 export const CARD_TITLE = 'font-display text-lg font-extrabold tracking-[-0.01em]';
 export const ROW_ACTION =
   'inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2.5 text-sm font-semibold text-ink underline underline-offset-4 hover:bg-ink/5 disabled:opacity-60';
+export const DANGER_BUTTON =
+  'inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] border border-danger px-4 font-semibold text-danger hover:bg-danger-surface disabled:opacity-60';
 export const PAGE_BODY = 'flex w-full max-w-[72rem] flex-col gap-4 px-4 py-6 sm:px-8 lg:px-10';
 
 export function PageHeader({

@@ -38,6 +38,7 @@ const DEFAULT_MESSAGES: Record<ErrorCode, string> = {
   CONFLICT: 'La operación entra en conflicto con el estado actual',
   RESOURCE_UNAVAILABLE: 'El recurso no está disponible en ese tramo',
   CAPACITY_EXCEEDED: 'No hay capacidad en ese tramo',
+  IDEMPOTENCY_KEY_REUSED: 'Esa clave de idempotencia ya se usó con otros datos',
   PAYLOAD_TOO_LARGE: 'El contenido enviado excede el tamaño permitido',
   RATE_LIMITED: 'Demasiadas solicitudes; intente más tarde',
   SERVICE_UNAVAILABLE: 'Servicio no disponible temporalmente',

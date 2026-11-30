@@ -1,5 +1,6 @@
 'use client';
 
+import { Logo } from '@yebo/ui/logo';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -12,13 +13,27 @@ type Section = {
   permission: string;
   /** Módulo que la empresa necesita además del permiso (sin él, la sección no aparece). */
   module?: string;
-  icon: 'site' | 'pin' | 'agency' | 'fleet' | 'plan' | 'route' | 'fare' | 'trip' | 'schedule';
-  /** Grupo del carril (maqueta 7.5): la operación diaria y la configuración de la empresa. */
-  group: 'ops' | 'config';
+  icon:
+    | 'site'
+    | 'pin'
+    | 'agency'
+    | 'fleet'
+    | 'plan'
+    | 'route'
+    | 'fare'
+    | 'trip'
+    | 'schedule'
+    | 'sell'
+    | 'booking'
+    | 'boarding'
+    | 'settings';
+  /** Grupo del carril (maquetas 7.5 y 8.6): la venta, la operación diaria y la configuración de la empresa. */
+  group: 'sales' | 'ops' | 'config';
 };
 
 /** Grupos del carril, en el orden en que se muestran. */
 const GROUPS: readonly { id: Section['group']; label: string }[] = [
+  { id: 'sales', label: 'Venta' },
   { id: 'ops', label: 'Operación' },
   { id: 'config', label: 'Configuración' },
 ];
@@ -46,6 +61,14 @@ export const SECTIONS: readonly Section[] = [
   },
   { href: '/panel/flota', label: 'Flota', permission: 'fleet.manage', icon: 'fleet', group: 'config' },
   { href: '/panel/planos', label: 'Planos', permission: 'layouts.manage', icon: 'plan', group: 'config' },
+  {
+    href: '/panel/embarque',
+    label: 'Embarque',
+    permission: 'boarding.manage',
+    module: 'PASSENGERS',
+    icon: 'boarding',
+    group: 'ops',
+  },
   { href: '/panel/viajes', label: 'Viajes', permission: 'trips.manage', icon: 'trip', group: 'ops' },
   {
     href: '/panel/programaciones',
@@ -56,6 +79,30 @@ export const SECTIONS: readonly Section[] = [
   },
   { href: '/panel/rutas', label: 'Rutas', permission: 'routes.manage', icon: 'route', group: 'ops' },
   { href: '/panel/tarifas', label: 'Tarifas', permission: 'fares.manage', icon: 'fare', group: 'ops' },
+  {
+    href: '/panel/vender',
+    label: 'Vender',
+    permission: 'bookings.manage',
+    module: 'PASSENGERS',
+    icon: 'sell',
+    group: 'sales',
+  },
+  {
+    href: '/panel/reservas',
+    label: 'Reservas y boletos',
+    permission: 'bookings.manage',
+    module: 'PASSENGERS',
+    icon: 'booking',
+    group: 'sales',
+  },
+  {
+    href: '/panel/ajustes-venta',
+    label: 'Ajustes de venta',
+    permission: 'bookings.configure',
+    module: 'PASSENGERS',
+    icon: 'settings',
+    group: 'config',
+  },
 ];
 
 /** La persona puede usar la sección: tiene el permiso y la empresa, el módulo. */
@@ -118,6 +165,31 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
       <path d="M12 7v5l3 2" />
     </>
   ),
+  sell: (
+    <>
+      <path d="M3 9V6h18v3a3 3 0 0 0 0 6v3H3v-3a3 3 0 0 0 0-6z" />
+      <path d="M14 6v12" />
+    </>
+  ),
+  boarding: (
+    <>
+      <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" />
+      <path d="m8 12 3 3 5-6" />
+    </>
+  ),
+  booking: (
+    <>
+      <path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z" />
+      <path d="M9 8h6M9 12h6" />
+    </>
+  ),
+  settings: (
+    <>
+      <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="8" cy="17" r="2" />
+    </>
+  ),
   fare: (
     <>
       <path d="M20 12l-8 8-9-9V3h8z" />
@@ -170,8 +242,12 @@ function Frame({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [path]);
+  // Escanear boletos usa toda la pantalla del celular (maqueta 8.6): sin carril.
+  if (/^\/panel\/embarque\/[^/]+\/escanear$/.test(path)) {
+    return <div className="min-h-dvh bg-canvas text-ink">{children}</div>;
+  }
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas text-ink lg:flex-row">
+    <div className="flex min-h-dvh flex-col bg-canvas text-ink lg:flex-row print:block print:bg-white">
       <aside
         onKeyDown={(e) => {
           if (e.key === 'Escape' && open) {
@@ -179,14 +255,14 @@ function Frame({ children }: { children: ReactNode }) {
             toggle.current?.focus();
           }
         }}
-        className="yebo-rail flex flex-col bg-rail px-4 py-3 text-on-rail lg:sticky lg:top-0 lg:h-dvh lg:w-64 lg:shrink-0 lg:gap-9 lg:px-5 lg:py-7"
+        className="yebo-rail flex flex-col bg-rail print:hidden px-4 py-3 text-on-rail lg:sticky lg:top-0 lg:h-dvh lg:w-64 lg:shrink-0 lg:gap-6 lg:px-5 lg:py-6"
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1 px-2">
             <span className="truncate font-display text-[1.1875rem] font-extrabold tracking-[-0.02em]">
               {company.tenant.tradeName}
             </span>
-            <span className="text-xs font-semibold text-on-rail-muted">Panel de la empresa · YEBO</span>
+            <span className="text-xs font-semibold text-on-rail-muted">Panel de la empresa</span>
           </div>
           <button
             ref={toggle}
@@ -212,9 +288,14 @@ function Frame({ children }: { children: ReactNode }) {
         </div>
         <div
           id="panel-menu"
-          className={`${open ? 'flex' : 'hidden'} flex-col gap-4 pt-3 pb-1 lg:flex lg:flex-1 lg:justify-between lg:gap-8 lg:p-0`}
+          className={`${open ? 'flex' : 'hidden'} flex-col gap-4 pt-3 pb-1 lg:flex lg:min-h-0 lg:flex-1 lg:justify-between lg:gap-4 lg:p-0`}
         >
-          <nav aria-label="Secciones del panel" className="flex flex-col gap-1">
+          {/* En ventanas bajas se desplazan las secciones: el pie («Cerrar sesión») queda siempre a la vista.
+              El margen negativo deja sitio al anillo de foco, que el desplazamiento recortaría. */}
+          <nav
+            aria-label="Secciones del panel"
+            className="flex flex-col gap-1 lg:-mx-1.5 lg:-my-1.5 lg:min-h-0 lg:overflow-y-auto lg:p-1.5"
+          >
             {GROUPS.map((g) => {
               const items = SECTIONS.filter((s) => s.group === g.id && canOpen(s, can, hasModule));
               if (items.length === 0) return null;
@@ -224,7 +305,12 @@ function Frame({ children }: { children: ReactNode }) {
                     {g.label}
                   </span>
                   {items.map((s) => {
-                    const active = path === s.href || path.startsWith(`${s.href}/`);
+                    const active =
+                      path === s.href ||
+                      path.startsWith(`${s.href}/`) ||
+                      // Los boletos se ven desde una reserva; los manifiestos, desde el embarque.
+                      (s.href === '/panel/reservas' && path === '/panel/boletos') ||
+                      (s.href === '/panel/embarque' && path.startsWith('/panel/manifiestos/'));
                     return (
                       <Link
                         key={s.href}
@@ -248,7 +334,8 @@ function Frame({ children }: { children: ReactNode }) {
               );
             })}
           </nav>
-          <div className="flex items-center justify-between gap-3 border-t border-rail-track px-2 pt-4 lg:flex-col lg:items-start">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-rail-track px-2 pt-4 lg:shrink-0">
+            <Logo className="w-full text-xl text-on-rail" />
             {/* En otra pestaña: no interrumpe una edición sin guardar. */}
             <a
               href="/"

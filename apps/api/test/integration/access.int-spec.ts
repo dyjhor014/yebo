@@ -47,6 +47,12 @@ const LATER_SEEDS = [
   resolve(__dirname, '../../prisma/migrations/20261120010000_fase7_3a_trips/migration.sql'),
   resolve(__dirname, '../../prisma/migrations/20261122010000_fase7_4_inventory/migration.sql'),
   resolve(__dirname, '../../prisma/migrations/20261123010000_fase7_e1_equipment_inspections/migration.sql'),
+  resolve(__dirname, '../../prisma/migrations/20261124010000_fase8_1_customers/migration.sql'),
+  resolve(__dirname, '../../prisma/migrations/20261125010000_fase8_2_bookings/migration.sql'),
+  resolve(__dirname, '../../prisma/migrations/20261127010000_fase8_3_tickets/migration.sql'),
+  resolve(__dirname, '../../prisma/migrations/20261128020000_fase8_4_changes/migration.sql'),
+  resolve(__dirname, '../../prisma/migrations/20261129010000_fase8_5_boarding/migration.sql'),
+  resolve(__dirname, '../../prisma/migrations/20261129020000_fase8_5_revert_times/migration.sql'),
 ].map((file) => {
   const sql = readFileSync(file, 'utf8');
   // El bloque de siembra termina donde empieza el recorrido tenant a tenant (cada migración lo anuncia a su manera).

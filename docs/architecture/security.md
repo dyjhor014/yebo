@@ -35,7 +35,7 @@ Helmet; CORS con lista blanca derivada de `tenant_domains` verificados; límites
 | Refresh tokens, API keys, códigos de un solo uso | SHA-256 (alta entropía, no requieren un KDF lento) |
 | **PIN de entrega (4 dígitos)** | **HMAC-SHA256 con *pepper* del servidor + Argon2id.** Con solo 10 000 combinaciones, un hash sin *pepper* se rompería al instante si se filtrara la base de datos. El *pepper* vive fuera de la base de datos (variable de entorno o KMS). Límite de intentos y bloqueo. Nunca se muestra, registra en logs ni notifica. Especificación completa en [shipments.md §1](../modules/shipments.md#1-pin-de-entrega). |
 | Credenciales de la API de facturación por tenant | **Cifrado de sobre**: AES-256-GCM con una DEK por registro, envuelta por una KEK de entorno o KMS. Se descifran solo en el worker al emitir. Nunca se devuelven al frontend (solo se muestran los últimos 4 caracteres) ni se registran. |
-| DNI, RUC de personas naturales, teléfono, dirección | Cifrado a nivel de campo (AES-256-GCM) + **índice ciego** (HMAC) para búsqueda exacta. Visualización enmascarada por defecto (`****5678`). |
+| DNI, RUC de personas naturales, teléfono, dirección | Cifrado a nivel de campo (AES-256-GCM) + **índice ciego** (HMAC) para búsqueda exacta. Visualización enmascarada por defecto (`****5678`). **Fase 8.1:** el índice usa su propia clave (`BLIND_INDEX_KEY`) e incluye la empresa y el campo, así que no correlaciona datos entre empresas. |
 | Secretos de infraestructura | Variables de entorno inyectadas en el despliegue. Nunca en el repositorio. `.env.example` sin valores reales. |
 
 Rotación: las claves llevan `key_version` en el dato cifrado para poder rotarlas sin descifrar todo a la vez.

@@ -108,6 +108,23 @@ model Tenant {
   inspections         VehicleInspection[]
   inspectionItems     VehicleInspectionItem[]
   inspectionEvidence  VehicleInspectionEvidence[]
+  customers           Customer[]
+  consentRecords      ConsentRecord[]
+  personalDataAccess  PersonalDataAccessLog[]
+  idempotencyKeys     IdempotencyKey[]
+  bookings            Booking[]
+  bookingItems        BookingItem[]
+  bookingInfants      BookingItemInfant[]
+  sales               Sale[]
+  saleLines           SaleLine[]
+  payments            Payment[]
+  paymentAllocations  PaymentAllocation[]
+  tickets             Ticket[]
+  boardingRecords     BoardingRecord[]
+  tripStopEvents      TripStopEvent[]
+  manifests           Manifest[]
+  ticketSigningKeys   TicketSigningKey[]
+  ticketLinks         TicketLink[]
 
   @@unique([taxIdType, taxId])
   @@map("tenants")
@@ -797,6 +814,11 @@ model TenantSetting {
   publicTrackingShowRecipientInitials        Boolean  @default(true) @map("public_tracking_show_recipient_initials")
   /// Fase 4.6: la empresa exige aprobar cada acceso de soporte de YEBO.
   supportRequiresApproval                    Boolean  @default(false) @map("support_requires_approval")
+  /// Fase 8.2: datos opcionales del pasajero que la empresa exige (F8-Q3) y cobro del infante en brazos (F8-Q11).
+  passengerRequiredFields                    String[] @default([]) @map("passenger_required_fields")
+  infantFareAmount                           Decimal  @default(0) @map("infant_fare_amount") @db.Decimal(14, 2)
+  /// Fase 8.3 (P12): minutos después de la salida programada en que el mostrador aún vende (retrasos).
+  counterGraceMinutes                        Int      @default(0) @map("counter_grace_minutes")
   settings                                   Json     @default("{}")
   createdAt                                  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                                  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1425,9 +1447,11 @@ model SalesChannel {
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  branch Branch? @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  agency Agency? @relation(fields: [tenantId, agencyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branch   Branch?   @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  agency   Agency?   @relation(fields: [tenantId, agencyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  bookings Booking[]
+  sales    Sale[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1906,6 +1930,8 @@ model Fare {
   origin      Location @relation("FareOrigin", fields: [tenantId, originLocationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   destination Location @relation("FareDestination", fields: [tenantId, destinationLocationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
+  bookingItems BookingItem[]
+
   @@unique([tenantId, id])
   @@index([tenantId, routeId, originLocationId, destinationLocationId, priceClassCode, validFrom])
   @@index([tenantId, originLocationId])
@@ -1984,17 +2010,21 @@ model Trip {
   createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  route       Route                @relation(fields: [tenantId, routeId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  vehicle     Vehicle?             @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  version     LayoutVersion?       @relation(fields: [tenantId, layoutVersionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  schedule    Schedule?            @relation(fields: [tenantId, scheduleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  stops       TripStop[]
-  resources   TripResource[]
-  pools       TripCapacityPool[]
-  allocations ResourceAllocation[]
-  blocks      TripBlock[]
-  inspections VehicleInspection[]
+  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  route           Route                @relation(fields: [tenantId, routeId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  vehicle         Vehicle?             @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  version         LayoutVersion?       @relation(fields: [tenantId, layoutVersionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  schedule        Schedule?            @relation(fields: [tenantId, scheduleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  stops           TripStop[]
+  resources       TripResource[]
+  pools           TripCapacityPool[]
+  allocations     ResourceAllocation[]
+  blocks          TripBlock[]
+  inspections     VehicleInspection[]
+  bookingItems    BookingItem[]
+  boardingRecords BoardingRecord[]
+  stopEvents      TripStopEvent[]
+  manifests       Manifest[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -2017,6 +2047,9 @@ model TripStop {
   locationId         String    @map("location_id") @db.Uuid
   plannedArrivalAt   DateTime? @map("planned_arrival_at") @db.Timestamptz(6)
   plannedDepartureAt DateTime? @map("planned_departure_at") @db.Timestamptz(6)
+  /// Fase 8.5: horas reales (una vez, en orden).
+  actualArrivalAt    DateTime? @map("actual_arrival_at") @db.Timestamptz(6)
+  actualDepartureAt  DateTime? @map("actual_departure_at") @db.Timestamptz(6)
   allowsBoarding     Boolean   @map("allows_boarding")
   allowsAlighting    Boolean   @map("allows_alighting")
 
@@ -2448,4 +2481,721 @@ model VehicleInspectionEvidence {
   @@index([tenantId, inspectionId])
   @@index([tenantId, itemId])
   @@map("vehicle_inspection_evidence")
+}
+
+// ============================================================================================================
+// Fase 8.1 · Clientes y datos personales (data-dictionary §6; security §4–5; Ley N.º 29733; F8-Q3 y F8-Q4)
+// ============================================================================================================
+
+enum CustomerDocType {
+  DNI
+  CE
+  PASSPORT
+  CPP
+  BIRTH_CERT
+
+  @@map("customer_doc_type")
+}
+
+enum CustomerSex {
+  FEMALE
+  MALE
+
+  @@map("customer_sex")
+}
+
+enum LegalBasis {
+  CONTRACT
+  LEGAL_OBLIGATION
+  CONSENT
+  LEGITIMATE_INTEREST
+
+  @@map("legal_basis")
+}
+
+enum ConsentChannel {
+  COUNTER
+  AGENCY
+  ONLINE
+
+  @@map("consent_channel")
+}
+
+enum PiiField {
+  DOC_NUMBER
+  PHONE
+  EMERGENCY_PHONE
+  EMAIL
+  CARE
+
+  @@map("pii_field")
+}
+
+enum PiiAccessPurpose {
+  SALE
+  BOARDING
+  MANIFEST
+  CUSTOMER_SERVICE
+  DATA_REQUEST
+
+  @@map("pii_access_purpose")
+}
+
+/// Cliente de la empresa (titular del banco de datos). Documento, teléfonos y correo cifrados (AES-256-GCM, con su
+/// versión de clave) y un índice ciego HMAC por empresa para buscar por igualdad. Sin DELETE: la anonimización llega
+/// con las políticas de conservación.
+model Customer {
+  id                       String          @id @default(uuid(7)) @db.Uuid
+  tenantId                 String          @map("tenant_id") @db.Uuid
+  givenNames               String          @map("given_names")
+  lastNames                String          @map("last_names")
+  docType                  CustomerDocType @map("doc_type")
+  docNumberCiphertext      Bytes           @map("doc_number_ciphertext")
+  docNumberBidx            Bytes           @map("doc_number_bidx")
+  nationality              String
+  sex                      CustomerSex
+  birthDate                DateTime?       @map("birth_date") @db.Date
+  phoneCiphertext          Bytes?          @map("phone_ciphertext")
+  phoneBidx                Bytes?          @map("phone_bidx")
+  emergencyPhoneCiphertext Bytes?          @map("emergency_phone_ciphertext")
+  emailCiphertext          Bytes?          @map("email_ciphertext")
+  emailBidx                Bytes?          @map("email_bidx")
+  keyVersion               Int             @map("key_version") @db.SmallInt
+  createdByKind            String          @map("created_by_kind")
+  createdById              String          @map("created_by_id") @db.Uuid
+  createdAt                DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant       Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  consents     ConsentRecord[]
+  accesses     PersonalDataAccessLog[]
+  bookingItems BookingItem[]
+  infants      BookingItemInfant[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, docType, docNumberBidx])
+  @@index([tenantId, phoneBidx])
+  @@index([tenantId, emailBidx])
+  @@map("customers")
+}
+
+/// Finalidades del tratamiento (catálogo global de YEBO): base legal y, si es consentimiento, el texto vigente.
+model DataProcessingPurpose {
+  code               String     @id
+  name               String
+  description        String
+  legalBasis         LegalBasis @map("legal_basis")
+  sensitive          Boolean
+  consentText        String?    @map("consent_text")
+  consentTextVersion String?    @map("consent_text_version")
+  sortOrder          Int        @map("sort_order")
+
+  consents ConsentRecord[]
+
+  @@map("data_processing_purposes")
+}
+
+/// Consentimiento de un cliente para una finalidad con base legal «consentimiento». Se revoca, no se borra.
+model ConsentRecord {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  tenantId          String         @map("tenant_id") @db.Uuid
+  customerId        String         @map("customer_id") @db.Uuid
+  purposeCode       String         @map("purpose_code")
+  textVersion       String         @map("text_version")
+  channel           ConsentChannel
+  writtenAcceptance Boolean        @map("written_acceptance")
+  grantedByKind     String         @map("granted_by_kind")
+  grantedById       String         @map("granted_by_id") @db.Uuid
+  grantedAt         DateTime       @default(now()) @map("granted_at") @db.Timestamptz(6)
+  revokedAt         DateTime?      @map("revoked_at") @db.Timestamptz(6)
+  revokedByKind     String?        @map("revoked_by_kind")
+  revokedById       String?        @map("revoked_by_id") @db.Uuid
+
+  tenant    Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customer  Customer              @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  purpose   DataProcessingPurpose @relation(fields: [purposeCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  careItems BookingItem[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, customerId])
+  @@map("consent_records")
+}
+
+/// Cada revelación de un dato personal completo: quién, qué campo, para qué y cuándo. Solo se agrega.
+model PersonalDataAccessLog {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  tenantId   String           @map("tenant_id") @db.Uuid
+  customerId String           @map("customer_id") @db.Uuid
+  field      PiiField
+  purpose    PiiAccessPurpose
+  actorKind  String           @map("actor_kind")
+  actorId    String           @map("actor_id") @db.Uuid
+  accessedAt DateTime         @default(now()) @map("accessed_at") @db.Timestamptz(6)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customer Customer @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tenantId, customerId, accessedAt])
+  @@map("personal_data_access_logs")
+}
+
+// ============================================================================================================
+// Fase 8.2 · Reservas y retenciones (main-flows F2; data-dictionary §8; capacity-and-inventory §5; F8-Q2 a F8-Q5,
+// F8-Q11 a F8-Q13)
+// ============================================================================================================
+
+/// Clave de idempotencia de una operación (capacity-and-inventory §5): la primera petición con la clave se guarda en
+/// la MISMA transacción que su efecto; un reintento con los mismos datos devuelve el mismo recurso, y con otros, 422.
+/// Si la operación falla, no queda clave (se puede reintentar). Sin purga todavía (llegará con su job y DELETE).
+model IdempotencyKey {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  scope       String
+  key         String
+  /// SHA-256 de la petición normalizada.
+  requestHash Bytes    @map("request_hash")
+  resourceId  String   @map("resource_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, scope, key])
+  @@map("idempotency_keys")
+}
+
+enum BookingStatus {
+  HOLD
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+
+  @@map("booking_status")
+}
+
+enum BookingItemStatus {
+  HELD
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+
+  @@map("booking_item_status")
+}
+
+enum CompanionRelationship {
+  FATHER
+  MOTHER
+  GUARDIAN
+  RELATIVE
+  OTHER
+  NONE
+
+  @@map("companion_relationship")
+}
+
+enum TravelAuthorizationKind {
+  NOTARIAL
+  JUDICIAL
+
+  @@map("travel_authorization_kind")
+}
+
+enum InfantRelationship {
+  FATHER
+  MOTHER
+  GUARDIAN
+  RELATIVE
+  OTHER
+
+  @@map("infant_relationship")
+}
+
+/// Reserva de uno o varios pasajeros por un canal. Nace HOLD con vencimiento (F8-Q5); un job y cada venta la vencen
+/// (EXPIRED) y liberan su inventario. Confirmar (8.3) y anular (8.4) llegan después. Transiciones por trigger.
+model Booking {
+  id                String                 @id @default(uuid(7)) @db.Uuid
+  tenantId          String                 @map("tenant_id") @db.Uuid
+  code              String
+  channelId         String                 @map("channel_id") @db.Uuid
+  status            BookingStatus          @default(HOLD)
+  holdExpiresAt     DateTime?              @map("hold_expires_at") @db.Timestamptz(6)
+  currency          String                 @default("PEN")
+  totalAmount       Decimal                @map("total_amount") @db.Decimal(14, 2)
+  createdByKind     MembershipChangeActor  @map("created_by_kind")
+  createdById       String                 @map("created_by_id") @db.Uuid
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  expiredAt         DateTime?              @map("expired_at") @db.Timestamptz(6)
+  cancelledAt       DateTime?              @map("cancelled_at") @db.Timestamptz(6)
+  cancelledByKind   MembershipChangeActor? @map("cancelled_by_kind")
+  cancelledById     String?                @map("cancelled_by_id") @db.Uuid
+  cancelReason      String?                @map("cancel_reason")
+  /// Fase 8.3: la venta que la confirmó (con su pago) y quién la confirmó.
+  saleId            String?                @map("sale_id") @db.Uuid
+  confirmedAt       DateTime?              @map("confirmed_at") @db.Timestamptz(6)
+  confirmedByKind   MembershipChangeActor? @map("confirmed_by_kind")
+  confirmedById     String?                @map("confirmed_by_id") @db.Uuid
+  /// Fase 8.4: la reserva de la que nace por un cambio (misma venta).
+  replacesBookingId String?                @map("replaces_booking_id") @db.Uuid
+
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel    SalesChannel  @relation(fields: [tenantId, channelId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  sale       Sale?         @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  items      BookingItem[]
+  replaces   Booking?      @relation("BookingReplacement", fields: [tenantId, replacesBookingId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  replacedBy Booking[]     @relation("BookingReplacement")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, channelId])
+  @@index([tenantId, status, holdExpiresAt])
+  @@index([tenantId, saleId])
+  @@index([tenantId, replacesBookingId])
+  @@map("bookings")
+}
+
+/// Un pasajero de la reserva: su lugar (recurso o zona por personas) en el tramo `[origin_seq, destination_seq)` del
+/// viaje, el precio copiado de la tarifa y la copia de sus datos declarados (el documento, cifrado). Es el titular
+/// (`BOOKING_ITEM`) de sus asignaciones en el motor de inventario.
+model BookingItem {
+  id                    String                   @id @default(uuid(7)) @db.Uuid
+  tenantId              String                   @map("tenant_id") @db.Uuid
+  bookingId             String                   @map("booking_id") @db.Uuid
+  tripId                String                   @map("trip_id") @db.Uuid
+  originSeq             Int                      @map("origin_seq")
+  destinationSeq        Int                      @map("destination_seq")
+  customerId            String                   @map("customer_id") @db.Uuid
+  givenNames            String                   @map("given_names")
+  lastNames             String                   @map("last_names")
+  docType               CustomerDocType          @map("doc_type")
+  docNumberCiphertext   Bytes                    @map("doc_number_ciphertext")
+  keyVersion            Int                      @map("key_version") @db.SmallInt
+  nationality           String
+  sex                   CustomerSex
+  birthDate             DateTime?                @map("birth_date") @db.Date
+  age                   Int
+  resourceCode          String?                  @map("resource_code")
+  zoneCode              String?                  @map("zone_code")
+  priceClassCode        String                   @map("price_class_code")
+  fareId                String                   @map("fare_id") @db.Uuid
+  fareAmount            Decimal                  @map("fare_amount") @db.Decimal(14, 2)
+  infantAmount          Decimal                  @default(0) @map("infant_amount") @db.Decimal(14, 2)
+  amount                Decimal                  @db.Decimal(14, 2)
+  companionRelationship CompanionRelationship?   @map("companion_relationship")
+  companionName         String?                  @map("companion_name")
+  authorizationKind     TravelAuthorizationKind? @map("authorization_kind")
+  authorizationNumber   String?                  @map("authorization_number")
+  authorizationIssuer   String?                  @map("authorization_issuer")
+  authorizationDate     DateTime?                @map("authorization_date") @db.Date
+  /// F8-Q12: dato de salud (gestante y si presentó certificado), cifrado, con el consentimiento escrito que lo permite.
+  careCiphertext        Bytes?                   @map("care_ciphertext")
+  careConsentId         String?                  @map("care_consent_id") @db.Uuid
+  status                BookingItemStatus        @default(HELD)
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant      Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  booking     Booking            @relation(fields: [tenantId, bookingId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  trip        Trip               @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  customer    Customer           @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  fare        Fare               @relation(fields: [tenantId, fareId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  careConsent ConsentRecord?     @relation(fields: [tenantId, careConsentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  infant      BookingItemInfant?
+  saleLines   SaleLine[]
+  tickets     Ticket[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, bookingId])
+  @@index([tenantId, tripId])
+  @@index([tenantId, customerId])
+  @@index([tenantId, fareId])
+  @@index([tenantId, careConsentId])
+  @@map("booking_items")
+}
+
+/// Infante en brazos (F8-Q11) en el boleto de un adulto: sin lugar propio, cuenta en el aforo de la unidad. Uno por
+/// pasajero como mucho.
+model BookingItemInfant {
+  id                  String             @id @default(uuid(7)) @db.Uuid
+  tenantId            String             @map("tenant_id") @db.Uuid
+  bookingItemId       String             @map("booking_item_id") @db.Uuid
+  customerId          String             @map("customer_id") @db.Uuid
+  givenNames          String             @map("given_names")
+  lastNames           String             @map("last_names")
+  docType             CustomerDocType    @map("doc_type")
+  docNumberCiphertext Bytes              @map("doc_number_ciphertext")
+  keyVersion          Int                @map("key_version") @db.SmallInt
+  nationality         String
+  sex                 CustomerSex
+  birthDate           DateTime?          @map("birth_date") @db.Date
+  age                 Int
+  relationship        InfantRelationship
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant   Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  item     BookingItem @relation(fields: [tenantId, bookingItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  customer Customer    @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, bookingItemId])
+  @@index([tenantId, customerId])
+  @@map("booking_item_infants")
+}
+
+// ============================================================================================================
+// Fase 8.3 · Ventas, pagos y boletos (data-dictionary §7 y §8; main-flows F2; F8-Q1, F8-Q6 y F8-Q10)
+// ============================================================================================================
+
+enum SaleStatus {
+  OPEN
+  CONFIRMED
+  CANCELLED
+
+  @@map("sale_status")
+}
+
+enum SaleLineConcept {
+  PASSENGER_FARE
+
+  @@map("sale_line_concept")
+}
+
+enum SaleLineStatus {
+  ACTIVE
+  CANCELLED
+
+  @@map("sale_line_status")
+}
+
+/// Medio de un pago de la venta (distinto de `payment_method`, el de las suscripciones de la plataforma).
+enum SalePaymentMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  WALLET
+  GATEWAY
+
+  @@map("sale_payment_method")
+}
+
+enum SalePaymentStatus {
+  CONFIRMED
+  REVERSED
+
+  @@map("sale_payment_status")
+}
+
+enum WalletBrand {
+  YAPE
+  PLIN
+
+  @@map("wallet_brand")
+}
+
+enum TicketStatus {
+  ISSUED
+  CHECKED_IN
+  BOARDED
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+  REFUNDED
+  EXCHANGED
+
+  @@map("ticket_status")
+}
+
+enum SigningKeyStatus {
+  ACTIVE
+  RETIRED
+
+  @@map("signing_key_status")
+}
+
+/// Venta (capa L2): líneas genéricas con una referencia tipada a lo vendido y los pagos que la cubren. En la 8.3 nace
+/// CONFIRMED con el pago completo (F8-Q1); la caja (Fase 11) se engancha a sus pagos sin cambiarlos. Sin impuestos
+/// todavía (reglas por validar con el contador, S5). Los montos no cambian (trigger).
+model Sale {
+  id            String                @id @default(uuid(7)) @db.Uuid
+  tenantId      String                @map("tenant_id") @db.Uuid
+  code          String
+  channelId     String                @map("channel_id") @db.Uuid
+  status        SaleStatus
+  currency      String                @default("PEN")
+  subtotal      Decimal               @db.Decimal(14, 2)
+  discountTotal Decimal               @default(0) @map("discount_total") @db.Decimal(14, 2)
+  total         Decimal               @db.Decimal(14, 2)
+  paidTotal     Decimal               @map("paid_total") @db.Decimal(14, 2)
+  createdByKind MembershipChangeActor @map("created_by_kind")
+  createdById   String                @map("created_by_id") @db.Uuid
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel     SalesChannel        @relation(fields: [tenantId, channelId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  lines       SaleLine[]
+  allocations PaymentAllocation[]
+  bookings    Booking[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, channelId])
+  @@map("sales")
+}
+
+/// Línea de la venta con su origen tipado (hoy, un pasajero de una reserva). Descuento manual con motivo (F8-Q10).
+/// Una sola línea activa por pasajero. Solo cambia su estado.
+model SaleLine {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  tenantId       String          @map("tenant_id") @db.Uuid
+  saleId         String          @map("sale_id") @db.Uuid
+  concept        SaleLineConcept
+  description    String
+  quantity       Int             @default(1)
+  unitPrice      Decimal         @map("unit_price") @db.Decimal(14, 2)
+  discount       Decimal         @default(0) @db.Decimal(14, 2)
+  discountReason String?         @map("discount_reason")
+  lineTotal      Decimal         @map("line_total") @db.Decimal(14, 2)
+  bookingItemId  String?         @map("booking_item_id") @db.Uuid
+  /// Fase 8.4: la línea que reemplaza por un cambio, con su mismo importe.
+  replacesLineId String?         @map("replaces_line_id") @db.Uuid
+  status         SaleLineStatus  @default(ACTIVE)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sale        Sale         @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  bookingItem BookingItem? @relation(fields: [tenantId, bookingItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  replaces    SaleLine?    @relation("SaleLineReplacement", fields: [tenantId, replacesLineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  replacedBy  SaleLine?    @relation("SaleLineReplacement")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, replacesLineId])
+  @@index([tenantId, saleId])
+  @@index([tenantId, bookingItemId])
+  @@map("sale_lines")
+}
+
+/// Pago registrado (F8-Q1): medio, monto y referencia (obligatoria salvo en efectivo). Sin caja todavía (Fase 11).
+/// Solo cambia su estado (REVERSED, con la caja).
+model Payment {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  tenantId       String                @map("tenant_id") @db.Uuid
+  method         SalePaymentMethod
+  walletBrand    WalletBrand?          @map("wallet_brand")
+  amount         Decimal               @db.Decimal(14, 2)
+  currency       String                @default("PEN")
+  status         SalePaymentStatus     @default(CONFIRMED)
+  reference      String?
+  provider       String?
+  receivedByKind MembershipChangeActor @map("received_by_kind")
+  receivedById   String                @map("received_by_id") @db.Uuid
+  receivedAt     DateTime              @map("received_at") @db.Timestamptz(6)
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  allocations PaymentAllocation[]
+
+  @@unique([tenantId, id])
+  @@map("payments")
+}
+
+/// Cuánto de un pago cubre una venta. No cambia ni se borra.
+model PaymentAllocation {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  paymentId String   @map("payment_id") @db.Uuid
+  saleId    String   @map("sale_id") @db.Uuid
+  amount    Decimal  @db.Decimal(14, 2)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment Payment @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  sale    Sale    @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, paymentId, saleId])
+  @@index([tenantId, saleId])
+  @@map("payment_allocations")
+}
+
+/// Boleto de un pasajero confirmado (F8-Q6): código legible y QR firmado con la clave Ed25519 de la empresa (ADR-011).
+/// Uno vigente por pasajero (índice único parcial). La firma se guarda; el QR se rearma con los datos del boleto.
+model Ticket {
+  id                 String                 @id @default(uuid(7)) @db.Uuid
+  tenantId           String                 @map("tenant_id") @db.Uuid
+  bookingItemId      String                 @map("booking_item_id") @db.Uuid
+  code               String
+  status             TicketStatus           @default(ISSUED)
+  signingKeyId       String                 @map("signing_key_id") @db.Uuid
+  qrPayloadVersion   Int                    @map("qr_payload_version") @db.SmallInt
+  qrSignature        Bytes                  @map("qr_signature")
+  issuedAt           DateTime               @map("issued_at") @db.Timestamptz(6)
+  issuedByKind       MembershipChangeActor  @map("issued_by_kind")
+  issuedById         String                 @map("issued_by_id") @db.Uuid
+  /// Fase 8.4: anulado o cambiado (cuándo, quién y por qué) y el boleto que lo reemplaza.
+  closedAt           DateTime?              @map("closed_at") @db.Timestamptz(6)
+  closedByKind       MembershipChangeActor? @map("closed_by_kind")
+  closedById         String?                @map("closed_by_id") @db.Uuid
+  closeReason        String?                @map("close_reason")
+  replacedByTicketId String?                @map("replaced_by_ticket_id") @db.Uuid
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bookingItem     BookingItem      @relation(fields: [tenantId, bookingItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  signingKey      TicketSigningKey @relation(fields: [tenantId, signingKeyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  replacedBy      Ticket?          @relation("TicketReplacement", fields: [tenantId, replacedByTicketId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  boardingRecords BoardingRecord[]
+  links           TicketLink[]
+  replaces        Ticket?          @relation("TicketReplacement")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, replacedByTicketId])
+  @@unique([tenantId, code])
+  @@index([tenantId, bookingItemId])
+  @@index([tenantId, signingKeyId])
+  @@map("tickets")
+}
+
+/// Enlace público del boleto (8.6b; P27): token de 256 bits; se busca por su SHA-256 y se guarda CIFRADO (AES-256-GCM)
+/// para volver a compartirlo. Uno vigente por boleto; revocarlo es definitivo.
+model TicketLink {
+  id              String                 @id @default(uuid(7)) @db.Uuid
+  tenantId        String                 @map("tenant_id") @db.Uuid
+  ticketId        String                 @map("ticket_id") @db.Uuid
+  tokenHash       Bytes                  @map("token_hash")
+  tokenCiphertext Bytes                  @map("token_ciphertext")
+  keyVersion      Int                    @map("key_version") @db.SmallInt
+  createdByKind   MembershipChangeActor  @map("created_by_kind")
+  createdById     String                 @map("created_by_id") @db.Uuid
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt       DateTime?              @map("revoked_at") @db.Timestamptz(6)
+  revokedByKind   MembershipChangeActor? @map("revoked_by_kind")
+  revokedById     String?                @map("revoked_by_id") @db.Uuid
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ticket Ticket @relation(fields: [tenantId, ticketId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, tokenHash])
+  @@index([tenantId, ticketId])
+  @@map("ticket_links")
+}
+
+/// Clave Ed25519 de la empresa para firmar los QR de sus boletos (ADR-011). La privada, CIFRADA (AES-256-GCM, AAD de
+/// fila y columna); la pública (SPKI DER) se publica para verificar sin conexión. Una vigente por empresa.
+model TicketSigningKey {
+  id                   String           @id @default(uuid(7)) @db.Uuid
+  tenantId             String           @map("tenant_id") @db.Uuid
+  publicKey            Bytes            @map("public_key")
+  privateKeyCiphertext Bytes            @map("private_key_ciphertext")
+  keyVersion           Int              @map("key_version") @db.SmallInt
+  status               SigningKeyStatus @default(ACTIVE)
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  retiredAt            DateTime?        @map("retired_at") @db.Timestamptz(6)
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tickets Ticket[]
+
+  @@unique([tenantId, id])
+  @@map("ticket_signing_keys")
+}
+
+enum BoardingEvent {
+  BOARDED
+  UNBOARDED
+  DENIED
+  NO_SHOW
+  REINSTATED
+
+  @@map("boarding_event")
+}
+
+enum BoardingMethod {
+  QR
+  MANUAL
+
+  @@map("boarding_method")
+}
+
+enum ManifestType {
+  PASSENGER
+
+  @@map("manifest_type")
+}
+
+/// Historial del embarque por boleto y parada (Fase 8.5), con el equipaje. Solo se agrega. RLS de tenant.
+model BoardingRecord {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  seq             BigInt                @default(autoincrement())
+  tenantId        String                @map("tenant_id") @db.Uuid
+  tripId          String                @map("trip_id") @db.Uuid
+  ticketId        String                @map("ticket_id") @db.Uuid
+  stopSeq         Int                   @map("stop_seq")
+  event           BoardingEvent
+  method          BoardingMethod?
+  reason          String?
+  luggagePieces   Int                   @default(0) @map("luggage_pieces")
+  luggageWeightKg Decimal?              @map("luggage_weight_kg") @db.Decimal(8, 2)
+  recordedByKind  MembershipChangeActor @map("recorded_by_kind")
+  recordedById    String                @map("recorded_by_id") @db.Uuid
+  occurredAt      DateTime              @map("occurred_at") @db.Timestamptz(6)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trip   Trip   @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  ticket Ticket @relation(fields: [tenantId, ticketId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, tripId])
+  @@index([tenantId, ticketId, seq])
+  @@map("boarding_records")
+}
+
+/// Manifiesto de pasajeros por viaje o parada, versionado (Fase 8.5); el contenido, cifrado. No cambia. RLS de tenant.
+model Manifest {
+  id                String                @id @default(uuid(7)) @db.Uuid
+  tenantId          String                @map("tenant_id") @db.Uuid
+  type              ManifestType          @default(PASSENGER)
+  tripId            String                @map("trip_id") @db.Uuid
+  stopSeq           Int?                  @map("stop_seq")
+  version           Int
+  passengerCount    Int                   @map("passenger_count")
+  contentCiphertext Bytes                 @map("content_ciphertext")
+  keyVersion        Int                   @map("key_version") @db.SmallInt
+  issuedByKind      MembershipChangeActor @map("issued_by_kind")
+  issuedById        String                @map("issued_by_id") @db.Uuid
+  issuedAt          DateTime              @map("issued_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trip   Trip   @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, tripId])
+  @@map("manifests")
+}
+
+enum TripStopEventKind {
+  ARRIVED
+  DEPARTED
+  ARRIVAL_REVERTED
+  DEPARTURE_REVERTED
+
+  @@map("trip_stop_event")
+}
+
+/// Historial de llegadas, salidas y sus reversiones (Fase 8.5, P19). Solo se agrega. RLS de tenant.
+model TripStopEvent {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  seq            BigInt                @default(autoincrement())
+  tenantId       String                @map("tenant_id") @db.Uuid
+  tripId         String                @map("trip_id") @db.Uuid
+  stopSeq        Int                   @map("stop_seq")
+  event          TripStopEventKind
+  reason         String?
+  recordedByKind MembershipChangeActor @map("recorded_by_kind")
+  recordedById   String                @map("recorded_by_id") @db.Uuid
+  occurredAt     DateTime              @map("occurred_at") @db.Timestamptz(6)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trip   Trip   @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, tripId, seq])
+  @@map("trip_stop_events")
 }

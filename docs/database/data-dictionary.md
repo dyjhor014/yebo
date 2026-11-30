@@ -33,7 +33,7 @@ Los `enum` son cerrados; los `→ catálogo` son tablas extensibles.
 `tenant_id → tenants`, `host citext UNIQUE`, `kind enum SUBDOMAIN|CUSTOM`, `is_primary bool` (único parcial por tenant), `verification_status enum PENDING|VERIFIED|FAILED`, `verified_at?`.
 
 ### tenant_settings (1:1)
-`require_delivery_pin bool NOT NULL DEFAULT false` · `delivery_pin_max_attempts int DEFAULT 5` · `booking_hold_minutes int` · `allow_partial_payments bool` · `require_recipient_id_on_delivery bool` · `exceptional_delivery_enabled bool DEFAULT false` · `exceptional_delivery_second_approval_threshold numeric(14,2)?` · `exceptional_delivery_required_evidence text[]` · `public_tracking_show_recipient_initials bool` · `settings jsonb` (resto, validado por esquema). PK `tenant_id`. Valores iniciales del alta en [phase-4-plan](../development/phase-4-plan.md) (4.3a).
+`require_delivery_pin bool NOT NULL DEFAULT false` · `delivery_pin_max_attempts int DEFAULT 5` · `booking_hold_minutes int` (5 a 60 desde la Fase 8.2) · `passenger_required_fields text[]` (8.2: datos opcionales del pasajero que la empresa exige) · `infant_fare_amount numeric(14,2) DEFAULT 0` (8.2) · `counter_grace_minutes int DEFAULT 0` (8.3, 0 a 720: margen del mostrador tras la salida programada) · `allow_partial_payments bool` · `require_recipient_id_on_delivery bool` · `exceptional_delivery_enabled bool DEFAULT false` · `exceptional_delivery_second_approval_threshold numeric(14,2)?` · `exceptional_delivery_required_evidence text[]` · `public_tracking_show_recipient_initials bool` · `settings jsonb` (resto, validado por esquema). PK `tenant_id`. Valores iniciales del alta en [phase-4-plan](../development/phase-4-plan.md) (4.3a).
 
 ### tenant_services
 `modality enum LAND|RIVER` · `service enum PASSENGER|PARCEL|CARGO|VEHICLE_TRANSPORT` · `enabled bool`. UNIQUE (tenant_id, modality, service). Nuevas modalidades = nuevo valor del enum vía migración (decisión consciente: la modalidad cambia reglas de negocio). Un módulo de servicio del plan solo es efectivo si la empresa opera ese servicio (multitenancy §6).
@@ -215,7 +215,7 @@ Fase 6.5 (registro mínimo, F6-Q2): `name`, `tax_id` (RUC de 11 dígitos; único
 `code`, `route_id`, `schedule_id?`, `departure_kind enum SCHEDULED|ON_DEMAND`, `service_mode enum SHARED|PRIVATE`, `vehicle_id?`, `layout_version_id?` (obligatorio antes de vender), `status enum PLANNED|OPEN_FOR_SALE|CONFIRMED|BOARDING|DEPARTED|ARRIVED|CLOSED|CANCELLED`, `min_passengers?`, `confirmation_deadline?`, `planned_departure_at`, `actual_departure_at?`, `planned_arrival_at?`, `actual_arrival_at?`, `cancel_reason?`. Fase 7.3a: `code` único por empresa (`RUTA-AAMMDD-HHMM`, con `-2`… si se repite con un cancelado); `opened_at`/`opened_by_kind`/`opened_by_id` y `cancelled_at`/`cancelled_by_kind`/`cancelled_by_id` (autor de abrir y cancelar). Estados de la Fase 7: PLANNED ⇄ OPEN_FOR_SALE (sin ocupación) y → CANCELLED (con motivo, definitivo), por trigger; desde la apertura, la unidad, el plano, las horas y el mínimo quedan fijos. Un vehículo no está en dos viajes no cancelados con horarios `[salida, llegada)` que se solapan (`EXCLUDE USING gist` con `tstzrange`); una ruta no sale dos veces a la misma hora (UNIQUE parcial sin cancelados). Solo `SHARED` (CHECK; los privados, Fase 8). Los `actual_*` llegan con el embarque (Fase 8).
 
 ### trip_stops
-`trip_id`, `seq int`, `location_id`, `planned_arrival_at?`, `planned_departure_at?`, `actual_arrival_at?`, `actual_departure_at?`, `allows_boarding`, `allows_alighting`. UNIQUE (trip_id, seq). Copiadas de la ruta al crear el viaje. Fase 7.3a: solo cambian sus horas planificadas, y solo con el viaje PLANNED (trigger); los `actual_*` llegan con el embarque (Fase 8).
+`trip_id`, `seq int`, `location_id`, `planned_arrival_at?`, `planned_departure_at?`, `actual_arrival_at?`, `actual_departure_at?`, `allows_boarding`, `allows_alighting`. UNIQUE (trip_id, seq). Copiadas de la ruta al crear el viaje. Fase 7.3a: solo cambian sus horas planificadas, y solo con el viaje PLANNED (trigger); los `actual_*` llegan con el embarque (Fase 8). Fase 8.5: `actual_arrival_at` y `actual_departure_at`, una vez y en orden, con el viaje a la venta o en viaje (trigger `trip_stops_guard`); estados OPEN_FOR_SALE → DEPARTED (sale de la primera) → ARRIVED (llega a la última).
 
 ### trip_resources
 `trip_id`, `layout_element_id`, `parent_trip_resource_id?`, `code`, `kind`, `zone_code`, `price_class_code`, `capacity int`, `is_sellable bool`, `sellable_as_unit bool` (camarote que se vende completo). UNIQUE (trip_id, code). Fase 7.3a: materializados de la versión del plano con `deriveInventory` al fijar la unidad y el plano; se reemplazan (DELETE + INSERT) solo con el viaje PLANNED.
@@ -238,12 +238,15 @@ Fase 6.5 (registro mínimo, F6-Q2): `name`, `tax_id` (RUC de 11 dígitos; único
 ### customers
 `party_kind enum PERSON|COMPANY`, `full_name`, `doc_type?` (catálogo SUNAT 06 de tipos de documento), `doc_number? enc`, `doc_number_bidx?`, `email? enc`, `email_bidx?`, `phone? enc`, `phone_bidx?`, `address? enc`, `birth_date?` (solo si una norma lo exige), `nationality?`, `anonymized_at?`. UNIQUE parcial (tenant_id, doc_type, doc_number_bidx) WHERE doc_number_bidx IS NOT NULL.
 
+**Implementado en la Fase 8.1** (personas; `party_kind` y la dirección llegan cuando se vendan servicios a empresas): `given_names`, `last_names`, `doc_type enum DNI|CE|PASSPORT|CPP|BIRTH_CERT`, `doc_number_ciphertext bytea` + `doc_number_bidx bytea` (HMAC-SHA256 por empresa y campo, clave `BLIND_INDEX_KEY`), `nationality` (ISO 3166-1 alfa-2), `sex enum FEMALE|MALE`, `birth_date?`, `phone_ciphertext?` + `phone_bidx?`, `emergency_phone_ciphertext?`, `email_ciphertext?` + `email_bidx?`, `key_version`, `created_by_kind/id`. UNIQUE (tenant_id, doc_type, doc_number_bidx). Sin DELETE. Ver [phase-8-plan](../development/phase-8-plan.md) (8.1).
+
 ### 🌐 data_processing_purpose_catalog / data_processing_purposes / consent_records / data_retention_policies / data_subject_requests / personal_data_access_logs
 - **purposes:** `code`, `description`, `legal_basis enum CONTRACT|LEGAL_OBLIGATION|CONSENT|LEGITIMATE_INTEREST`, `data_categories text[]`, `active`.
 - **consent_records:** `customer_id`, `purpose_id`, `granted bool`, `text_version`, `channel`, `captured_by_membership_id?`, `granted_at`, `revoked_at?`.
 - **retention_policies:** `data_category`, `retention_days`, `action enum ANONYMIZE|DELETE`, `legal_hold_reason?`.
 - **subject_requests:** `customer_id?`, `requester_name`, `type enum ACCESS|RECTIFICATION|CANCELLATION|OPPOSITION`, `status`, `received_at`, `due_at`, `resolution`, `evidence_asset_ids uuid[]`.
 - **access_logs:** `membership_id`, `customer_id`, `field`, `purpose`, `accessed_at`. Append-only, particionada.
+- **Fase 8.1:** `data_processing_purposes` es global (catálogo de YEBO con base legal, `sensitive` y el texto de consentimiento con su versión); `consent_records` (`purpose_code`, `text_version`, `channel`, `written_acceptance`, `granted_by_*`, `revoked_at`/`revoked_by_*`; uno vigente por cliente y finalidad; solo se revoca, por trigger) y `personal_data_access_logs` (`field enum DOC_NUMBER|PHONE|EMERGENCY_PHONE|EMAIL|CARE` (CARE: lista de atención, 8.5), `purpose enum SALE|BOARDING|MANIFEST|CUSTOMER_SERVICE|DATA_REQUEST`, `actor_kind/id`; solo INSERT y SELECT, y un trigger que impide UPDATE y DELETE incluso al dueño; aún sin partición). Retención y ARCO: más adelante.
 
 ## 7. Ventas, pagos, caja e impuestos
 
@@ -254,13 +257,19 @@ Fase 6.5 (registro mínimo, F6-Q2): `name`, `tax_id` (RUC de 11 dígitos; único
 ### sales
 `code`, `channel_id`, `agency_id?`, `branch_id?`, `seller_membership_id?`, `customer_id?`, `buyer_snapshot snap` (doc, nombre y dirección para comprobante), `currency`, `subtotal`, `tax_total`, `total`, `paid_total`, `refunded_total`, `balance` (columnas mantenidas transaccionalmente + verificación en tests), `status enum OPEN|CONFIRMED|CANCELLED`, `idempotency_key?`. UNIQUE (tenant_id, idempotency_key).
 
+> **Fase 8.3 (implementado):** `code` (8 caracteres sin 0, O, 1 ni I; UNIQUE por empresa), `channel_id`, `status` (en la 8.3 nace CONFIRMED con el pago completo; CHECK `paid_total = total`), `currency` (PEN), `subtotal`, `discount_total`, `total` (= subtotal − descuentos), `paid_total`, `created_by_kind/id`. Sin `tax_total`, comprador ni sucursal todavía (impuestos por validar, S5; comprobante con la Fase 11). La idempotencia va en `idempotency_keys` (operación `bookings.confirm`). Trigger `sales_guard`: los montos no cambian; solo el estado (OPEN → CONFIRMED | CANCELLED, CONFIRMED → CANCELLED); no se borra. La reserva confirmada apunta a su venta (`bookings.sale_id`).
+
 ### sale_lines
 `sale_id`, `concept`, `description`, `quantity`, `unit_price`, `discount`, `tax_rule_snapshot snap`, `tax_amount`, `line_total`, origen: `booking_item_id? | luggage_charge_id? | shipment_id? | cargo_order_id? | manual_concept_id?` con `CHECK (num_nonnulls(...) = 1)`, `status enum ACTIVE|CANCELLED`.
+
+> **Fase 8.3 (implementado):** `concept` (`PASSENGER_FARE`), `description`, `quantity` (1), `unit_price` (el precio copiado del pasajero), `discount` y `discount_reason` (descuento manual del mostrador con `sales.discount`, F8-Q10: todo descuento con motivo, CHECK), `line_total` = cantidad × precio − descuento, `booking_item_id` (único origen por ahora; CHECK de un solo origen), `status`. Índice único parcial: una línea ACTIVE por pasajero. Trigger `sale_lines_guard`: solo pasa de ACTIVE a CANCELLED. **Fase 8.4:** `replaces_line_id?` (UNIQUE): la línea de un pasajero cambiado conserva el importe de la que reemplaza, ya CANCELLED y de la misma venta (trigger `sale_lines_insert_guard`).
 
 ### payments / payment_allocations / refunds
 - **payments:** `method enum CASH|CARD|BANK_TRANSFER|WALLET|GATEWAY|CREDIT`, `wallet_brand?` (Yape, Plin), `amount`, `currency`, `status enum PENDING|CONFIRMED|FAILED|REVERSED`, `provider?`, `provider_ref?`, `received_by_membership_id?`, `cash_session_id?`, `idempotency_key`, `received_at`. UNIQUE (tenant_id, idempotency_key) y (tenant_id, provider, provider_ref).
 - **payment_allocations:** `payment_id`, `sale_id`, `amount`.
 - **refunds:** `sale_id`, `payment_id?`, `amount`, `method`, `reason`, `status enum REQUESTED|APPROVED|PAID|REJECTED`, `policy_snapshot snap`, `approved_by_membership_id?`.
+
+> **Fase 8.3 (implementado):** **payments** con `method` (`sale_payment_method`: CASH, CARD, BANK_TRANSFER, WALLET, GATEWAY; sin CREDIT todavía), `wallet_brand` (solo y siempre en WALLET), `amount > 0`, `reference` (obligatoria salvo en efectivo), `provider` (solo y siempre en GATEWAY), `status` (CONFIRMED | REVERSED), `received_by_kind/id`, `received_at`; sin `cash_session_id` (Fase 11). Índice único parcial `(tenant_id, provider, reference)` de la pasarela: un pago no se registra dos veces. La idempotencia es la de la confirmación. **payment_allocations**: `payment_id`, `sale_id`, `amount > 0`, UNIQUE (pago, venta); no cambia ni se borra. **refunds**: Fase 11. Triggers `payments_guard` (solo CONFIRMED → REVERSED) y `payment_allocations_guard`.
 
 ### cash_registers / cash_sessions / cash_movements
 - **cash_registers:** `branch_id`, `code`, `name`, `status`.
@@ -295,17 +304,37 @@ Copia de líneas fiscales (código, descripción, cantidad, valor unitario, afec
 ### bookings
 `code`, `sale_id?`, `channel_id`, `agency_id?`, `contact_snapshot snap`, `status enum HOLD|CONFIRMED|CANCELLED|EXPIRED`, `hold_expires_at?`, `idempotency_key?`.
 
+> **Fase 8.2 (implementado):** `code` (8 caracteres sin 0, O, 1 ni I; UNIQUE por empresa), `channel_id`, `status`, `hold_expires_at` (obligatorio en HOLD), `currency` (PEN), `total_amount`, `created_by_kind/id`, `expired_at?`, `cancelled_at?`, `cancelled_by_kind/id?`, `cancel_reason?`. La agencia sale del canal; la venta (`sale_id`) y el contacto llegan con el pago (8.3). La idempotencia va en `idempotency_keys`. Trigger `bookings_guard`: HOLD → EXPIRED | CANCELLED | CONFIRMED y CONFIRMED → CANCELLED; lo demás no cambia; no se borra. **Fase 8.3:** `sale_id`, `confirmed_at` y `confirmed_by_kind/id` (los cuatro juntos, CHECK `bookings_confirmed`), que `bookings_guard` deja poner una sola vez, al pasar de HOLD a CONFIRMED. **Fase 8.4:** `replaces_booking_id?` (la reserva de la que nace por un cambio; trigger `bookings_insert_guard`: nace CONFIRMED, con la misma venta y canal).
+
 ### booking_items
 `booking_id`, `trip_id`, `origin_seq int`, `destination_seq int` (`CHECK origin_seq < destination_seq`), `customer_id?`, `passenger_snapshot snap` (nombre, documento, nacionalidad, menor de edad), `price_class_code`, `fare_snapshot snap`, `amount`, `status enum HELD|CONFIRMED|CANCELLED|EXPIRED`.
 
+> **Fase 8.2 (implementado):** la copia del pasajero va en columnas, no en `snap`: nombres, apellidos, tipo de documento, `doc_number_ciphertext` (cifrado, AAD `booking_items.doc_number:{id}`), nacionalidad, sexo, `birth_date?` y `age` (a la fecha del viaje). `customer_id` obligatorio (F8-Q4). Lugar: `resource_code` o `zone_code` (uno de los dos). Tarifa: `fare_id`, `fare_amount` (copiado), `infant_amount` y `amount` = suma. Menor (F8-Q13): `companion_relationship`, `companion_name?` y la autorización de viaje (`authorization_kind`, `_number`, `_issuer`, `_date`) cuando no viaja con su padre o su madre (CHECK). Gestante (F8-Q12): `care_ciphertext` (cifrado) con `care_consent_id` (consentimiento escrito vigente, por trigger). Solo cambia `status`. Es el titular (`BOOKING_ITEM`) de sus asignaciones. **Fase 8.4:** al cerrar la transacción, un pasajero CANCELLED no conserva boleto vigente, línea activa ni lugar (trigger diferido `booking_items_cancelled_check`).
+
+### booking_item_infants (Fase 8.2)
+Infante en brazos (F8-Q11): `booking_item_id` (UNIQUE: uno por pasajero), `customer_id`, la misma copia de datos con el documento cifrado, `age` (0 a 4) y `relationship`. Solo con un adulto retenido (trigger); no cambia. Cuenta en el aforo de la unidad.
+
 ### tickets
 `booking_item_id`, `code`, `status enum ISSUED|CHECKED_IN|BOARDED|COMPLETED|NO_SHOW|CANCELLED|REFUNDED|EXCHANGED`, `qr_payload_version`, `qr_signature`, `issued_at`, `replaced_by_ticket_id?`. Índice único parcial: 1 ticket vigente por `booking_item_id`.
+
+> **Fase 8.3 (implementado):** `code` (10 caracteres sin 0, O, 1 ni I; UNIQUE por empresa), `status` (nace ISSUED), `signing_key_id` (la clave vigente de la empresa), `qr_payload_version` (1), `qr_signature` (64 bytes, Ed25519), `issued_at`, `issued_by_kind/id`. El QR (`YB1.<carga>.<firma>`) se rearma con los datos del boleto y su firma. Índice único parcial `tickets_one_current_per_item`: un boleto vigente (ni CANCELLED, ni REFUNDED, ni EXCHANGED) por pasajero. Trigger `tickets_guard`: nace ISSUED, de un pasajero CONFIRMED y con la clave ACTIVE; después solo cambia su estado; no se borra. **Fase 8.4:** `replaced_by_ticket_id?` (UNIQUE; solo y siempre en EXCHANGED, del mismo pasajero y venta), `closed_at?`, `closed_by_kind/id?` y `close_reason?` (los cuatro juntos, en CANCELLED, REFUNDED o EXCHANGED); de ISSUED solo pasa a CANCELLED o EXCHANGED, con su pasajero ya anulado.
+
+### ticket_signing_keys (Fase 8.3)
+Clave Ed25519 de la empresa para los QR (ADR-011): `public_key` (SPKI DER, 44 bytes; se publica para verificar sin conexión), `private_key_ciphertext` (PKCS#8 cifrado con AES-256-GCM, AAD `ticket_signing_keys.private_key:{id}`), `key_version`, `status` (ACTIVE | RETIRED), `retired_at`. Índice único parcial: una ACTIVE por empresa; se crea al emitir el primer boleto. Trigger `ticket_signing_keys_guard`: solo se retira, una vez; no se borra. `yebo_backoffice` no la ve.
+
+### ticket_links (Fase 8.6b)
+Enlace público del boleto (P27): `ticket_id`, `token_hash` (SHA-256 del token de 256 bits; UNIQUE por empresa), `token_ciphertext` (el token cifrado con AES-256-GCM, ligado a su fila), `key_version`, `created_by_kind/id`, `revoked_at?`, `revoked_by_kind/id?`. Se crea al pedirlo. Índice único parcial `ticket_links_one_active`: uno vigente por boleto. Trigger `ticket_links_guard`: solo se revoca, una vez; no se borra. El vencimiento (30 días después de la llegada programada) se calcula al abrirlo. `yebo_backoffice` no la ve.
 
 ### luggage_charges
 `ticket_id`, `pieces`, `weight_kg`, `excess_weight_kg`, `amount`, `label_codes text[]`.
 
 ### boarding_records
 `ticket_id`, `trip_stop_seq`, `event enum BOARDED|ALIGHTED|NO_SHOW|DENIED`, `device_id?`, `membership_id`, `occurred_at`, `offline_client_id?`, `synced_at?`. UNIQUE (device_id, offline_client_id).
+
+> **Fase 8.5 (implementado, en línea):** `seq` (identidad, orden del historial), `trip_id`, `ticket_id`, `stop_seq` (la parada de subida del boleto), `event` (BOARDED, UNBOARDED, DENIED, NO_SHOW; ALIGHTED no todavía), `method` (QR o MANUAL, solo y siempre en BOARDED), `reason` (en DENIED y UNBOARDED), equipaje en BOARDED (`luggage_pieces`, `luggage_weight_kg?`, sin cobro: P10), `recorded_by_kind/id`, `occurred_at`. Solo se agrega (trigger, también contra el dueño). El estado del boleto y su último registro se corresponden (trigger diferido y `tickets_guard`). Dispositivo y sincronización sin conexión: Fase 14. `REINSTATED`: devuelve a ISSUED al no presentado cuando se revierte la salida.
+
+### trip_stop_events (Fase 8.5)
+Historial de horas reales: `seq` (identidad), `trip_id`, `stop_seq`, `event` (ARRIVED, DEPARTED, ARRIVAL_REVERTED, DEPARTURE_REVERTED), `reason?` (solo y siempre al revertir), `recorded_by_kind/id`, `occurred_at`. Solo se agrega. Una hora real solo se quita si es la última del viaje y con su registro (trigger `trip_stops_guard`).
 
 ## 9. Encomiendas
 
@@ -368,6 +397,8 @@ Copia de líneas fiscales (código, descripción, cantidad, valor unitario, afec
 ### manifests
 `type enum PASSENGER|PARCEL|CARGO|VEHICLE`, `trip_id? | transfer_id?` (exactamente uno), `version int`, `status enum DRAFT|ISSUED|SUPERSEDED`, `content snap`, `template_id?`, `pdf_asset_id?`, `issued_by`, `issued_at`. UNIQUE (tenant_id, type, trip_id, version).
 
+> **Fase 8.5 (implementado, PASSENGER):** `trip_id`, `stop_seq?` (null: todo el viaje), `version` (consecutiva por viaje o parada, trigger; dos índices únicos parciales), `passenger_count`, `content_ciphertext` (el contenido, con los documentos completos, cifrado con AES-256-GCM, AAD `manifests.content:{id}`), `key_version`, `issued_by_kind/id`, `issued_at`. No cambia ni se borra: la última versión es la vigente. Plantilla y PDF: más adelante.
+
 ### site_versions
 `version`, `status enum DRAFT|PUBLISHED|ARCHIVED`, `schema_version`, `config jsonb` (tema, fuentes de lista blanca, header, footer, secciones y su orden, contactos, políticas, FAQ, redes; validado con Zod: `SiteConfigSchema` de `@yebo/contracts`), `published_at?`, `published_by_kind?` + `published_by_id?` (membresía o staff con soporte FULL). Fase 5.1: 1 `PUBLISHED` y 1 `DRAFT` por tenant mediante `live_slot` (= estado, o NULL si `ARCHIVED`) con UNIQUE (tenant_id, live_slot); trigger `site_versions_guard` (borrador editable; publicada → solo archivarse; archivada inmutable; sin borrados). Restaurar publica una copia como versión nueva.
 
@@ -397,6 +428,8 @@ PK (`consumer`, `event_id`). Idempotencia de consumidores.
 
 ### idempotency_keys
 `scope`, `key`, `request_hash`, `response_status?`, `response_body jsonb?`, `locked_until?`, `expires_at`. UNIQUE (tenant_id, scope, key).
+
+> **Fase 8.2 (implementado):** `scope`, `key`, `request_hash` (SHA-256 de la petición normalizada) y `resource_id`. Se inserta en la **misma transacción** que el efecto (`INSERT … ON CONFLICT DO NOTHING`): un reintento simultáneo espera a la primera; si esta falla, no queda clave. El reintento con los mismos datos devuelve el recurso; con otros, 422. Sin `response_body` (no se guardan datos personales), sin `locked_until` ni vencimiento: la purga llegará con su job.
 
 ### sync_operations
 `device_id`, `client_op_id`, `type`, `payload jsonb`, `client_occurred_at`, `status enum RECEIVED|APPLIED|CONFLICT|REJECTED`, `conflict_detail?`, `applied_at?`. UNIQUE (device_id, client_op_id).

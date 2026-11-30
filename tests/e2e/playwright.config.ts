@@ -13,6 +13,9 @@ import { ADMIN_URL, API_ENV, E2E, ROOT } from './support/env';
  *  - criterio: el criterio de la Fase 6 con el editor: lancha y bus en blanco, publicados y asignados (6.6).
  *  - equipamiento: equipamiento de la unidad en Flota e inspección en el celular (7.5c).
  *  - mapa: el mapa propio en Ubicaciones y Rutas, sin peticiones a otros dominios (7.6).
+ *  - embarque: embarque en el escritorio y en el celular, y manifiesto (8.6c).
+ *  - venta: Vender pasaje y Ajustes de venta en el panel (8.6a).
+ *  - criterio8: el criterio de la Fase 8: mostrador, agencia y en línea compiten por el mismo lugar (8.7).
  *  - criterio7: el criterio de la Fase 7 con la ficha del viaje: capacidad por tramo de la lancha y el bus (7.7).
  */
 export default defineConfig({
@@ -117,6 +120,32 @@ export default defineConfig({
     {
       name: 'criterio7',
       testMatch: /15-.*\.spec\.ts/,
+      dependencies: ['recorrido'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'venta',
+      testMatch: /16-.*\.spec\.ts/,
+      dependencies: ['recorrido'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      // Usa la empresa, el viaje y las ventas de 16-venta.
+      name: 'reservas',
+      testMatch: /17-.*\.spec\.ts/,
+      dependencies: ['venta'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      // Usa la empresa de 16-venta; después de 17, que cuenta con sus viajes.
+      name: 'embarque',
+      testMatch: /18-.*\.spec\.ts/,
+      dependencies: ['reservas'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'criterio8',
+      testMatch: /19-.*\.spec\.ts/,
       dependencies: ['recorrido'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },

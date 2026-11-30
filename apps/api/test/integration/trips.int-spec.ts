@@ -716,7 +716,7 @@ describe('Fase 7.3a · viajes', () => {
     await rejects(
       (c) =>
         c.query(
-          `UPDATE trip_stops SET planned_arrival_at = planned_arrival_at WHERE trip_id = $1 AND seq = 1`,
+          `UPDATE trip_stops SET planned_arrival_at = planned_arrival_at + interval '1 minute' WHERE trip_id = $1 AND seq = 1`,
           [planned],
         ),
       'P0001',
@@ -775,7 +775,7 @@ describe('Fase 7.3a · viajes', () => {
     await rejects(
       (c) => c.query(`UPDATE trips SET cancel_reason = 'Otro' WHERE id = $1`, [cancelled]),
       'P0001',
-      'trips: un viaje cancelado no cambia',
+      'trips: un viaje cancelado o terminado no cambia',
     );
     // Privilegios.
     for (const sql of [
