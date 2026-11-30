@@ -24,6 +24,7 @@ type Section = {
     | 'trip'
     | 'schedule'
     | 'sell'
+    | 'booking'
     | 'settings';
   /** Grupo del carril (maquetas 7.5 y 8.6): la venta, la operación diaria y la configuración de la empresa. */
   group: 'sales' | 'ops' | 'config';
@@ -75,6 +76,14 @@ export const SECTIONS: readonly Section[] = [
     permission: 'bookings.manage',
     module: 'PASSENGERS',
     icon: 'sell',
+    group: 'sales',
+  },
+  {
+    href: '/panel/reservas',
+    label: 'Reservas y boletos',
+    permission: 'bookings.manage',
+    module: 'PASSENGERS',
+    icon: 'booking',
     group: 'sales',
   },
   {
@@ -153,6 +162,12 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
       <path d="M14 6v12" />
     </>
   ),
+  booking: (
+    <>
+      <path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z" />
+      <path d="M9 8h6M9 12h6" />
+    </>
+  ),
   settings: (
     <>
       <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
@@ -213,7 +228,7 @@ function Frame({ children }: { children: ReactNode }) {
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [path]);
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas text-ink lg:flex-row">
+    <div className="flex min-h-dvh flex-col bg-canvas text-ink lg:flex-row print:block print:bg-white">
       <aside
         onKeyDown={(e) => {
           if (e.key === 'Escape' && open) {
@@ -221,7 +236,7 @@ function Frame({ children }: { children: ReactNode }) {
             toggle.current?.focus();
           }
         }}
-        className="yebo-rail flex flex-col bg-rail px-4 py-3 text-on-rail lg:sticky lg:top-0 lg:h-dvh lg:w-64 lg:shrink-0 lg:gap-9 lg:px-5 lg:py-7"
+        className="yebo-rail flex flex-col bg-rail print:hidden px-4 py-3 text-on-rail lg:sticky lg:top-0 lg:h-dvh lg:w-64 lg:shrink-0 lg:gap-6 lg:px-5 lg:py-6"
       >
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1 px-2">
@@ -254,9 +269,14 @@ function Frame({ children }: { children: ReactNode }) {
         </div>
         <div
           id="panel-menu"
-          className={`${open ? 'flex' : 'hidden'} flex-col gap-4 pt-3 pb-1 lg:flex lg:flex-1 lg:justify-between lg:gap-8 lg:p-0`}
+          className={`${open ? 'flex' : 'hidden'} flex-col gap-4 pt-3 pb-1 lg:flex lg:min-h-0 lg:flex-1 lg:justify-between lg:gap-4 lg:p-0`}
         >
-          <nav aria-label="Secciones del panel" className="flex flex-col gap-1">
+          {/* En ventanas bajas se desplazan las secciones: el pie («Cerrar sesión») queda siempre a la vista.
+              El margen negativo deja sitio al anillo de foco, que el desplazamiento recortaría. */}
+          <nav
+            aria-label="Secciones del panel"
+            className="flex flex-col gap-1 lg:-mx-1.5 lg:-my-1.5 lg:min-h-0 lg:overflow-y-auto lg:p-1.5"
+          >
             {GROUPS.map((g) => {
               const items = SECTIONS.filter((s) => s.group === g.id && canOpen(s, can, hasModule));
               if (items.length === 0) return null;
@@ -266,7 +286,11 @@ function Frame({ children }: { children: ReactNode }) {
                     {g.label}
                   </span>
                   {items.map((s) => {
-                    const active = path === s.href || path.startsWith(`${s.href}/`);
+                    const active =
+                      path === s.href ||
+                      path.startsWith(`${s.href}/`) ||
+                      // Los boletos se ven desde una reserva.
+                      (s.href === '/panel/reservas' && path === '/panel/boletos');
                     return (
                       <Link
                         key={s.href}
@@ -290,7 +314,7 @@ function Frame({ children }: { children: ReactNode }) {
               );
             })}
           </nav>
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-rail-track px-2 pt-4 lg:flex-col lg:items-start">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-rail-track px-2 pt-4 lg:shrink-0">
             <Logo className="w-full text-xl text-on-rail" />
             {/* En otra pestaña: no interrumpe una edición sin guardar. */}
             <a

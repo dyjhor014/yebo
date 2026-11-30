@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import {
   TICKET_QR_VERSION,
   maskTail,
+  type TicketFace,
   type TicketQrPayload,
   type TicketSigningKeysResponse,
   type TicketSummary,
@@ -16,6 +17,8 @@ import { AppError } from '../../common/errors/app-error';
 import type { RequestContextStore } from '../../infrastructure/context/request-context';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
 import { FleetContext } from '../fleet/fleet-context';
+import { TenantDirectoryService } from '../tenancy/tenant-directory.service';
+import { instantToLocal } from '../trips/local-time';
 import { TicketSigningService } from './ticket-signing.service';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
@@ -23,6 +26,11 @@ const UUID = z.uuid();
 const NOT_FOUND = () => new AppError('NOT_FOUND', 'Boleto no encontrado', 404);
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const DEFAULT_TIMEZONE = 'America/Lima';
+/** Estados en los que el QR aún sirve para embarcar (los demás no lo muestran al pasajero). */
+const SHOWS_QR: readonly TicketSummary['status'][] = ['ISSUED', 'CHECKED_IN', 'BOARDED'];
+
+/** Razón social y RUC del operador: se leen antes de la transacción (otra conexión). */
+type Company = Awaited<ReturnType<TenantDirectoryService['legalIdentity']>>;
 
 /** Lo que hace falta de un pasajero confirmado para emitir su boleto. */
 export interface IssuableItem {
@@ -45,6 +53,7 @@ export class TicketsService {
     private readonly ctx: FleetContext,
     private readonly signing: TicketSigningService,
     private readonly crypto: FieldEncryption,
+    private readonly tenants: TenantDirectoryService,
   ) {}
 
   /** Emite el boleto de cada pasajero (ya confirmado) en la transacción del llamador. */
@@ -151,7 +160,8 @@ export class TicketsService {
 
   async view(id: string): Promise<TicketView> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
-    return this.db.transaction((tx) => this.viewIn(tx, id));
+    const company = await this.company();
+    return this.db.transaction((tx) => this.viewIn(tx, id, company));
   }
 
   /**
@@ -165,6 +175,7 @@ export class TicketsService {
     if (!parsed.ok) return reject('MALFORMED', 'No es un QR de boleto válido');
     const p = parsed.payload;
     if (p.t !== this.ctx.tenantId()) return reject('OTHER_COMPANY', 'El boleto es de otra empresa');
+    const company = await this.company();
     return this.db.transaction(async (tx) => {
       const key = await tx.ticketSigningKey.findFirst({ where: { id: p.k }, select: { publicKey: true } });
       if (!key) return reject('UNKNOWN_KEY', 'El QR está firmado con una clave que la empresa no tiene');
@@ -194,7 +205,7 @@ export class TicketsService {
       if (ticket.status === 'EXCHANGED') {
         return reject('EXCHANGED', `El boleto se cambió por el ${ticket.replacedBy?.code}`);
       }
-      return { valid: true as const, ticket: await this.viewIn(tx, ticket.id) };
+      return { valid: true as const, ticket: await this.viewIn(tx, ticket.id, company) };
     });
   }
 
@@ -203,6 +214,10 @@ export class TicketsService {
   }
 
   // ---------------------------------------------------------------------------------------------------------------
+
+  company(): Promise<Company> {
+    return this.tenants.legalIdentity(this.ctx.tenantId());
+  }
 
   private summary(t: {
     id: string;
@@ -238,7 +253,8 @@ export class TicketsService {
     };
   }
 
-  private async viewIn(tx: Tx, id: string): Promise<TicketView> {
+  /** La vista del boleto, en la transacción del llamador. */
+  async viewIn(tx: Tx, id: string, company: Company): Promise<TicketView> {
     const t = await tx.ticket.findFirst({
       where: { id },
       include: {
@@ -247,7 +263,17 @@ export class TicketsService {
           include: {
             infant: { select: { givenNames: true, lastNames: true, age: true } },
             booking: { select: { id: true, code: true, channel: { select: { name: true } } } },
-            trip: { select: { id: true, code: true, plannedDepartureAt: true } },
+            trip: {
+              select: {
+                id: true,
+                code: true,
+                status: true,
+                plannedDepartureAt: true,
+                layoutVersionId: true,
+                route: { select: { modality: true } },
+                vehicle: { select: { name: true, registrationId: true } },
+              },
+            },
             saleLines: { select: { lineTotal: true } },
           },
         },
@@ -256,8 +282,14 @@ export class TicketsService {
     if (!t) throw NOT_FOUND();
     const item = t.bookingItem;
     const stops = await tx.tripStop.findMany({
-      where: { tripId: item.tripId, seq: { in: [item.originSeq, item.destinationSeq] } },
-      select: { seq: true, plannedDepartureAt: true, location: { select: { name: true } } },
+      where: { tripId: item.tripId, seq: { gte: item.originSeq, lte: item.destinationSeq } },
+      orderBy: { seq: 'asc' },
+      select: {
+        seq: true,
+        plannedArrivalAt: true,
+        plannedDepartureAt: true,
+        location: { select: { name: true } },
+      },
     });
     const origin = stops.find((s) => s.seq === item.originSeq);
     const destination = stops.find((s) => s.seq === item.destinationSeq);
@@ -268,8 +300,57 @@ export class TicketsService {
         `booking_items.doc_number:${item.id}`,
       )
       .toString('utf8');
+    const arrivalAt = destination?.plannedArrivalAt ?? null;
+    const summary = this.summary(t);
+    const local = (d: Date | null) => (d === null ? null : instantToLocal(d, this.timeZone()));
+    const amount = (item.saleLines[0]?.lineTotal ?? item.amount).toFixed(2);
+    const docNumberMasked = maskTail(doc);
+    const face: TicketFace = {
+      code: t.code,
+      status: t.status,
+      qr: SHOWS_QR.includes(t.status) && item.trip.status !== 'CANCELLED' ? summary.qr : null,
+      company,
+      modality: item.trip.route.modality,
+      vehicle: item.trip.vehicle && {
+        name: item.trip.vehicle.name,
+        registration: item.trip.vehicle.registrationId || null,
+      },
+      bookingCode: item.booking.code,
+      tripCode: item.trip.code,
+      tripCancelled: item.trip.status === 'CANCELLED',
+      origin: origin?.location.name ?? '',
+      destination: destination?.location.name ?? '',
+      departureLocal: instantToLocal(departureAt, this.timeZone()),
+      arrivalLocal: local(arrivalAt),
+      durationMinutes: arrivalAt && Math.round((arrivalAt.getTime() - departureAt.getTime()) / 60_000),
+      // En la subida no importa la llegada ni, en la bajada, la salida.
+      stops: stops.map((s) => ({
+        seq: s.seq,
+        name: s.location.name,
+        arrivalLocal: s.seq === item.originSeq ? null : local(s.plannedArrivalAt),
+        departureLocal:
+          s.seq === item.destinationSeq
+            ? null
+            : s === origin
+              ? local(departureAt)
+              : local(s.plannedDepartureAt),
+      })),
+      passenger: {
+        givenNames: item.givenNames,
+        lastNames: item.lastNames,
+        docType: item.docType,
+        docNumberMasked,
+      },
+      infant: item.infant && { givenNames: item.infant.givenNames, age: item.infant.age },
+      place: await this.placeName(tx, item, item.trip.layoutVersionId),
+      currency: 'PEN',
+      amount,
+      channelName: item.booking.channel.name,
+      issuedLocal: instantToLocal(t.issuedAt, this.timeZone()),
+    };
     return {
-      ...this.summary(t),
+      ...summary,
+      face,
       company: { tradeName: this.cls.get('tenant')?.tradeName ?? '' },
       booking: { id: item.booking.id, code: item.booking.code },
       trip: { id: item.trip.id, code: item.trip.code },
@@ -283,7 +364,7 @@ export class TicketsService {
         givenNames: item.givenNames,
         lastNames: item.lastNames,
         docType: item.docType,
-        docNumberMasked: maskTail(doc),
+        docNumberMasked,
         age: item.age,
       },
       infant: item.infant,
@@ -291,19 +372,42 @@ export class TicketsService {
       zoneCode: item.zoneCode,
       priceClassCode: item.priceClassCode,
       currency: 'PEN',
-      amount: (item.saleLines[0]?.lineTotal ?? item.amount).toFixed(2),
+      amount,
       channel: { name: item.booking.channel.name },
     };
   }
 
+  /** «Asiento 2C», «Cama C1-1», «Camarote C1» o el nombre de la zona por personas. */
+  private async placeName(
+    tx: Tx,
+    item: { tripId: string; resourceCode: string | null; zoneCode: string | null },
+    layoutVersionId: string | null,
+  ): Promise<string> {
+    if (item.resourceCode !== null) {
+      const resource = await tx.tripResource.findFirst({
+        where: { tripId: item.tripId, code: item.resourceCode },
+        select: { kind: true },
+      });
+      const kind = resource?.kind;
+      const noun =
+        kind === 'SEAT' ? 'Asiento ' : kind === 'BED' ? 'Cama ' : kind === 'CABIN' ? 'Camarote ' : '';
+      return `${noun}${item.resourceCode}`;
+    }
+    const zone = layoutVersionId
+      ? await tx.layoutZone.findFirst({
+          where: { layoutVersionId, code: item.zoneCode ?? '' },
+          select: { name: true },
+        })
+      : null;
+    return zone?.name ?? item.zoneCode ?? '';
+  }
+
+  private timeZone(): string {
+    return this.cls.get('tenant')?.timezone ?? DEFAULT_TIMEZONE;
+  }
+
   private localDate(d: Date): string {
-    const timeZone = this.cls.get('tenant')?.timezone ?? DEFAULT_TIMEZONE;
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(d);
+    return instantToLocal(d, this.timeZone()).slice(0, 10);
   }
 }
 

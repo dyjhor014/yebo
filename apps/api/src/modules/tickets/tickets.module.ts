@@ -2,7 +2,11 @@ import { Module } from '@nestjs/common';
 import { FieldEncryption } from '../../common/crypto/field-encryption';
 import { PermissionsModule } from '../access/permissions.module';
 import { FleetContext } from '../fleet/fleet-context';
+import { IdentityModule } from '../identity/identity.module';
+import { TenancyModule } from '../tenancy/tenancy.module';
+import { PublicTicketController } from './http/public-ticket.controller';
 import { TicketsController } from './http/tickets.controller';
+import { TicketLinksService } from './ticket-links.service';
 import { TicketSigningService } from './ticket-signing.service';
 import { TicketsService } from './tickets.service';
 
@@ -11,9 +15,9 @@ import { TicketsService } from './tickets.service';
  * `TicketsService.issueIn`; el embarque (8.5) verificará sus QR.
  */
 @Module({
-  imports: [PermissionsModule],
-  controllers: [TicketsController],
-  providers: [TicketsService, TicketSigningService, FleetContext, FieldEncryption],
+  imports: [PermissionsModule, TenancyModule, IdentityModule],
+  controllers: [TicketsController, PublicTicketController],
+  providers: [TicketsService, TicketLinksService, TicketSigningService, FleetContext, FieldEncryption],
   exports: [TicketsService],
 })
 export class TicketsModule {}

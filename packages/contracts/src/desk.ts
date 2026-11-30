@@ -132,3 +132,15 @@ export const DeskCareConsentSchema = DataPurposeSchema.pick({
   consentTextVersion: true,
 });
 export type DeskCareConsent = z.infer<typeof DeskCareConsentSchema>;
+
+/**
+ * Buscar reservas sin saber el viaje (8.6b; P25): por el código del boleto o de la reserva, o por el documento exacto
+ * de un pasajero o infante. Las más recientes primero, hasta 50.
+ */
+export const DeskSearchRequestSchema = z.union([
+  z.object({ code: z.string().trim().min(1).max(40) }).strict(),
+  DeskCustomerRequestSchema,
+]);
+export type DeskSearchRequest = z.infer<typeof DeskSearchRequestSchema>;
+export type DeskSearchRequestInput = z.input<typeof DeskSearchRequestSchema>;
+export const DESK_SEARCH_LIMIT = 50;

@@ -5,6 +5,7 @@ import {
   ConfirmBookingRequestSchema,
   CreateBookingRequestSchema,
   SALE_MAX_PAYMENTS,
+  ticketLabel,
   type Booking,
   type BookingSettings,
   type DeskBoard,
@@ -13,7 +14,7 @@ import {
   type DeskTrip,
 } from '@yebo/contracts';
 import { Alert, Input, PRIMARY, SECONDARY, Select, Success } from '@yebo/ui/form';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   CARD,
   CARD_TITLE,
@@ -36,18 +37,18 @@ import {
   cents,
   clock,
   emptyPassenger,
-  newIdempotencyKey,
   paidCents,
   paymentInput,
   pickedPlaces,
   soles,
-  ticketLabel,
   type PassengerDraft,
   type PayOption,
   type PaymentDraft,
   type Picked,
 } from '@/lib/sale-draft';
 import { errorMessage } from '@/lib/site-api';
+import { useIdempotencyKey } from '@/lib/use-idempotency-key';
+import { ticketsHref, type TicketFormat } from '@/lib/ticket-link';
 import { PassengerForm } from './passenger-form';
 import { SeatPlan } from './seat-plan';
 
@@ -56,16 +57,6 @@ type Step = 0 | 1 | 2 | 3 | 4;
 type Segment = { trip: DeskTrip; fromSeq: number; toSeq: number };
 type Discount = { itemId: string; amount: string; reason: string };
 const NOTHING: Picked = { codes: [], zones: {} };
-
-/** La clave se conserva mientras la petición sea la misma: un reintento no reserva ni cobra dos veces. */
-function useIdempotencyKey() {
-  const last = useRef<{ body: string; key: string } | null>(null);
-  return useCallback((body: unknown) => {
-    const text = JSON.stringify(body);
-    if (last.current?.body !== text) last.current = { body: text, key: newIdempotencyKey() };
-    return last.current.key;
-  }, []);
-}
 
 /**
  * Vender pasaje (Fase 8.6a, maqueta aprobada): viaje y tramo → lugares → pasajeros → pago → boletos, con el resumen a
@@ -900,7 +891,7 @@ function Done({ booking, onRestart }: { booking: Booking; onRestart: () => void 
         {booking.items.map((i) => (
           <li
             key={i.id}
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-divider py-3 first:border-t-0"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-divider py-3 first:border-t-0"
           >
             <span className="flex flex-col gap-0.5">
               <span className="font-bold">
@@ -910,16 +901,58 @@ function Done({ booking, onRestart }: { booking: Booking; onRestart: () => void 
                 {booking.origin} → {booking.destination}
                 {i.infant && ` · con ${i.infant.givenNames}, en brazos`}
               </span>
+              <span className="font-display text-lg font-extrabold">
+                {i.ticket ? ticketLabel(i.ticket.code) : ''}
+              </span>
             </span>
-            <span className="font-display text-lg font-extrabold">
-              {i.ticket ? ticketLabel(i.ticket.code) : ''}
+            <span className="flex flex-wrap gap-2">
+              <TicketLink booking={booking.id} ticket={i.ticket?.id} format="80" who={nameOf(i)}>
+                Térmica
+              </TicketLink>
+              <TicketLink booking={booking.id} ticket={i.ticket?.id} format="a4" who={nameOf(i)}>
+                PDF
+              </TicketLink>
+              <TicketLink booking={booking.id} ticket={i.ticket?.id} format="digital" who={nameOf(i)}>
+                Digital y enlace
+              </TicketLink>
             </span>
           </li>
         ))}
       </ul>
-      <button type="button" className={`${PRIMARY} self-start`} onClick={onRestart}>
-        Nueva venta
-      </button>
+      <div className="flex flex-wrap gap-3">
+        <button type="button" className={PRIMARY} onClick={onRestart}>
+          Nueva venta
+        </button>
+        {n > 1 && (
+          <TicketLink booking={booking.id} format="80" who={`los ${n} pasajeros`}>
+            Imprimir los {n} en térmica
+          </TicketLink>
+        )}
+      </div>
     </>
+  );
+}
+
+const nameOf = (i: Booking['items'][number]) => `${i.passenger.givenNames} ${i.passenger.lastNames}`;
+
+/** En otra pestaña: la venta terminada sigue a la vista. */
+function TicketLink({
+  booking,
+  ticket,
+  format,
+  who,
+  children,
+}: {
+  booking: string;
+  ticket?: string;
+  format: TicketFormat;
+  who: string;
+  children: ReactNode;
+}) {
+  return (
+    <a href={ticketsHref(booking, ticket, format)} target="_blank" rel="noopener" className={SECONDARY}>
+      {children}
+      <span className="sr-only"> de {who} (en otra pestaña)</span>
+    </a>
   );
 }

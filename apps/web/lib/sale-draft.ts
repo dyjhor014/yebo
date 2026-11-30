@@ -254,9 +254,6 @@ export function paymentInput(p: PaymentDraft): {
   };
 }
 
-/** Código del boleto como se muestra (P29): `YB-H4T9K-X2MPA`. */
-export const ticketLabel = (code: string): string => `YB-${code.slice(0, 5)}-${code.slice(5)}`;
-
 /** Clave de idempotencia nueva (sin `randomUUID`, que exige contexto seguro). */
 export function newIdempotencyKey(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));

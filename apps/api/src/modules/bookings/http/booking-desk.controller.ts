@@ -3,7 +3,9 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   DeskBoardQuerySchema,
   DeskCustomerRequestSchema,
+  DeskSearchRequestSchema,
   DeskTripsQuerySchema,
+  type BookingsResponse,
   type DeskBoard,
   type DeskCareConsent,
   type DeskChannelsResponse,
@@ -61,6 +63,14 @@ export class BookingDeskController {
   @Protected('bookings.manage', 'READ')
   customer(@Body() body: DeskCustomerRequestDto): Promise<DeskCustomerResponse> {
     return this.service.customer(body as DeskCustomerRequest);
+  }
+
+  /** Por código o documento, sin saber el viaje (8.6b). El documento, en el cuerpo. */
+  @Post('search')
+  @HttpCode(200)
+  @Protected('bookings.manage', 'READ')
+  search(@Body() body: Record<string, unknown>): Promise<BookingsResponse> {
+    return this.service.search(parse(DeskSearchRequestSchema, body));
   }
 
   @Get('care-consent')

@@ -110,6 +110,8 @@ describe('Fase 3.2a · fronteras y configuración', () => {
         ['apps/api/src/modules/shipments/x.controller.ts', 'public', PUBLIC_ROUTE],
         ['apps/api/src/modules/access/http/x.controller.ts', 'public', PUBLIC_ROUTE],
         ['apps/api/src/modules/identity/x.service.ts', 'public', PUBLIC_ROUTE],
+        ['apps/api/src/modules/tickets/http/public-ticket.controller.ts', 'public', PUBLIC_ROUTE],
+        ['apps/api/src/modules/tickets/http/tickets.controller.ts', 'public', PUBLIC_ROUTE],
         ['apps/api/src/modules/identity/http/x.controller.ts', 'public', PUBLIC_ROUTE],
         ['apps/api/src/modules/tenancy/x.controller.ts', 'public', PUBLIC_ROUTE],
         ['apps/api/src/modules/health/x.controller.ts', 'public', PUBLIC_ROUTE],
@@ -141,6 +143,7 @@ describe('Fase 3.2a · fronteras y configuración', () => {
       'apps/api/src/modules/shipments/x.controller.ts',
       'apps/api/src/modules/access/http/x.controller.ts',
       'apps/api/src/modules/identity/x.service.ts',
+      'apps/api/src/modules/tickets/http/tickets.controller.ts',
     ])('@Public() está prohibido en %s', (file) => {
       expect(results.get(`${file}#public`)).toContain(RULE);
     });
@@ -149,6 +152,7 @@ describe('Fase 3.2a · fronteras y configuración', () => {
       'apps/api/src/modules/identity/http/x.controller.ts',
       'apps/api/src/modules/tenancy/x.controller.ts',
       'apps/api/src/modules/health/x.controller.ts',
+      'apps/api/src/modules/tickets/http/public-ticket.controller.ts',
     ])('@Public() se permite en %s (y la ruta debe figurar en PUBLIC_ROUTES)', (file) => {
       expect(results.get(`${file}#public`)).not.toContain(RULE);
     });

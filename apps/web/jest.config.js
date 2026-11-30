@@ -2,5 +2,7 @@
 module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/lib', '<rootDir>/components'],
-  transform: { '^.+\\.ts$': ['@swc/jest'] },
+  transform: { '^.+\\.[tj]s$': ['@swc/jest'] },
+  // `qr` se publica solo como módulos ES: Jest lo transforma como el código propio.
+  transformIgnorePatterns: ['/node_modules/(?!(\\.pnpm/qr@|qr/))'],
 };

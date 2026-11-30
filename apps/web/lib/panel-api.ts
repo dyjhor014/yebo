@@ -3,6 +3,7 @@
 import {
   BookingSchema,
   BookingSettingsSchema,
+  BookingsResponseSchema,
   DeskBoardSchema,
   DeskCareConsentSchema,
   DeskChannelsResponseSchema,
@@ -10,7 +11,12 @@ import {
   DeskTripsResponseSchema,
   IDEMPOTENCY_KEY_HEADER,
   type BookingSettings,
+  TicketLinkRevokedSchema,
+  TicketLinkSchema,
+  TicketViewSchema,
   type ConfirmBookingRequestInput,
+  type DeskSearchRequestInput,
+  type ExchangeBookingRequest,
   type CreateBookingRequest,
   type DocType,
   EquipmentCatalogResponseSchema,
@@ -356,6 +362,8 @@ export const deskApi = {
     ),
   customer: (docType: DocType, docNumber: string) =>
     send(DeskCustomerResponseSchema, '/api/v1/booking-desk/customer', { docType, docNumber }),
+  search: (input: DeskSearchRequestInput) =>
+    send(BookingsResponseSchema, '/api/v1/booking-desk/search', input),
   careConsent: () => get(DeskCareConsentSchema, '/api/v1/booking-desk/care-consent'),
 };
 
@@ -365,7 +373,20 @@ export const bookingsApi = {
   confirm: (id: string, key: string, input: ConfirmBookingRequestInput) =>
     send(BookingSchema, `/api/v1/bookings/${id}/confirm`, input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
   cancel: (id: string, reason: string) => send(BookingSchema, `/api/v1/bookings/${id}/cancel`, { reason }),
+  list: (tripId: string) => get(BookingsResponseSchema, `/api/v1/bookings?tripId=${tripId}`),
+  get: (id: string) => get(BookingSchema, `/api/v1/bookings/${id}`),
+  cancelTicket: (ticketId: string, reason: string) =>
+    send(BookingSchema, `/api/v1/tickets/${ticketId}/cancel`, { reason }),
+  exchange: (id: string, key: string, input: ExchangeBookingRequest) =>
+    send(BookingSchema, `/api/v1/bookings/${id}/exchange`, input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
   settings: () => get(BookingSettingsSchema, '/api/v1/booking-settings'),
   saveSettings: (input: BookingSettings) =>
     send(BookingSettingsSchema, '/api/v1/booking-settings', input, 'PUT'),
+};
+
+// Boletos (8.6b): lo que se imprime y el enlace del pasajero
+export const ticketsApi = {
+  get: (id: string) => get(TicketViewSchema, `/api/v1/tickets/${id}`),
+  share: (id: string) => send(TicketLinkSchema, `/api/v1/tickets/${id}/link`),
+  revoke: (id: string) => send(TicketLinkRevokedSchema, `/api/v1/tickets/${id}/link/revoke`),
 };

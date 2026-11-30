@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { parseSaleCode, type BookingsResponse, type DeskSearchRequest } from '@yebo/contracts';
 import type {
   DeskBoard,
   DeskBoardQuery,
@@ -194,6 +195,23 @@ export class BookingDeskService {
           }
         : null,
     };
+  }
+
+  /** Reservas por el código del boleto o de la reserva, o por el documento de un pasajero o infante (8.6b; P25). */
+  async search(input: DeskSearchRequest): Promise<BookingsResponse> {
+    if ('code' in input) {
+      const parsed = parseSaleCode(input.code);
+      if (!parsed) {
+        throw new AppError(
+          'VALIDATION_FAILED',
+          'Escribe el código del boleto (YB-XXXXX-XXXXX) o el de la reserva (8 letras y números)',
+          400,
+        );
+      }
+      return { bookings: await this.bookings.find(parsed) };
+    }
+    const [customer] = await this.customers.search(input);
+    return { bookings: customer ? await this.bookings.find({ kind: 'CUSTOMER', id: customer.id }) : [] };
   }
 
   async careConsent(): Promise<DeskCareConsent> {

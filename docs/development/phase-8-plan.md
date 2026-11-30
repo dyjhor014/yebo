@@ -1,6 +1,6 @@
 # Fase 8 · Pasajeros y boletos (plan)
 
-- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada y aprobada el 2026-11-28; 8.5 autorizada el 2026-11-28 y aprobada el 2026-11-29; 8.6 autorizada el 2026-11-29 (maqueta primero): maqueta y 8.6a aprobadas, 8.6b autorizada el mismo día. Ninguna etapa empieza sin autorización.
+- **Estado:** ✅ Decisiones F8-Q1 a F8-Q13 **aprobadas** por el responsable el 2026-11-25, tal como se recomendaron (Q3 con sexo y edad obligatorios; Q11 a Q13 a partir de la normativa revisada). Etapa 8.1 autorizada y aprobada el 2026-11-25; 8.2 autorizada el mismo día y aprobada el 2026-11-27; 8.3 autorizada el 2026-11-27 y aprobada el 2026-11-28; 8.4 autorizada y aprobada el 2026-11-28; 8.5 autorizada el 2026-11-28 y aprobada el 2026-11-29; 8.6 autorizada el 2026-11-29 (maqueta primero): maqueta y 8.6a aprobadas, 8.6b autorizada el mismo día; 8.6b aprobada y 8.6c autorizada el 2026-11-30. Ninguna etapa empieza sin autorización.
 - **Rama:** `fase-8/plan`, desde el cierre de la Fase 7 (`9c6b370`).
 - **Criterio de aceptación** ([roadmap](roadmap.md)): «Venta multicanal sin doble venta bajo concurrencia».
 - **Indicación del responsable (2026-11-19):** cada venta registra los datos del pasajero, para la venta y para el manifiesto. No es opcional.
@@ -264,6 +264,34 @@ Autorizada el 2026-11-29 (P26).
 - **Regresión:** integración 43 archivos y 554 pruebas; E2E completo en verde. Corregida una prueba antigua (`13-equipamiento`) que fallaba los domingos: buscaba el viaje de mañana en la semana actual.
 - **Impeccable (`detect`) sobre 15 capturas:** corregida «tarjeta dentro de tarjeta» en los pasajeros. Lo demás son los avisos ya conocidos de las pantallas aprobadas (fuente de marca, rellenos que la captura estática no lee, animaciones del acceso y del mapa).
 
+### Etapa 8.6b · Reservas y boletos: aprobada
+
+Autorizada el 2026-11-29 (P32).
+
+| Tema | Decisión |
+|---|---|
+| Librería | `qr` 0.7.2, versión fija, en `apps/web`. El paquete instalado es idéntico al inspeccionado; sin scripts de instalación. QR con corrección media y margen de 4 módulos |
+| Vista del boleto | `GET tickets/{id}` suma `face`: razón social y RUC, modalidad, unidad y matrícula, horas locales de las paradas del tramo, llegada, duración, lugar con su nombre («Asiento 2C», «Cama C1-B1», la zona), infante y lo pagado. Sin el documento completo. El QR va nulo si ya no sirve (anulado, cambiado, no presentado o viaje cancelado) |
+| Enlace del pasajero (P27) | Tabla nueva `ticket_links`: token de 256 bits al azar, sin relación con el código ni con el QR, creado **al pedirlo** (no para todos los boletos), uno vigente por boleto. Se busca por su SHA-256 y se guarda cifrado para volver a compartirlo. `POST tickets/{id}/link` y `…/link/revoke` (`bookings.manage`, AFTER_SALES). Vence 30 días después de la llegada programada |
+| Página pública | `/boleto#<token>` en el dominio de la empresa, sin sesión ni cookies. El token va en el **fragmento**: no llega a los registros, al Referer ni a las vistas previas de los chats. `POST public/tickets` (única ruta pública nueva; 120 por minuto y dirección). Revocado, vencido, de otra empresa o falso responden lo mismo. Anulado o cambiado: avisa, sin datos del pasajero ni QR. Sin caché, sin indexar. Con la empresa suspendida, el pasajero sigue viendo su boleto |
+| Búsqueda (P25) | `POST booking-desk/search` (`bookings.manage`, READ): código del boleto (con o sin `YB` y guiones) o de la reserva, o documento exacto de un pasajero o infante; hasta 50, las más recientes primero. El documento va en el cuerpo |
+| Reservas y boletos | `/panel/reservas`: por viaje, código o documento; detalle con ver boleto, cambiar (`tickets.exchange`), anular boleto o reserva (`tickets.cancel`) y liberar una retención |
+| Boletos | `/panel/boletos`: digital (horizontal; con menos de 900 px, modo celular), PDF A4 y térmicas de 80 y 58 mm. El rollo usado se recuerda en el equipo. La venta terminada enlaza a sus boletos |
+| **Diferencias con la maqueta** | «Imprimir» y «Descargar PDF» son un solo botón: el PDF lo guarda el navegador desde la ventana de impresión (un PDF descargable directo exige otra librería, P36). Las térmicas llevan razón social y RUC. Las horas del A4 van en una tabla más compacta. El detalle no muestra quién vendió (la API no lo da) |
+| Migración | `20261129030000_fase8_6_ticket_links` (tabla con RLS forzado, guarda de solo revocar y privilegios por columna) |
+| Fuera de esta parte | Embarque y manifiesto (8.6c); envío por correo o WhatsApp; pagar una retención desde Reservas |
+
+**Pruebas:**
+- **Integración `ticket-links.int-spec` (12):** vista del boleto; enlace único y simultáneo; cifrado ligado a su fila; revocar; anulado y cambiado; vencimiento; no presentado; aislamiento, formato y límite; permisos y empresa suspendida; búsqueda; reglas de la base. Además, matrices de privilegios, rutas públicas y fronteras de ESLint.
+- **Mutaciones detectadas (14 de 14):** abre revocados, abre vencidos, comparte vencidos, comparte anulados, datos de anulados, token nuevo cada vez, token derivado del boleto, cifrado sin fila, vence desde la salida, QR de no presentado, documento completo, búsqueda sin infantes, búsqueda recortada y sin límite.
+- **Unitarias web:** el QR dibujado se **lee** y devuelve la carga exacta; tamaño en la térmica; textos, códigos y lugares del cambio.
+- **E2E `17-reservas` (10):** buscar, imprimir (tamaño real de la hoja y una por boleto), enlace en PC y celular (el secreto no aparece en ninguna petición), revocar, datos muy largos, cambiar con el lugar tomado por otro, liberar, anular, ventana baja, modo oscuro y 390 px. axe en cada pantalla.
+- **Lectura del QR impreso:** los PDF de A4, 80 y 58 mm convertidos a 203 ppp (blanco y negro puro en las térmicas) se leen. Falta probarlo en una impresora térmica real.
+- **Corregidos por las pruebas:** el aviso tras un cambio se perdía al mostrar la reserva nueva; el foco llegaba antes que el detalle (intermitente); el rollo de 58 mm y la hoja A4 se cortaban con textos muy largos.
+- **Corregidos en el cierre (regresión completa):** `TicketLink` faltaba en el registro de modelos de tenant (la tabla tenía RLS, pero no el filtro de la aplicación); con la sección nueva el carril no cabía en 900 px y «Cerrar sesión» quedaba fuera de la ventana: ahora se desplazan las secciones y el pie, en una fila, queda siempre a la vista.
+- **Regresión completa:** integración 568, E2E 94 (+3 opcionales), unitarias API 163, contratos 78, web 48 y plataforma 18.
+- **Detector de Impeccable:** falsos positivos (márgenes y fuente de marca ya aceptados; contraste 1,1:1 por leer las reglas de impresión como activas; axe lo verifica en verde).
+
 ## Estado y decisiones (2026-11-29)
 
 **Estado:**
@@ -272,7 +300,7 @@ Autorizada el 2026-11-29 (P26).
 - 8.3 aprobada: commit `82e303f`; migraciones `20261127010000_fase8_3_tickets` y `20261128010000_fase8_3_departure_cutoff` aplicadas a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.3-boletos-20261128232431.dump`).
 - 8.4 aprobada: commit `35683df`; migración aplicada a `yebo_dev` el 2026-11-28 (copia previa `~/yebo-backups/yebo_dev-antes-8.4-cambios-20261128235715.dump`).
 - 8.5 aprobada: commit `e0af062`; migraciones `20261129010000_fase8_5_boarding` y `20261129020000_fase8_5_revert_times` aplicadas a `yebo_dev` el 2026-11-29 (copia previa `~/yebo-backups/yebo_dev-antes-8.5-embarque-20261129003522.dump`).
-- 8.6: maqueta publicada y librerías inspeccionadas, aprobadas el 2026-11-29; 8.6a (venta y ajustes) aprobada el 2026-11-29 (sin migración); 8.6b en curso.
+- 8.6: maqueta publicada y librerías inspeccionadas, aprobadas el 2026-11-29; 8.6a (venta y ajustes) aprobada el 2026-11-29 (sin migración); 8.6b aprobada el 2026-11-30.
 - Rama `fase-8/plan` sin push ni PR.
 
 **Decisiones del responsable (2026-11-27):**
@@ -337,3 +365,13 @@ Autorizada el 2026-11-29 (P26).
 | P30 | Cuándo se retienen los lugares | Al terminar los pasajeros (la reserva exige sus datos) |
 | P31 | 8.6a | Aprobada (commit, sin migración) |
 | P32 | 8.6b | Autorizada: reservas, cambio y anulación; boleto digital, PDF y térmicas (instala `qr` 0.7.2); página pública del boleto; búsqueda por código o documento |
+
+**Decisiones de la 8.6b (responsable, 2026-11-30, tal como se recomendaron, «aprobado todo»):**
+
+| # | Tema | Decisión |
+|---|---|---|
+| P33 | 8.6b | Aprobada: commit y migración a `yebo_dev`, con respaldo previo |
+| P34 | Hasta cuándo funciona el enlace | 30 días después de la llegada |
+| P35 | Cuándo se crea el enlace | Al pedirlo en el panel |
+| P36 | PDF | Se guarda con el navegador |
+| P37 | 8.6c | Autorizada: embarque (escritorio y celular con cámara) y manifiesto |

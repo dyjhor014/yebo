@@ -47,6 +47,24 @@ export const TicketStatusSchema = z.enum([
 ]);
 export type TicketStatus = z.infer<typeof TicketStatusSchema>;
 
+/** Código del boleto como se muestra y se dicta: `YB-H4T9K-X2MPA` (P29). */
+export const ticketLabel = (code: string): string => `YB-${code.slice(0, 5)}-${code.slice(5)}`;
+
+/**
+ * Lo que se escribe o se dicta para buscar: el código del boleto (10, con o sin `YB` y guiones) o el de la reserva (8).
+ * «YB» también puede ser el comienzo de un código: solo se quita si lo que queda mide lo que un boleto.
+ */
+export function parseSaleCode(
+  raw: string,
+): { kind: 'TICKET'; code: string } | { kind: 'BOOKING'; code: string } | null {
+  const text = raw.toUpperCase().replace(/[\s-]/g, '');
+  const code = text.length === 12 && text.startsWith('YB') ? text.slice(2) : text;
+  if (!/^[2-9A-HJ-NP-Z]+$/.test(code)) return null;
+  if (code.length === 10) return { kind: 'TICKET', code };
+  if (code.length === 8) return { kind: 'BOOKING', code };
+  return null;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // QR firmado (ADR-011)
 // ---------------------------------------------------------------------------------------------------------------
@@ -91,8 +109,56 @@ export const TicketSummarySchema = z.object({
 });
 export type TicketSummary = z.infer<typeof TicketSummarySchema>;
 
-/** Lo que se imprime en el boleto (80 mm o A4): sin el documento completo, solo enmascarado. */
+/** Una parada del tramo del pasajero, con sus horas programadas en la zona de la empresa (`AAAA-MM-DDTHH:mm`). */
+export const TicketStopSchema = z.object({
+  seq: z.number().int(),
+  name: z.string(),
+  arrivalLocal: z.string().nullable(),
+  departureLocal: z.string().nullable(),
+});
+export type TicketStop = z.infer<typeof TicketStopSchema>;
+
+/**
+ * El boleto tal como lo ve el pasajero (8.6b): digital, PDF A4 y térmicas. Sin identificadores internos y con el
+ * documento enmascarado. Las horas, locales de la empresa.
+ */
+export const TicketFaceSchema = z.object({
+  code: z.string(),
+  status: TicketStatusSchema,
+  /** Nulo si el boleto ya no sirve para embarcar. */
+  qr: z.string().nullable(),
+  company: z.object({ tradeName: z.string(), legalName: z.string(), taxId: z.string() }),
+  modality: z.enum(['RIVER', 'LAND']),
+  vehicle: z.object({ name: z.string(), registration: z.string().nullable() }).nullable(),
+  bookingCode: z.string(),
+  tripCode: z.string(),
+  tripCancelled: z.boolean(),
+  origin: z.string(),
+  destination: z.string(),
+  departureLocal: z.string(),
+  arrivalLocal: z.string().nullable(),
+  durationMinutes: z.number().int().nullable(),
+  stops: z.array(TicketStopSchema),
+  passenger: z.object({
+    givenNames: z.string(),
+    lastNames: z.string(),
+    docType: DocTypeSchema,
+    docNumberMasked: z.string(),
+  }),
+  infant: z.object({ givenNames: z.string(), age: z.number().int() }).nullable(),
+  /** «Asiento 2C», «Cama C1-1», «Camarote C1» o el nombre de la zona. */
+  place: z.string(),
+  currency: z.literal('PEN'),
+  amount: z.string(),
+  channelName: z.string(),
+  issuedLocal: z.string(),
+});
+export type TicketFace = z.infer<typeof TicketFaceSchema>;
+
+/** El boleto en el panel: sin el documento completo, solo enmascarado. */
 export const TicketViewSchema = TicketSummarySchema.extend({
+  /** Fase 8.6b: lo que se imprime o se muestra al pasajero. */
+  face: TicketFaceSchema,
   company: z.object({ tradeName: z.string() }),
   booking: z.object({ id: z.string(), code: z.string() }),
   trip: z.object({ id: z.string(), code: z.string() }),
@@ -163,3 +229,41 @@ export const TicketSigningKeysResponseSchema = z.object({
   ),
 });
 export type TicketSigningKeysResponse = z.infer<typeof TicketSigningKeysResponseSchema>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Página pública del boleto (8.6b; P27)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** El enlace deja de funcionar tantos días después de la llegada programada (o de la salida, si no hay llegada). */
+export const TICKET_LINK_DAYS = 30;
+
+/**
+ * Enlace del pasajero: `/boleto#<token>` en el dominio de la empresa. El token (256 bits al azar, sin relación con el
+ * código ni con el QR) va en el fragmento: no llega a los registros del servidor ni a las vistas previas de los chats.
+ */
+export const TicketLinkSchema = z.object({
+  path: z.string(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+});
+export type TicketLink = z.infer<typeof TicketLinkSchema>;
+
+export const TicketLinkRevokedSchema = z.object({ revoked: z.boolean() });
+export type TicketLinkRevoked = z.infer<typeof TicketLinkRevokedSchema>;
+
+export const PublicTicketRequestSchema = z
+  .object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })
+  .strict();
+export type PublicTicketRequest = z.infer<typeof PublicTicketRequestSchema>;
+
+/** Anulado, cambiado o reembolsado: sin datos del pasajero ni QR. */
+export const PublicTicketResponseSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('VALID'), ticket: TicketFaceSchema }),
+  z.object({
+    state: z.literal('CLOSED'),
+    status: z.enum(['CANCELLED', 'EXCHANGED', 'REFUNDED']),
+    code: z.string(),
+    company: z.object({ tradeName: z.string() }),
+  }),
+]);
+export type PublicTicketResponse = z.infer<typeof PublicTicketResponseSchema>;

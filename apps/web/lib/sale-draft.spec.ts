@@ -8,7 +8,6 @@ import {
   paidCents,
   paymentInput,
   pickedPlaces,
-  ticketLabel,
   togglePlace,
 } from './sale-draft';
 
@@ -168,8 +167,7 @@ describe('venta en el mostrador (8.6a)', () => {
     });
   });
 
-  it('código del boleto y reloj de la retención', () => {
-    expect(ticketLabel('H4T9KX2MPA')).toBe('YB-H4T9K-X2MPA');
+  it('reloj de la retención', () => {
     expect([clock(760), clock(5), clock(-3)]).toEqual(['12:40', '0:05', '0:00']);
   });
 });

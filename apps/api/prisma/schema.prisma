@@ -124,6 +124,7 @@ model Tenant {
   tripStopEvents      TripStopEvent[]
   manifests           Manifest[]
   ticketSigningKeys   TicketSigningKey[]
+  ticketLinks         TicketLink[]
 
   @@unique([taxIdType, taxId])
   @@map("tenants")
@@ -3041,6 +3042,7 @@ model Ticket {
   signingKey      TicketSigningKey @relation(fields: [tenantId, signingKeyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   replacedBy      Ticket?          @relation("TicketReplacement", fields: [tenantId, replacedByTicketId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   boardingRecords BoardingRecord[]
+  links           TicketLink[]
   replaces        Ticket?          @relation("TicketReplacement")
 
   @@unique([tenantId, id])
@@ -3049,6 +3051,30 @@ model Ticket {
   @@index([tenantId, bookingItemId])
   @@index([tenantId, signingKeyId])
   @@map("tickets")
+}
+
+/// Enlace público del boleto (8.6b; P27): token de 256 bits; se busca por su SHA-256 y se guarda CIFRADO (AES-256-GCM)
+/// para volver a compartirlo. Uno vigente por boleto; revocarlo es definitivo.
+model TicketLink {
+  id              String                 @id @default(uuid(7)) @db.Uuid
+  tenantId        String                 @map("tenant_id") @db.Uuid
+  ticketId        String                 @map("ticket_id") @db.Uuid
+  tokenHash       Bytes                  @map("token_hash")
+  tokenCiphertext Bytes                  @map("token_ciphertext")
+  keyVersion      Int                    @map("key_version") @db.SmallInt
+  createdByKind   MembershipChangeActor  @map("created_by_kind")
+  createdById     String                 @map("created_by_id") @db.Uuid
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt       DateTime?              @map("revoked_at") @db.Timestamptz(6)
+  revokedByKind   MembershipChangeActor? @map("revoked_by_kind")
+  revokedById     String?                @map("revoked_by_id") @db.Uuid
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  ticket Ticket @relation(fields: [tenantId, ticketId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, tokenHash])
+  @@index([tenantId, ticketId])
+  @@map("ticket_links")
 }
 
 /// Clave Ed25519 de la empresa para firmar los QR de sus boletos (ADR-011). La privada, CIFRADA (AES-256-GCM, AAD de

@@ -128,6 +128,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {
+      // Usa la empresa, el viaje y las ventas de 16-venta.
+      name: 'reservas',
+      testMatch: /17-.*\.spec\.ts/,
+      dependencies: ['venta'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
       name: 'capturas',
       testMatch: /0[45]-.*\.spec\.ts/,
       dependencies: ['recorrido'],

@@ -322,6 +322,9 @@ Infante en brazos (F8-Q11): `booking_item_id` (UNIQUE: uno por pasajero), `custo
 ### ticket_signing_keys (Fase 8.3)
 Clave Ed25519 de la empresa para los QR (ADR-011): `public_key` (SPKI DER, 44 bytes; se publica para verificar sin conexión), `private_key_ciphertext` (PKCS#8 cifrado con AES-256-GCM, AAD `ticket_signing_keys.private_key:{id}`), `key_version`, `status` (ACTIVE | RETIRED), `retired_at`. Índice único parcial: una ACTIVE por empresa; se crea al emitir el primer boleto. Trigger `ticket_signing_keys_guard`: solo se retira, una vez; no se borra. `yebo_backoffice` no la ve.
 
+### ticket_links (Fase 8.6b)
+Enlace público del boleto (P27): `ticket_id`, `token_hash` (SHA-256 del token de 256 bits; UNIQUE por empresa), `token_ciphertext` (el token cifrado con AES-256-GCM, ligado a su fila), `key_version`, `created_by_kind/id`, `revoked_at?`, `revoked_by_kind/id?`. Se crea al pedirlo. Índice único parcial `ticket_links_one_active`: uno vigente por boleto. Trigger `ticket_links_guard`: solo se revoca, una vez; no se borra. El vencimiento (30 días después de la llegada programada) se calcula al abrirlo. `yebo_backoffice` no la ve.
+
 ### luggage_charges
 `ticket_id`, `pieces`, `weight_kg`, `excess_weight_kg`, `amount`, `label_codes text[]`.
 

@@ -2,6 +2,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   ADULT_AGE,
+  DESK_SEARCH_LIMIT,
   INFANT_MAX_AGE,
   PASSENGER_FIELD_NAME,
   ageOn,
@@ -144,6 +145,30 @@ export class BookingsService {
         include: BOOKING_INCLUDE,
       });
       return { rows: await this.decorate(tx, rows), names: await this.stopNames(tx, [tripId]) };
+    });
+    return rows.map((r) => this.toBooking(r, names));
+  }
+
+  /** Reservas de un código o de un cliente (pasajero o infante), las más recientes primero (8.6b; P25). */
+  async find(
+    by:
+      { kind: 'TICKET'; code: string } | { kind: 'BOOKING'; code: string } | { kind: 'CUSTOMER'; id: string },
+  ): Promise<Booking[]> {
+    const where: Prisma.BookingWhereInput =
+      by.kind === 'BOOKING'
+        ? { code: by.code }
+        : by.kind === 'TICKET'
+          ? { items: { some: { tickets: { some: { code: by.code } } } } }
+          : { items: { some: { OR: [{ customerId: by.id }, { infant: { is: { customerId: by.id } } }] } } };
+    const { rows, names } = await this.db.transaction(async (tx) => {
+      const rows = await tx.booking.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: DESK_SEARCH_LIMIT,
+        include: BOOKING_INCLUDE,
+      });
+      const trips = [...new Set(rows.flatMap((r) => r.items.map((i) => i.tripId)))];
+      return { rows: await this.decorate(tx, rows), names: await this.stopNames(tx, trips) };
     });
     return rows.map((r) => this.toBooking(r, names));
   }

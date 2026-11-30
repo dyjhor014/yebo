@@ -10,7 +10,9 @@ import { LayoutDetail } from '@/components/layouts/layout-detail';
 import { LayoutsView } from '@/components/layouts/layouts-view';
 import { LocationsView } from '@/components/locations/locations-view';
 import { BookingSettingsView } from '@/components/sales/booking-settings-view';
+import { BookingsView } from '@/components/sales/bookings-view';
 import { SellView } from '@/components/sales/sell-view';
+import { TicketsView } from '@/components/ticket/tickets-view';
 import { RoutesView } from '@/components/routes/routes-view';
 import { SchedulesView } from '@/components/trips/schedules-view';
 import { TripDetail } from '@/components/trips/trip-detail';
@@ -145,6 +147,28 @@ export function SellSection() {
     <Guard permission="bookings.manage">
       <PassengersModule>
         <SellView />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Reservas y boletos (Fase 8.6b): buscar, reimprimir, cambiar y anular. */
+export function BookingsSection() {
+  return (
+    <Guard permission="bookings.manage">
+      <PassengersModule>
+        <BookingsView />
+      </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Boletos de una reserva (Fase 8.6b): digital, PDF A4 y térmicas, y el enlace del pasajero. */
+export function TicketsSection() {
+  return (
+    <Guard permission="bookings.manage">
+      <PassengersModule>
+        <TicketsView />
       </PassengersModule>
     </Guard>
   );
