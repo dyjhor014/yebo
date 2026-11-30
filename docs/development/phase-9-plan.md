@@ -1,0 +1,93 @@
+# Fase 9 · Encomiendas y logística (plan)
+
+- **Estado:** ✅ Decisiones F9-Q1 a F9-Q15 **aprobadas** por el responsable el 2026-11-30, tal como se recomendaron («aprobado, continua»). Etapa 9.1 autorizada el mismo día. Ninguna otra etapa empieza sin autorización.
+- **Rama:** `fase-9/plan`, desde el cierre de la Fase 8 (`18de058`, PR #14). Local, sin push.
+- **Criterio de aceptación** ([roadmap](roadmap.md)): «Tenant solo de encomiendas operativo; PIN de 4 dígitos según la regla de negocio».
+- **Indicación del responsable (2026-11-19):** encomiendas y carga se cobran por peso, por volumen o por ambos; lo decide cada empresa.
+
+## Lo que ya está decidido en la arquitectura
+
+| Fuente | Decisión |
+|---|---|
+| [shipments.md](../modules/shipments.md) §1, ADR-017, D10 y D11 | **PIN de entrega:** la empresa decide si lo exige en todas; 4 dígitos (texto, con ceros iniciales) elegidos por el remitente, nunca generados; regla fijada al recibir; Argon2id sobre HMAC con *pepper* fuera de la base; 5 intentos (de 3 a 10) y bloqueo; reemplazo solo por el remitente, con `shipments.pin.reset`; **entrega excepcional** apagada por defecto, con doble autorización; requiere conexión; el PIN no sale en respuestas, registros, avisos ni impresos |
+| main-flows F3 y F4 | Recepción y entrega. Traslados entre almacenes por **paquete**, con conciliación (recibido, dañado, faltante o sobrante). Si van en un viaje, ocupan peso y volumen de la bodega por tramo |
+| data-dictionary §9 | `rate_tables` versionadas (`charge_basis`, factor volumétrico configurable), `shipments`, `shipment_parties`, `shipment_packages`, `shipment_quotes`, secretos, intentos, reemplazos, autorizaciones, confirmaciones, traslados y `tracking_events` |
+| multitenancy §5 | Registrar: `NEW_COMMERCIAL`. Trasladar, recibir y **entregar**: `FULFILL` (también con la empresa suspendida). Cobrar un saldo: `AFTER_SALES` |
+| capacity-and-inventory, ejemplo F | Traslado en viaje: todas las dimensiones a la vez, todo o nada |
+| Fase 6 (F6-Q7) | Los almacenes se pospusieron a esta fase. Las sucursales ya dicen si son punto de recojo o de recepción |
+
+**Fuera por el roadmap:** carga y maquinaria (10), caja y comprobantes electrónicos (11), avisos por correo o WhatsApp (12), portal del cliente (13) y operación sin conexión (14).
+
+## Qué encontré en el código
+
+| Hallazgo | Efecto |
+|---|---|
+| Registrar la **salida y la llegada** de un viaje está en el embarque, que exige el módulo `PASSENGERS` | **Bloquea el criterio:** una empresa solo de encomiendas no puede despachar sus viajes. F9-Q12 |
+| `sale_lines` solo admite pasajes (CHECK) y `SalesService` solo confirma con el **pago completo** | Hace falta el origen `shipment_id`. El pago en destino es una decisión: F9-Q4 |
+| El catálogo de tarifas (`fares`) es precio por unidad | Las encomiendas usan su propio tarifario (`rate_tables`) |
+| El catálogo del plan ya tiene `PARCELS`, los planos ya tienen bodega con kg y m³, y el motor ya ocupa cupos por tramo | Se reutilizan sin cambios |
+| Rutas, flota, sucursales, viajes y clientes no exigen `PASSENGERS` | Disponibles para la empresa solo de encomiendas; se comprueba en el criterio |
+
+## Etapas propuestas
+
+| Etapa | Contenido | Verificación |
+|---|---|---|
+| **9.1 · Tarifario** | `rate_tables` con versiones, categorías de mercancía, cálculo (peso, volumen, el mayor, la suma, por bulto, fijo) y cotización con su desglose congelado | Unitarias del cálculo con cifras a mano; integración: versiones inmutables, vigencia, aislamiento |
+| **9.2 · Recepción** | `shipments`, remitente y destinatario (clientes cifrados), bultos con su etiqueta, valor declarado, cobro y **PIN**. `Idempotency-Key` | Integración: PIN exigido, rechazado cuando no se exige, hash con *pepper*, nada en claro; cobro y cotización congelada |
+| **9.3 · Almacenes y traslados** | `warehouses`, traslados por bulto, con o sin viaje; capacidad de la bodega por tramo; conciliación e incidencias | Integración: un bulto en un solo traslado abierto, 50 a la vez por la última capacidad, faltantes y dañados |
+| **9.4 · Entrega** | Con PIN o documento, bloqueo, reemplazo, entrega excepcional con sus aprobaciones, evidencia, devolución y saldo en destino | Integración: intentos en paralelo que no se escapan, bloqueo, cuatro ojos, una sola entrega bajo concurrencia |
+| **9.5 · Seguimiento** | `tracking_events` (solo se agregan) y consulta pública con el código, sin datos personales | Integración: proyección sin datos internos, límite por dirección, códigos no adivinables |
+| **9.6 · Pantallas** | **Maqueta y revisión con Impeccable antes del código.** Tarifario, recepción en mostrador, traslados con escaneo en el celular, entrega, excepciones, etiqueta y comprobante, y seguimiento público | E2E con axe, teclado, modo oscuro y celular |
+| **9.7 · Cierre** | Criterio: una empresa **solo con `PARCELS`**, de la recepción a la entrega con PIN, por la API y con las pantallas; `phase-9-results.md` | Criterio en la CI y en el E2E |
+
+Cada etapa con migración documenta su reversión y se aplica a `yebo_dev` solo con aprobación y copia previa.
+
+## Decisiones (aprobadas el 2026-11-30)
+
+| Id | Pregunta | Recomendación | Alternativas |
+|---|---|---|---|
+| **F9-Q1** | Cómo se cobra | La empresa elige en cada tarifario: **peso, volumen, el mayor de los dos (peso volumétrico), la suma, por bulto o monto fijo**, con cargo mínimo y redondeo. Por par origen–destino y, si quiere, por categoría y rangos | Un solo criterio por empresa |
+| **F9-Q2** | Factor volumétrico | **Sin valor por defecto impuesto:** la empresa lo escribe (cm³ por kg) al elegir ese criterio; queda en la versión del tarifario | Proponer 5000 o 6000 |
+| **F9-Q3** | Fórmulas libres (`formula_ast`) | **No en esta fase:** los seis criterios cubren lo pedido y se prueban mejor. El campo queda previsto | Incluirlas ya |
+| **F9-Q4** | Quién paga | **En origen o en destino**, si la empresa permite lo segundo. En destino, la encomienda no se entrega sin cobrar. Pago completo en un solo momento, sin parcialidades. Registrado como en la Fase 8, sin caja | Solo en origen, y el pago en destino con la caja (Fase 11) |
+| **F9-Q5** | Datos de remitente y destinatario | **Remitente:** nombres, documento y teléfono. **Destinatario:** nombres y documento (lo exige la entrega), teléfono. También **RUC** para empresas (tipo de documento nuevo). Cifrados y con índice ciego, como en la Fase 8; *snapshot* en el envío | Documento del destinatario opcional si hay PIN |
+| **F9-Q6** | Sucursal o puerta | **Entrega en sucursal** en esta fase. El reparto a domicilio (`OUT_FOR_DELIVERY`) queda previsto en los estados, sin pantallas | Incluir el reparto |
+| **F9-Q7** | Almacenes | **Uno por sucursal, creado solo**, más los que la empresa agregue. Sin ubicaciones internas (estantes) | Con estantes (`warehouse_bins`) |
+| **F9-Q8** | Traslado sin viaje | **Permitido** (camión propio o tercero, con su descripción), y con viaje ocupa la bodega. Un traslado que no cabe se rechaza entero | Solo en viajes |
+| **F9-Q9** | Código del envío y de los bultos | Seguimiento al azar con dígito verificador (`YE-XXXXX-XXXXX`); bulto `…-01`. Etiqueta con **QR** (la librería ya instalada), térmica y A4. El QR lleva solo el código | Código de barras, que exige otra librería |
+| **F9-Q10** | Qué muestra el seguimiento público | Solo con el código: **estado, ciudades, fechas y si requiere clave**. Sin nombres, documentos, contenido, valor ni sucursal exacta hasta que esté lista para recoger | Pedir además el documento |
+| **F9-Q11** | Entrega sin PIN obligatorio | Documento del destinatario comparado con el registrado; si recoge **otra persona**, solo con autorización del remitente registrada antes | Cualquiera con el código |
+| **F9-Q12** | Salida y llegada de los viajes | Permitirlas con `PASSENGERS` **o** `PARCELS`, sin cambiar sus reglas ni permisos. Registrar la salida del viaje despacha sus traslados | Un registro aparte para las encomiendas |
+| **F9-Q13** | Valor declarado, pérdida y daño | Se registra el valor declarado y la **incidencia** (faltante, dañado o perdido) con evidencia. **El sistema no calcula ni promete indemnizaciones**; la segunda autorización de la entrega excepcional usa el valor declarado, con un monto que fija la empresa | Calcular la indemnización |
+| **F9-Q14** | Encomiendas no recogidas | Aviso en el panel a los días que fije la empresa (sin valor impuesto) y devolución al remitente registrada a mano. Sin remates, destrucción ni cargos automáticos | Cargo de almacenaje (con la caja) |
+| **F9-Q15** | Mercancía prohibida | Lista de **categorías no aceptadas** de cada empresa y declaración del remitente al recibir. Los artículos concretos los define la empresa con su asesor | Lista fija de YEBO |
+
+### Pendientes que llegan a esta fase
+
+- **Textos legales (P5):** el documento del responsable. La recepción necesitará además el texto de la **declaración del remitente** (F9-Q15).
+- **Equipo real (P40):** la cámara del celular, que también usará el escaneo de bultos.
+- **Agencias externas:** reciben encomiendas por su canal, como los pasajes; su acceso propio llega en la Fase 13.
+
+## Normativa: lo revisado y lo que falta confirmar
+
+> **No es asesoría legal.** Búsqueda del 2026-11-30 en fuentes públicas. A diferencia de la Fase 8, **no se pudo leer el texto** de las normas principales: no se usan como reglas del sistema hasta que un asesor las confirme.
+
+| Tema | Lo encontrado | Falta |
+|---|---|---|
+| **Servicio postal** | Existe el [Reglamento de Servicios y Concesiones Postales (DS 032-1993-TCC)](https://www.gob.pe/institucion/mtc/normas-legales/10004-032-1993-tcc) y un [compendio del MTC](https://www.gob.pe/institucion/mtc/colecciones/281-normas-legales-servicios-postales-dgppc) | Si la empresa necesita **concesión postal** para encomiendas, y qué datos le exige |
+| **Indemnización** | Se cita un cuadro de montos (RD 001-2006-MTC/19) en resoluciones de Indecopi; hay casos en los que se ordenó devolver la encomienda o su valor ([vLex](https://vlex.com.pe/vid/637569585)) | Montos vigentes y efecto del valor declarado (F9-Q13) |
+| **Entrega a un tercero** | [LP Derecho](https://lpderecho.pe/sancionan-a-empresa-de-transportes-por-entregar-encomienda-a-tercero-que-no-era-destinatario-resolucion-1381-2014-spc-indecopi/) titula que Indecopi sancionó a una empresa por entregar a quien no era el destinatario (Res. 1381-2014/SPC). No se pudo abrir el texto | Leerla. Va en el sentido de F9-Q11 |
+| **No recogidas** | [Condiciones de una empresa](https://www.emtrafesa.pe/portal/index.php/terminos-y-condiciones/) citan la RM 572-2008-MTC/03 y 30 días para considerarlas «rezagadas». Es un contrato privado | El plazo legal (F9-Q14) |
+| **Guía de remisión** | [RS 108-2026/SUNAT](https://elperuano.pe/noticia/296997-sunat-actualiza-las-reglas-para-el-traslado-de-bienes-conozca-los-cambios) cambió reglas de la guía electrónica. La nota leída **no menciona encomiendas** | Qué guía y qué comprobante lleva una encomienda, con el contador (Fase 11) |
+
+## Pruebas previstas
+
+- **PIN:** ceros iniciales, formato, nunca en respuestas (esquema OpenAPI), registros ni base; 20 intentos en paralelo cuentan todos; bloqueado, ni el correcto entrega; copiar el hash a otra fila no sirve.
+- **Concurrencia:** el mismo bulto en dos traslados, la última capacidad de la bodega y dos entregas a la vez.
+- **Privacidad:** documentos y teléfonos cifrados; seguimiento público sin datos personales; aislamiento entre empresas.
+- **Criterio:** una empresa sin `PASSENGERS`, de la configuración a la entrega; y los pasajes, en verde sin cambios.
+- **Regresión completa y mutaciones** en cada etapa.
+
+## Estado
+
+- Plan aprobado el 2026-11-30. 9.1 (tarifario) autorizada.
