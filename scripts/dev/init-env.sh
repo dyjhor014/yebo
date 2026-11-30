@@ -74,6 +74,11 @@ add_missing_phase41() {
     printf 'BLIND_INDEX_KEY=%s\n' "$(openssl rand -base64 32)" >> "$API_ENV"
     echo "Añadida BLIND_INDEX_KEY a apps/api/.env."
   fi
+  # Fase 9.2: pepper del PIN de entrega de las encomiendas.
+  if [[ -f "$API_ENV" ]] && ! grep -q '^DELIVERY_PIN_PEPPER=' "$API_ENV"; then
+    printf 'DELIVERY_PIN_PEPPER=%s\nDELIVERY_PIN_PEPPER_VERSION=1\n' "$(openssl rand -base64 32)" >> "$API_ENV"
+    echo "Añadida DELIVERY_PIN_PEPPER a apps/api/.env."
+  fi
 }
 
 # Fase 4.4: rol yebo_metering (F4-Q2), jobs de medición.
@@ -152,6 +157,7 @@ sed -e "s|^PG_OWNER_PASSWORD=.*|PG_OWNER_PASSWORD=$PG_OWNER_PASSWORD|" \
     -e "s|^PG_METERING_PASSWORD=.*|PG_METERING_PASSWORD=$PG_METERING_PASSWORD|" \
     -e "s|^FIELD_ENCRYPTION_KEY=.*|FIELD_ENCRYPTION_KEY=$(openssl rand -base64 32)|" \
     -e "s|^BLIND_INDEX_KEY=.*|BLIND_INDEX_KEY=$(openssl rand -base64 32)|" \
+    -e "s|^DELIVERY_PIN_PEPPER=.*|DELIVERY_PIN_PEPPER=$(openssl rand -base64 32)|" \
     -e "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=$REDIS_PASSWORD|" \
     -e "s|^S3_ACCESS_KEY_ID=.*|S3_ACCESS_KEY_ID=$S3_ACCESS_KEY_ID|" \
     -e "s|^S3_SECRET_ACCESS_KEY=.*|S3_SECRET_ACCESS_KEY=$S3_SECRET_ACCESS_KEY|" \

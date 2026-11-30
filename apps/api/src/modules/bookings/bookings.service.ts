@@ -17,18 +17,17 @@ import {
   type TicketSummary,
   type PassengerOptionalField,
 } from '@yebo/contracts';
-import { ClsService } from 'nestjs-cls';
 import { z } from 'zod';
 import { FieldEncryption } from '../../common/crypto/field-encryption';
 import { AppError } from '../../common/errors/app-error';
+import { stableJson } from '../../common/stable-json';
 import { Prisma } from '../../generated/prisma/client';
-import type { RequestContextStore } from '../../infrastructure/context/request-context';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
-import { EffectiveModulesService } from '../access/effective-modules.service';
 import { PermissionService } from '../access/permission.service';
 import { CustomersService } from '../customers/customers.service';
 import { FleetContext } from '../fleet/fleet-context';
 import { InventoryService, type HolderDemand } from '../inventory/inventory.service';
+import { SalesChannelAccess } from '../sales/sales-channel-access.service';
 import { SalesService } from '../sales/sales.service';
 import { TicketsService } from '../tickets/tickets.service';
 import { BookingExpiryService } from './booking-expiry.service';
@@ -92,12 +91,11 @@ type Planned = {
 export class BookingsService {
   constructor(
     private readonly db: TenantDbService,
-    private readonly cls: ClsService<RequestContextStore>,
     private readonly ctx: FleetContext,
     private readonly inventory: InventoryService,
     private readonly customers: CustomersService,
     private readonly crypto: FieldEncryption,
-    private readonly modules: EffectiveModulesService,
+    private readonly channels: SalesChannelAccess,
     private readonly expiry: BookingExpiryService,
     private readonly sales: SalesService,
     private readonly tickets: TicketsService,
@@ -617,41 +615,9 @@ export class BookingsService {
     return age;
   }
 
-  /**
-   * El canal de la venta (F8-Q2): activo; un mostrador, solo si la persona trabaja en su sucursal (F6-Q4); una agencia,
-   * con el módulo AGENCIES y la agencia sin archivar.
-   */
-  async loadChannel(tx: Tx, channelId: string) {
-    const channel = await tx.salesChannel.findFirst({
-      where: { id: channelId },
-      select: {
-        id: true,
-        kind: true,
-        isActive: true,
-        branchId: true,
-        agency: { select: { archivedAt: true } },
-      },
-    });
-    if (!channel) throw invalid('Ese canal de venta no es de la empresa');
-    if (!channel.isActive) throw conflict('Ese canal de venta está inactivo');
-    if (channel.kind === 'EXTERNAL_AGENCY') {
-      if (!(await this.modules.current()).has('AGENCIES')) {
-        throw new AppError('MODULE_NOT_ENABLED', 'La empresa no tiene habilitado el módulo de agencias', 403);
-      }
-      if (!channel.agency || channel.agency.archivedAt)
-        throw conflict('La agencia de ese canal está archivada');
-    }
-    const principal = this.cls.get('principal');
-    if (channel.kind === 'COUNTER' && channel.branchId && principal) {
-      const scopes = await tx.membershipBranchScope.findMany({
-        where: { membershipId: principal.membershipId },
-        select: { branchId: true },
-      });
-      if (scopes.length > 0 && !scopes.some((s) => s.branchId === channel.branchId)) {
-        throw new AppError('FORBIDDEN', 'No vendes en la sucursal de ese mostrador', 403);
-      }
-    }
-    return channel;
+  /** El canal de la venta, con sus reglas (F8-Q2). */
+  loadChannel(tx: Tx, channelId: string) {
+    return this.channels.load(tx, channelId);
   }
 
   async findKey(tx: Tx, key: string, scope = IDEMPOTENCY_SCOPE) {
@@ -816,16 +782,4 @@ export class BookingsService {
 
 export function bookingCode(): string {
   return Array.from({ length: 8 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
-}
-
-/** JSON con las claves ordenadas: la misma petición da siempre el mismo hash. */
-export function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
 }

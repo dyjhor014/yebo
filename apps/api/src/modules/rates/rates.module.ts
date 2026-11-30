@@ -10,6 +10,6 @@ import { RatesService } from './rates.service';
   imports: [PermissionsModule],
   controllers: [RatesController],
   providers: [RatesService, GoodsCategoriesService, FleetContext],
-  exports: [RatesService],
+  exports: [RatesService, GoodsCategoriesService],
 })
 export class RatesModule {}

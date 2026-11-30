@@ -1,6 +1,6 @@
 # Fase 9 · Encomiendas y logística (plan)
 
-- **Estado:** ✅ Decisiones F9-Q1 a F9-Q15 **aprobadas** por el responsable el 2026-11-30, tal como se recomendaron («aprobado, continua»). Etapa 9.1 autorizada el mismo día. Ninguna otra etapa empieza sin autorización.
+- **Estado:** ✅ Decisiones F9-Q1 a F9-Q15 **aprobadas** por el responsable el 2026-11-30, tal como se recomendaron («aprobado, continua»). Etapa 9.1 autorizada el mismo día. 9.2 (P49) y 9.3 (P54) autorizadas. Ninguna otra etapa empieza sin autorización.
 - **Rama:** `fase-9/plan`, desde el cierre de la Fase 8 (`18de058`, PR #14). Local, sin push.
 - **Criterio de aceptación** ([roadmap](roadmap.md)): «Tenant solo de encomiendas operativo; PIN de 4 dígitos según la regla de negocio».
 - **Indicación del responsable (2026-11-19):** encomiendas y carga se cobran por peso, por volumen o por ambos; lo decide cada empresa.
@@ -116,7 +116,37 @@ Autorizada el 2026-11-30. Solo API: las pantallas llegan en la 9.6.
 - **Regresión completa:** integración 590, E2E 108 (+3 opcionales), unitarias API 163, contratos 90, web 60 y plataforma 18; lint, tipos y formato en verde.
 - **Corregido en la revisión final:** un número de versión que no cabe en la base (`…/versions/99999999999`) daba 500; ahora 404, con su prueba. Es posterior a la regresión de integración: después se repitió `rates.int-spec` (10 de 10).
 
+## Etapa 9.2 · Recepción: aprobada
+
+Autorizada el 2026-11-30 (P49). Solo API: las pantallas llegan en la 9.6.
+
+| Tema | Decisión |
+|---|---|
+| Módulo | `shipments`, con `PARCELS`. Permisos nuevos (plantilla Administrador): **`shipments.receive`**, **`shipments.read`** y **`shipments.configure`**. Ver completos el documento o el teléfono exige además `customers.pii.read` y deja una fila por campo |
+| Trayecto | De una sucursal que recibe a otra de recojo, en ubicaciones distintas. Por el mostrador de la sucursal (con el ámbito de la persona) o por una agencia externa. Nunca en línea |
+| Precio (F9-Q1) | Lo calcula el servidor con la versión vigente hoy y se **congela** con su desglose. Va el total que vio el remitente: si ya no es el mismo, 409 |
+| Cobro (F9-Q4) | En origen: venta con el pago completo, en la misma transacción. En destino, solo si la empresa lo permite (apagado por defecto): queda sin venta y se cobrará al entregar (9.4). Sin descuentos |
+| Partes (F9-Q5) | Remitente y destinatario: documento, nombres (o razón social, con RUC) y teléfono, los dos obligatorios. Documento y teléfono cifrados; se busca por documento con índice ciego |
+| PIN (§1 de shipments.md) | Regla fijada al recibir. Argon2id sobre HMAC con *pepper* (**`DELIVERY_PIN_PEPPER`**, nueva variable, obligatoria en la API; rotable). `yebo_app` escribe el hash y **todavía no puede leerlo**. Intentos configurables de 3 a 10 |
+| Idempotencia | `Idempotency-Key` obligatoria. La huella guardada es un HMAC con el *pepper*: con un SHA-256, la base habría permitido probar los 10 000 PIN |
+| Código (F9-Q9) | `YE-XXXXX-XXXXX`: 9 caracteres al azar y un verificador que detecta un carácter cambiado y casi todo intercambio de vecinos. Bulto: `…-01` |
+| Declaración (F9-Q15) | Obligatoria, con la versión del texto aceptado. El texto es **provisional** hasta el del asesor (P5) |
+| Base de datos | Migración `20261202010000_fase9_2_shipments` (reversión en su cabecera, comprobada en una transacción revertida): 5 tablas con RLS forzado; lo recibido no cambia ni se borra; al cerrar la transacción se comprueba que estén las dos partes, todos los bultos, la cotización con el mismo total, la clave si y solo si la regla la exige y, en origen, su venta. Aplicada a `yebo_dev` el 2026-11-30 con copia previa |
+| Cambios en lo anterior | Las reglas del canal de venta pasan a `SalesChannelAccess` (capa de ventas), sin cambios, para pasajes y encomiendas. `sale_lines` admite el envío; su línea es por el total. `personal_data_access_logs` admite una parte de un envío |
+
+**Diferencias con el plan y el diccionario (aprobadas):**
+- **Las partes no son clientes (P52).** El plan decía «clientes cifrados», pero un cliente exige sexo y nacionalidad (Fase 8, para el manifiesto), que una encomienda no necesita. Se guarda la copia cifrada en el envío, sin crear clientes: menos datos personales.
+- **Anular una recepción equivocada** no está en el plan: se propone en la 9.4, con la devolución (P53).
+- `tracking_events` llega en la 9.5 y el estado por bulto en la 9.3. El código del bulto se deriva, no se guarda.
+
+**Pruebas:**
+- **Unitarias:** `shipments.spec` (6, contrato) y `delivery-pin-hasher.spec` (5).
+- **Integración `shipments.int-spec` (12), con una empresa solo de encomiendas:** cobro en origen y destino, 14 rechazos sin rastro, PIN, 10 recepciones a la vez con la misma clave, búsqueda, revelación, reglas de la base, el PIN ausente de toda respuesta de la OpenAPI, agencia, permisos, módulo y estados.
+- **Mutaciones detectadas: 49 de 49** (25 de la API, 3 del hash, 6 del contrato y 15 de la base). Una del verificador sobrevivió al principio: se agregó la prueba de intercambios.
+- **Regresión completa:** integración 602, E2E 108 (+3 opcionales), unitarias API 168, contratos 96, web 60 y plataforma 18; lint, tipos y formato en verde.
+
 ## Estado
 
 - Plan aprobado el 2026-11-30 (commit `50a080a`).
-- 9.1 aprobada el 2026-11-30 («aprobado todo, continua»): P45 (commit), P46 (migración a `yebo_dev` con copia previa), P47 (el mayor, bulto por bulto), P48 (monto fijo por línea) y P49 (9.2 autorizada). Ninguna otra etapa empieza sin autorización.
+- 9.1 aprobada el 2026-11-30 («aprobado todo, continua»), commit `6649ba6`: P45 (commit), P46 (migración a `yebo_dev` con copia previa), P47 (el mayor, bulto por bulto), P48 (monto fijo por línea) y P49 (9.2 autorizada).
+- 9.2 aprobada el 2026-11-30 («aprobado todo, continua»): P50 (commit), P51 (migración a `yebo_dev` con copia previa), P52 (copia cifrada, sin crear clientes), P53 (anular una recepción, en la 9.4) y P54 (9.3 autorizada). Ninguna otra etapa empieza sin autorización.

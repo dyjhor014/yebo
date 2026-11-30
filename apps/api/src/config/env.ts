@@ -128,6 +128,16 @@ export const EnvSchema = z
       .string()
       .refine((v) => Buffer.from(v, 'base64').length === 32, 'debe ser una clave de 32 bytes en base64')
       .optional(),
+    /**
+     * Pepper del PIN de entrega (Fase 9.2; shipments.md §1.2): 32 bytes en base64, fuera de la base. Al rotarlo, sube la
+     * versión y el anterior pasa a la lista (JSON [{"version":1,"key":"…"}]) mientras queden encomiendas con él.
+     */
+    DELIVERY_PIN_PEPPER: z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'debe ser una clave de 32 bytes en base64')
+      .optional(),
+    DELIVERY_PIN_PEPPER_VERSION: z.coerce.number().int().min(1).max(32767).default(1),
+    DELIVERY_PIN_PREVIOUS_PEPPERS: z.string().default('[]'),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.LOG_PRETTY) {

@@ -169,6 +169,18 @@ export const PERMISSION_CATALOG = {
     sensitive: false,
     description: 'Gestionar los tarifarios de encomiendas y las categorías de mercancía',
   },
+  // Fase 9.2: recepción de encomiendas (módulo PARCELS).
+  'shipments.receive': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Cotizar y recibir encomiendas, con su cobro y su clave de entrega',
+  },
+  'shipments.read': { module: 'PARCELS', sensitive: false, description: 'Buscar y ver las encomiendas' },
+  'shipments.configure': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Configurar la clave de entrega y el pago en destino de las encomiendas',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;
