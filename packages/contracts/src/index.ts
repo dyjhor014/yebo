@@ -31,4 +31,5 @@ export * from './desk';
 export * from './rates';
 export * from './shipments';
 export * from './transfers';
+export * from './tracking';
 export * from './deliveries';

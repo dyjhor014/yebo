@@ -85,6 +85,7 @@ model Tenant {
   fileAssets             FileAsset[]
   locations              Location[]
   branches               Branch[]
+  tracking               TrackingEvent[]
   salesChannels          SalesChannel[]
   agencies               Agency[]
   vehicleTypes           VehicleType[]
@@ -1415,14 +1416,15 @@ model Location {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant     Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  kind       LocationKind @relation(fields: [kindCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  kind       LocationKind    @relation(fields: [kindCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
   branches   Branch[]
+  tracking   TrackingEvent[]
   routeStops RouteStop[]
-  faresFrom  Fare[]       @relation("FareOrigin")
-  faresTo    Fare[]       @relation("FareDestination")
-  ratesFrom  RateRule[]   @relation("RateOrigin")
-  ratesTo    RateRule[]   @relation("RateDestination")
+  faresFrom  Fare[]          @relation("FareOrigin")
+  faresTo    Fare[]          @relation("FareDestination")
+  ratesFrom  RateRule[]      @relation("RateOrigin")
+  ratesTo    RateRule[]      @relation("RateDestination")
   tripStops  TripStop[]
   warehouses Warehouse[]
 
@@ -3466,6 +3468,7 @@ model Shipment {
   deliveries     DeliveryConfirmation[]
   evidence       ShipmentEvidence[]
   cancellation   ShipmentCancellation?
+  tracking       TrackingEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -3523,6 +3526,7 @@ model ShipmentPackage {
   warehouse     Warehouse?             @relation(fields: [tenantId, currentWarehouseId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   transferItems ShipmentTransferItem[]
   incidents     ShipmentIncident[]
+  tracking      TrackingEvent[]
   delivery      DeliveryConfirmation?  @relation(fields: [tenantId, deliveryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([tenantId, id])
@@ -3654,6 +3658,7 @@ model Warehouse {
   branch       Branch?            @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   location     Location?          @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   packages     ShipmentPackage[]
+  tracking     TrackingEvent[]
   transfersOut ShipmentTransfer[] @relation("TransferOrigin")
   transfersIn  ShipmentTransfer[] @relation("TransferDestination")
 
@@ -4012,4 +4017,37 @@ model ShipmentCancellation {
   @@unique([tenantId, id])
   @@unique([tenantId, shipmentId])
   @@map("shipment_cancellations")
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fase 9.5 · Seguimiento (data-dictionary §9; F9-Q10)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Cada cambio de estado de un envío o de uno de sus bultos. Lo escriben los triggers; solo se agrega.
+model TrackingEvent {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  tenantId       String          @map("tenant_id") @db.Uuid
+  shipmentId     String          @map("shipment_id") @db.Uuid
+  /// Orden dentro del envío.
+  seq            Int
+  /// Nulo: el evento es del envío.
+  packageId      String?         @map("package_id") @db.Uuid
+  shipmentStatus ShipmentStatus? @map("shipment_status")
+  packageStatus  PackageStatus?  @map("package_status")
+  warehouseId    String?         @map("warehouse_id") @db.Uuid
+  locationId     String?         @map("location_id") @db.Uuid
+  occurredAt     DateTime        @map("occurred_at") @db.Timestamptz(6)
+
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipment  Shipment         @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  package   ShipmentPackage? @relation(fields: [tenantId, packageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  warehouse Warehouse?       @relation(fields: [tenantId, warehouseId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  location  Location?        @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, shipmentId, seq])
+  @@index([tenantId, packageId])
+  @@index([tenantId, warehouseId])
+  @@index([tenantId, locationId])
+  @@map("tracking_events")
 }

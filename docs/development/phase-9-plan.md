@@ -217,7 +217,7 @@ Autorizada el 2026-11-30 (P63). Solo API: las pantallas llegan en la 9.6.
 | No recogidas (F9-Q14) | La empresa fija los días (apagado por defecto). Lista por sucursal, de la que más espera a la que menos. Sin cargos |
 | Reporte | Cada entrega excepcional, con su motivo, quién la pidió y quiénes la aprobaron; por fechas (hasta 92 días) y sucursal |
 | Empresa suspendida | Se entrega, se devuelve y se anula |
-| Base de datos | Migración `20261205010000_fase9_4b_exceptions` (reversión en su cabecera, comprobada con datos vacíos en una transacción revertida, salvo los permisos): 2 tablas con RLS forzado; la clave queda `VOIDED` solo con una entrega excepcional, una devolución o una anulación; la entrega excepcional consume su pedido; lo devuelto o anulado no se cobra ni cambia. **Sin aplicar a `yebo_dev`** |
+| Base de datos | Migración `20261205010000_fase9_4b_exceptions` (reversión en su cabecera, comprobada con datos vacíos en una transacción revertida, salvo los permisos): 2 tablas con RLS forzado; la clave queda `VOIDED` solo con una entrega excepcional, una devolución o una anulación; la entrega excepcional consume su pedido; lo devuelto o anulado no se cobra ni cambia. Aplicada a `yebo_dev` el 2026-11-30 con copia previa |
 | Cambios en lo anterior | El código de la foto de las inspecciones (7.E1) pasa a `common/images`, sin cambios. Aprobar un reemplazo no aprueba una entrega excepcional, ni al revés |
 
 **Diferencias con shipments.md:** el aviso al remitente llega con las notificaciones (Fase 12). Se registra la IP de quien pide y aprueba, no el dispositivo (todavía no existe). La activación queda como ajuste de la empresa, sin registro de quién la cambió: la auditoría de la empresa no existe aún.
@@ -228,7 +228,36 @@ Autorizada el 2026-11-30 (P63). Solo API: las pantallas llegan en la 9.6.
 - **Mutaciones detectadas: 99 de 100** (66 de 67 de la API y 33 de 33 de la base). La otra es equivalente: el reporte ya descarta lo que no tiene pedido. Veintiuna sobrevivieron al principio y se cubrieron con pruebas nuevas.
 - **En verde:** lint, tipos, formato y unitarias (API 168, contratos 104, web 60 y plataforma 18).
 - **Regresión de integración:** 632 en verde (2026-11-30).
-- **E2E: pendiente.** La etapa no toca pantallas; compilarlas descuadra el modo HTTPS mientras `yebo_dev` no tenga la migración. Se corre al migrar.
+- **E2E:** 108 (+3 opcionales), en verde, ya con su migración en `yebo_dev`.
+
+## Etapa 9.5 · Seguimiento: aprobada
+
+Autorizada el 2026-11-30 (P68). Solo API: la página pública y la consulta del panel llegan en la 9.6.
+
+| Tema | Decisión |
+|---|---|
+| Historial | `tracking_events`: cada cambio de estado del envío y de cada bulto, con su almacén, ciudad y hora. **Lo escriben los triggers** en la misma transacción del cambio: no hay camino que lo omita, ni forma de escribirlo a mano, cambiarlo o borrarlo |
+| Hora | La del registro. Si la salida de un viaje se registra tarde, el evento lleva la hora en que se registró |
+| Interno | `GET shipments/{id}/tracking`, con `shipments.read` |
+| Público (F9-Q10) | `POST public/tracking`, en el dominio de la empresa, **solo con el código** (va en el cuerpo: no queda en los registros de direcciones). Estado, ciudades, fechas y si lleva clave. La sucursal, su dirección y teléfonos, **solo mientras está lista para recoger** |
+| Nunca | Nombres, documentos, teléfonos, contenido, valor, precio ni bultos. Se seleccionan columnas explícitas: no salen de la base |
+| Estados públicos | Faltante o pérdida: «en revisión», sin detalle ni ciudad. Llegó una parte: «en almacén». Volver al origen no es otra recepción |
+| Código | Como se escriba (mayúsculas, guiones o espacios). Mal escrito, de otra empresa o inexistente: la misma respuesta |
+| Freno | Por dirección: 60 consultas por minuto y 60 códigos incorrectos por hora (429) |
+| Empresa | Suspendida o en su periodo de cierre, se sigue consultando (multitenancy §5); cerrada, no |
+| Base de datos | Migración `20261206010000_fase9_5_tracking` (reversión en su cabecera, comprobada con datos en una transacción revertida): 1 tabla con RLS forzado. Las encomiendas ya recibidas empiezan con su recepción y su estado de hoy. Sin permisos nuevos. **Sin aplicar a `yebo_dev`** |
+
+**Diferencias con el diccionario:** sin `visibility` ni `public_code` (lo público se calcula del estado), sin `internal_note` ni autor (ya están en traslados, incidencias y entregas); la carga (`CARGO_*`) llega en la Fase 10.
+
+**Confirmado (P71):** el ajuste `public_tracking_show_recipient_initials` (encendido desde la Fase 4) permitía mostrar las iniciales del destinatario. F9-Q10, posterior, dice «sin nombres»: **no se muestran** y el ajuste queda sin uso.
+
+**Pruebas:**
+- **Unitarias `tracking.spec` (2).**
+- **Integración `tracking.int-spec` (6), con una empresa solo de encomiendas:** recorrido con escala, faltante, parcial, devuelta, anulada y de vuelta al origen; respuesta sin datos personales; códigos y frenos; reglas de la base, 6 recepciones a la vez, aislamiento, permisos y estados.
+- **Mutaciones detectadas: 27 de 31** (18 de 20 de la API y 9 de 11 de la base). Las otras cuatro no cambian el comportamiento: son una segunda defensa de lo que otra regla ya impide. Una quinta mostró código que sobraba, y se quitó.
+- **En verde:** lint, tipos, formato y unitarias (API 168, contratos 106, web 60 y plataforma 18).
+- **Regresión de integración:** 638 en verde (2026-12-01).
+- **E2E: pendiente**, al migrar (como en la 9.4b: no toca pantallas).
 
 ## Estado
 
@@ -238,3 +267,4 @@ Autorizada el 2026-11-30 (P63). Solo API: las pantallas llegan en la 9.6.
 - 9.3 aprobada el 2026-11-30 («aprobado, continua»; «deja esas pruebas para despues, continua»): P55 (commit) y P59 (9.4 autorizada). P57 (fotos, en la 9.4) y P58 (sin exigir la misma ubicación), como se recomendaron. Regresión y migración, con la 9.4a.
 - 9.4a aprobada el 2026-11-30 («aprobado todo, continua»): P60 (commit), P61 (regresión completa antes de migrar), P56 (migraciones 9.3 y 9.4a aplicadas a `yebo_dev`, con copia previa), P62 (documento además de la clave, por defecto) y P63 (9.4b autorizada).
 - 9.4b aprobada el 2026-11-30 («aprobado todo, continua»): P64 (commit), P65 (migración a `yebo_dev` con copia previa y E2E), P66 (se devuelve sin exigir el cobro pendiente), P67 (plazo de las fotos de documentos: consultarlo con el asesor, con P5, antes de producción) y P68 (9.5 autorizada).
+- 9.5 aprobada el 2026-12-01 («aprobado todo, continua»): P69 (commit), P70 (migración a `yebo_dev` con copia previa y E2E), P71 (el seguimiento público no muestra iniciales) y P72 (maqueta de la 9.6 autorizada, sin código).

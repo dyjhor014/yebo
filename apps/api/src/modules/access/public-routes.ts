@@ -18,6 +18,8 @@ export const PUBLIC_ROUTES: readonly string[] = [
   'GET /api/v1/public/assets/:assetId/favicon',
   // Boleto del pasajero (Fase 8.6b): su token secreto va en el cuerpo (en la página, en el fragmento #).
   'POST /api/v1/public/tickets',
+  // Seguimiento de una encomienda (Fase 9.5): solo con su código, sin datos personales.
+  'POST /api/v1/public/tracking',
   // Hub de cuentas (solo en AUTH_HUB_HOST; sesión de identidad propia).
   'GET /api/v1/hub/csrf',
   'GET /api/v1/hub/authorize',

@@ -102,6 +102,7 @@ const EXPECTED_TABLE_GRANTS = [
   'yebo_app ticket_links INSERT,SELECT',
   'yebo_app ticket_signing_keys INSERT,SELECT',
   'yebo_app tickets INSERT,SELECT',
+  'yebo_app tracking_events INSERT,SELECT',
   'yebo_app trip_blocks INSERT,SELECT',
   'yebo_app trip_capacity_pools DELETE,INSERT,SELECT',
   'yebo_app trip_pool_segment_usage DELETE,INSERT,SELECT',

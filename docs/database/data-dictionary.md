@@ -387,6 +387,8 @@ Historial de horas reales: `seq` (identidad), `trip_id`, `stop_seq`, `event` (AR
 ### tracking_events
 `subject_type enum SHIPMENT|PACKAGE|CARGO_ORDER|CARGO_ITEM`, `shipment_id?`, `package_id?`, `cargo_order_id?`, `cargo_item_id?` (CHECK coherente con `subject_type`), `type → catálogo`, `warehouse_id?`, `location_id?`, `transfer_id?`, `trip_id?`, `visibility enum PUBLIC|INTERNAL`, `public_code?` (mapeo a un texto público controlado), `internal_note?`, `membership_id?`, `occurred_at`, `recorded_at`, `offline_client_id?`. Append-only.
 
+> **Fase 9.5 (implementado, encomiendas):** `shipment_id`, `seq` (orden dentro del envío), `package_id?`, `shipment_status?` o `package_status?` (uno de los dos), `warehouse_id?`, `location_id?`, `occurred_at`. Lo escriben los triggers (`tracking_events_guard` rechaza toda inserción directa).
+
 ## 10. Carga
 
 ### cargo_orders / cargo_items / cargo_quotes / cargo_quote_lines

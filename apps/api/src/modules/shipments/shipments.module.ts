@@ -13,21 +13,31 @@ import { ShipmentEvidenceService } from './evidence.service';
 import { ExceptionsService } from './exceptions.service';
 import { DeliveriesController } from './http/deliveries.controller';
 import { ExceptionsController } from './http/exceptions.controller';
+import { PublicTrackingController } from './http/public-tracking.controller';
 import { ShipmentsController } from './http/shipments.controller';
+import { TrackingController } from './http/tracking.controller';
 import { TransfersController } from './http/transfers.controller';
 import { ShipmentPeople } from './shipment-people';
 import { ShipmentRecords } from './shipment-records';
 import { ShipmentsService } from './shipments.service';
+import { TrackingService } from './tracking.service';
 import { TransfersService } from './transfers.service';
 import { WarehousesService } from './warehouses.service';
 
 /**
- * Encomiendas (Fase 9.2 a 9.4, capa L3): usa el tarifario (9.1), las ventas (L2), el motor de inventario (bodega) y
+ * Encomiendas (Fase 9.2 a 9.5, capa L3): usa el tarifario (9.1), las ventas (L2), el motor de inventario (bodega) y
  * Argon2id del módulo de identidad. El viaje (boarding) usa TransfersService al registrar su salida.
  */
 @Module({
   imports: [PermissionsModule, IdentityModule, RatesModule, SalesModule, InventoryModule],
-  controllers: [ShipmentsController, TransfersController, DeliveriesController, ExceptionsController],
+  controllers: [
+    ShipmentsController,
+    TransfersController,
+    DeliveriesController,
+    ExceptionsController,
+    TrackingController,
+    PublicTrackingController,
+  ],
   providers: [
     ShipmentsService,
     DeliveriesService,
@@ -35,6 +45,7 @@ import { WarehousesService } from './warehouses.service';
     ShipmentEvidenceService,
     ShipmentPeople,
     ShipmentRecords,
+    TrackingService,
     TransfersService,
     WarehousesService,
     DeliveryPinHasher,
