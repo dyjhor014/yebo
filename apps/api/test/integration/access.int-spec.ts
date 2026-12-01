@@ -57,6 +57,7 @@ const LATER_SEEDS = [
   resolve(__dirname, '../../prisma/migrations/20261202010000_fase9_2_shipments/migration.sql'),
   resolve(__dirname, '../../prisma/migrations/20261203010000_fase9_3_transfers/migration.sql'),
   resolve(__dirname, '../../prisma/migrations/20261204010000_fase9_4a_delivery/migration.sql'),
+  resolve(__dirname, '../../prisma/migrations/20261205010000_fase9_4b_exceptions/migration.sql'),
 ].map((file) => {
   const sql = readFileSync(file, 'utf8');
   // El bloque de siembra termina donde empieza el recorrido tenant a tenant (cada migración lo anuncia a su manera).

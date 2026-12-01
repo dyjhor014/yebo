@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
-  APPROVAL_MINUTES,
   shipmentLabel,
   type AuthorizePickupRequest,
   type CollectRequest,
@@ -12,12 +11,10 @@ import {
   type ResetPinRequest,
   type ShipmentAuthorization,
 } from '@yebo/contracts';
-import { ClsService } from 'nestjs-cls';
 import { z } from 'zod';
 import { AppError } from '../../common/errors/app-error';
 import { stableJson } from '../../common/stable-json';
 import { Prisma } from '../../generated/prisma/client';
-import type { RequestContextStore } from '../../infrastructure/context/request-context';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
 import { PermissionService } from '../access/permission.service';
 import { FleetContext } from '../fleet/fleet-context';
@@ -25,11 +22,16 @@ import { SalesChannelAccess } from '../sales/sales-channel-access.service';
 import { SalesService } from '../sales/sales.service';
 import { DeliveryPinHasher } from './delivery-pin-hasher';
 import { ShipmentPeople } from './shipment-people';
+import {
+  SHIPMENT_NOT_FOUND as NOT_FOUND,
+  ShipmentRecords,
+  evidenceKinds,
+  type ShipmentRow,
+  type Tx,
+} from './shipment-records';
 import { WarehousesService } from './warehouses.service';
 
-type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
 const UUID = z.uuid();
-const NOT_FOUND = () => new AppError('NOT_FOUND', 'Encomienda no encontrada', 404);
 const invalid = (message: string) => new AppError('VALIDATION_FAILED', message, 400);
 const conflict = (message: string) => new AppError('CONFLICT', message, 409);
 const COLLECT_SCOPE = 'shipments.collect';
@@ -40,21 +42,6 @@ const LOCKED = () =>
     423,
   );
 
-const SHIPMENT = {
-  id: true,
-  code: true,
-  status: true,
-  total: true,
-  paymentMode: true,
-  originBranchId: true,
-  destinationBranchId: true,
-  origin: { select: { location: { select: { name: true } } } },
-  destination: { select: { name: true, location: { select: { name: true } } } },
-  parties: { select: { role: true, docType: true, docNumberBidx: true } },
-  saleLines: { where: { status: 'ACTIVE' }, select: { id: true } },
-} as const satisfies Prisma.ShipmentSelect;
-type ShipmentRow = Prisma.ShipmentGetPayload<{ select: typeof SHIPMENT }>;
-
 /**
  * Entrega (Fase 9.4a, capa L3; main-flows F3; shipments.md §1; F9-Q4, Q5 y Q11). Orden de candados: el freno de la persona
  * (consultivo), el envío y su clave. Un intento fallido se confirma en la base aunque la respuesta sea un error: los
@@ -64,9 +51,9 @@ type ShipmentRow = Prisma.ShipmentGetPayload<{ select: typeof SHIPMENT }>;
 export class DeliveriesService {
   constructor(
     private readonly db: TenantDbService,
-    private readonly cls: ClsService<RequestContextStore>,
     private readonly ctx: FleetContext,
     private readonly people: ShipmentPeople,
+    private readonly records: ShipmentRecords,
     private readonly pins: DeliveryPinHasher,
     private readonly sales: SalesService,
     private readonly channels: SalesChannelAccess,
@@ -101,7 +88,7 @@ export class DeliveriesService {
       if (input.pin !== null) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`pin:${actor.id}`}, 0))`;
       }
-      const s = await this.lock(tx, id);
+      const s = await this.records.lock(tx, id);
       const settings = await this.settingsIn(tx);
       const packageIds = await this.deliverable(tx, s);
       if (s.saleLines.length === 0) {
@@ -109,7 +96,7 @@ export class DeliveriesService {
       }
       const who = await this.identify(tx, s, input.receiver);
       const now = this.ctx.now();
-      const secret = await this.currentSecret(tx, id);
+      const secret = await this.records.currentSecret(tx, id);
       if (!secret) {
         if (input.pin !== null) {
           throw new AppError('DELIVERY_PIN_NOT_ALLOWED', 'Esta encomienda no lleva clave: quítala', 422);
@@ -230,8 +217,9 @@ export class DeliveriesService {
         }
         return { replayed: true };
       }
-      const s = await this.lock(tx, id);
+      const s = await this.records.lock(tx, id);
       if (s.saleLines.length > 0) throw conflict('La encomienda ya está pagada');
+      this.records.assertOpen(s);
       const channel = await this.channels.load(tx, input.channelId);
       if (
         channel.kind !== 'COUNTER' ||
@@ -271,9 +259,9 @@ export class DeliveriesService {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
     const actor = this.ctx.actor();
     await this.db.transaction(async (tx) => {
-      const s = await this.lock(tx, id);
-      this.assertOpen(s);
-      this.assertSender(s, input.sender);
+      const s = await this.records.lock(tx, id);
+      this.records.assertOpen(s);
+      this.records.assertSender(s, input.sender);
       const active = await tx.shipmentPickupAuthorization.findMany({
         where: { shipmentId: id, revokedAt: null },
         select: { docType: true, docNumberBidx: true },
@@ -302,8 +290,8 @@ export class DeliveriesService {
     if (!UUID.safeParse(id).success || !UUID.safeParse(authorizationId).success) throw NOT_FOUND();
     const actor = this.ctx.actor();
     await this.db.transaction(async (tx) => {
-      const s = await this.lock(tx, id);
-      this.assertSender(s, sender);
+      const s = await this.records.lock(tx, id);
+      this.records.assertSender(s, sender);
       const { count } = await tx.shipmentPickupAuthorization.updateMany({
         where: { id: authorizationId, shipmentId: id, revokedAt: null },
         data: { revokedAt: this.ctx.now(), revokedByKind: actor.kind, revokedById: actor.id },
@@ -313,13 +301,13 @@ export class DeliveriesService {
   }
 
   /** Pide que otra persona apruebe el reemplazo de la clave (cuatro ojos). */
-  async requestReset(id: string, reason: string): Promise<ShipmentAuthorization> {
+  async requestReset(id: string, reason: string, ip: string | null): Promise<ShipmentAuthorization> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
-    const { membershipId, userId } = this.member();
+    const { membershipId, userId } = this.records.member();
     return this.db.transaction(async (tx) => {
-      const s = await this.lock(tx, id);
-      this.assertOpen(s);
-      if (!(await this.currentSecret(tx, id))) throw conflict('Esta encomienda no lleva clave');
+      const s = await this.records.lock(tx, id);
+      this.records.assertOpen(s);
+      if (!(await this.records.currentSecret(tx, id))) throw conflict('Esta encomienda no lleva clave');
       const { id: rowId } = await tx.shipmentAuthorization.create({
         data: {
           tenantId: this.ctx.tenantId(),
@@ -328,38 +316,30 @@ export class DeliveriesService {
           reason,
           requestedByMembershipId: membershipId,
           requestedByUserId: userId,
+          ip,
           requestedAt: this.ctx.now(),
         },
         select: { id: true },
       });
-      return this.authorizationView(tx, rowId);
+      return this.records.authorizationView(tx, rowId);
     });
   }
 
   /** La aprueba otra persona, en su propia sesión (`shipments.pin.reset`). Vale 15 minutos. */
-  async approve(authorizationId: string): Promise<ShipmentAuthorization> {
+  async approve(authorizationId: string, ip: string | null): Promise<ShipmentAuthorization> {
     if (!UUID.safeParse(authorizationId).success) throw NOT_FOUND();
-    const { membershipId, userId } = this.member();
+    const { membershipId, userId } = this.records.member();
     return this.db.transaction(async (tx) => {
-      const a = await this.lockAuthorization(tx, authorizationId);
+      const a = await this.records.lockAuthorization(tx, authorizationId);
+      if (a.kind !== 'PIN_RESET') {
+        throw new AppError('NOT_FOUND', 'Pedido de aprobación no encontrado', 404);
+      }
       if (a.consumedAt) throw conflict('Ese pedido ya se usó');
       if (a.requestedByUserId === userId || a.requestedByMembershipId === membershipId) {
         throw new AppError('FORBIDDEN', 'La aprueba otra persona, no quien la pidió', 403);
       }
-      const now = this.ctx.now();
-      await tx.shipmentApproval.create({
-        data: {
-          tenantId: this.ctx.tenantId(),
-          authorizationId,
-          level: 1,
-          approverMembershipId: membershipId,
-          approverUserId: userId,
-          approvedAt: now,
-          expiresAt: new Date(now.getTime() + APPROVAL_MINUTES * 60_000),
-        },
-        select: { id: true },
-      });
-      return this.authorizationView(tx, authorizationId);
+      await this.records.approve(tx, authorizationId, 1, ip);
+      return this.records.authorizationView(tx, authorizationId);
     });
   }
 
@@ -371,16 +351,16 @@ export class DeliveriesService {
     const canReset = (await this.permissions.current()).has('shipments.pin.reset');
     const { hash, pepperVersion } = await this.pins.hash(tenantId, id, input.pin);
     await this.db.transaction(async (tx) => {
-      const s = await this.lock(tx, id);
-      this.assertOpen(s);
+      const s = await this.records.lock(tx, id);
+      this.records.assertOpen(s);
       const { pinResetFourEyes } = await this.settingsIn(tx);
-      const secret = await this.currentSecret(tx, id);
+      const secret = await this.records.currentSecret(tx, id);
       if (!secret) throw conflict('Esta encomienda no lleva clave');
-      this.assertSender(s, input.sender);
+      this.records.assertSender(s, input.sender);
       const now = this.ctx.now();
       if (pinResetFourEyes) {
         if (!input.authorizationId) throw conflict('El reemplazo lo aprueba otra persona: pídelo antes');
-        const a = await this.lockAuthorization(tx, input.authorizationId);
+        const a = await this.records.lockAuthorization(tx, input.authorizationId);
         if (a.shipmentId !== id || a.kind !== 'PIN_RESET') throw NOT_FOUND();
         if (a.consumedAt) throw conflict('Esa aprobación ya se usó');
         const approved = await tx.shipmentApproval.findFirst({
@@ -436,50 +416,29 @@ export class DeliveriesService {
   // ---------------------------------------------------------------------------------------------------------------
 
   private async settingsIn(tx: Tx): Promise<DeliverySettings> {
-    return tx.tenantSetting.findUniqueOrThrow({
+    const row = await tx.tenantSetting.findUniqueOrThrow({
       where: { tenantId: this.ctx.tenantId() },
       select: {
         requireRecipientIdOnDelivery: true,
         deliveryPinOperatorLimit: true,
         pinResetFourEyes: true,
+        exceptionalDeliveryEnabled: true,
+        exceptionalDeliverySecondApprovalThreshold: true,
+        exceptionalDeliveryRequiredEvidence: true,
+        uncollectedDays: true,
       },
     });
-  }
-
-  private async lock(tx: Tx, id: string): Promise<ShipmentRow> {
-    await tx.$queryRaw`SELECT 1 FROM shipments WHERE id = ${id}::uuid FOR UPDATE`;
-    const row = await tx.shipment.findUnique({ where: { id }, select: SHIPMENT });
-    if (!row) throw NOT_FOUND();
-    return row;
-  }
-
-  private assertOpen(s: ShipmentRow): void {
-    if (['DELIVERED', 'RETURNED', 'CANCELLED'].includes(s.status)) {
-      throw conflict('La encomienda ya está cerrada');
-    }
-  }
-
-  private assertSender(s: ShipmentRow, given: PartyDocument): void {
-    const sender = s.parties.find((p) => p.role === 'SENDER');
-    if (!sender || !this.people.matches(sender, given)) {
-      throw conflict('El documento no es el del remitente');
-    }
+    return {
+      ...row,
+      exceptionalDeliveryRequiredEvidence: evidenceKinds(row.exceptionalDeliveryRequiredEvidence),
+      exceptionalDeliverySecondApprovalThreshold:
+        row.exceptionalDeliverySecondApprovalThreshold?.toFixed(2) ?? null,
+    };
   }
 
   /** Los bultos por entregar: todos en la sucursal de destino, libres; lo confirmado perdido no lo impide. */
   private async deliverable(tx: Tx, s: ShipmentRow): Promise<string[]> {
-    const rows = await tx.shipmentPackage.findMany({
-      where: { shipmentId: s.id },
-      orderBy: { id: 'asc' },
-      select: {
-        id: true,
-        status: true,
-        warehouse: { select: { name: true, branchId: true } },
-        transferItems: { where: { closedAt: null }, select: { id: true } },
-      },
-    });
-    const pending = rows.filter((p) => p.status !== 'DELIVERED' && p.status !== 'LOST');
-    if (pending.length === 0) throw conflict('La encomienda ya se entregó');
+    const pending = await this.records.pending(tx, s);
     if (pending.some((p) => p.warehouse?.branchId !== s.destinationBranchId)) {
       throw conflict(`La encomienda no está completa en ${s.destination.name}`);
     }
@@ -511,14 +470,6 @@ export class DeliveriesService {
     return found ? { relationship: 'AUTHORIZED', authorizationId: found.id } : null;
   }
 
-  /** La clave vigente (activa o bloqueada), ya con el envío bloqueado. */
-  private currentSecret(tx: Tx, shipmentId: string) {
-    return tx.shipmentDeliverySecret.findFirst({
-      where: { shipmentId, status: { in: ['ACTIVE', 'LOCKED'] } },
-      select: { id: true, status: true, pinHash: true, pepperVersion: true, failedAttempts: true },
-    });
-  }
-
   private async assertOperatorNotBraked(tx: Tx, limit: number, now: Date): Promise<void> {
     const failures = await tx.deliveryPinAttempt.count({
       where: {
@@ -534,37 +485,5 @@ export class DeliveriesService {
         429,
       );
     }
-  }
-
-  private member(): { membershipId: string; userId: string } {
-    const principal = this.cls.get('principal');
-    if (!principal) throw new AppError('FORBIDDEN', 'Solo una persona de la empresa puede hacerlo', 403);
-    return principal;
-  }
-
-  private async lockAuthorization(tx: Tx, id: string) {
-    await tx.$queryRaw`SELECT 1 FROM shipment_authorizations WHERE id = ${id}::uuid FOR UPDATE`;
-    const row = await tx.shipmentAuthorization.findUnique({ where: { id } });
-    if (!row) throw new AppError('NOT_FOUND', 'Pedido de aprobación no encontrado', 404);
-    return row;
-  }
-
-  private async authorizationView(tx: Tx, id: string): Promise<ShipmentAuthorization> {
-    const a = await tx.shipmentAuthorization.findUniqueOrThrow({
-      where: { id },
-      include: { approvals: { orderBy: { approvedAt: 'asc' } } },
-    });
-    return {
-      id: a.id,
-      kind: a.kind,
-      reason: a.reason,
-      requestedAt: a.requestedAt.toISOString(),
-      approvals: a.approvals.map((p) => ({
-        level: p.level,
-        approvedAt: p.approvedAt.toISOString(),
-        expiresAt: p.expiresAt.toISOString(),
-      })),
-      consumedAt: a.consumedAt?.toISOString() ?? null,
-    };
   }
 }

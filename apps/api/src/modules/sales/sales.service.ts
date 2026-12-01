@@ -125,6 +125,23 @@ export class SalesService {
     }
   }
 
+  /** Anula la línea activa de un envío (9.4b), si la tiene, y su venta si se queda sin líneas. Los pagos no cambian. */
+  async cancelShipmentLineIn(tx: Tx, shipmentId: string): Promise<void> {
+    const line = await tx.saleLine.findFirst({
+      where: { shipmentId, status: 'ACTIVE' },
+      select: { id: true, saleId: true },
+    });
+    if (!line) return;
+    await tx.saleLine.updateMany({ where: { id: line.id }, data: { status: 'CANCELLED' } });
+    if ((await tx.saleLine.count({ where: { saleId: line.saleId, status: 'ACTIVE' } })) === 0) {
+      await tx.sale.update({
+        where: { id: line.saleId },
+        data: { status: 'CANCELLED' },
+        select: { id: true },
+      });
+    }
+  }
+
   /** Pasa las líneas activas a otros pasajeros (cambio, 8.4) con su mismo importe: la venta no cambia. */
   async moveLinesIn(
     tx: Tx,

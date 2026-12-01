@@ -229,6 +229,10 @@ describe('Fase 9.4a · entrega de encomiendas', () => {
       requireRecipientIdOnDelivery: true,
       deliveryPinOperatorLimit: 50,
       pinResetFourEyes: false,
+      exceptionalDeliveryEnabled: false,
+      exceptionalDeliverySecondApprovalThreshold: null,
+      exceptionalDeliveryRequiredEvidence: [],
+      uncollectedDays: null,
       ...over,
     });
   /** Recibida en Pucallpa, de `n` bultos de 1 kg. */
@@ -391,6 +395,10 @@ describe('Fase 9.4a · entrega de encomiendas', () => {
       requireRecipientIdOnDelivery: true,
       deliveryPinOperatorLimit: 10,
       pinResetFourEyes: false,
+      exceptionalDeliveryEnabled: false,
+      exceptionalDeliverySecondApprovalThreshold: null,
+      exceptionalDeliveryRequiredEvidence: [],
+      uncollectedDays: null,
     });
     for (const n of [4, 51])
       expectError(await settings({ deliveryPinOperatorLimit: n }), 400, 'VALIDATION_FAILED');

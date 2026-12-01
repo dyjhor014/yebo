@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PersonNameSchema, docNumberError, normalizeDocNumber } from './customers';
-import { PaymentInputSchema, SALE_MAX_PAYMENTS } from './sales';
+import { PaymentInputSchema, PositiveMoneySchema, SALE_MAX_PAYMENTS } from './sales';
 import { DeliveryPinSchema, PartyDocTypeSchema, partyDocError, type PartyDocType } from './shipments';
 
 /**
@@ -10,6 +10,18 @@ import { DeliveryPinSchema, PartyDocTypeSchema, partyDocError, type PartyDocType
  * - Pago en destino: no se entrega sin cobrar.
  * - Reemplazo de la clave: solo el remitente, con su documento; la empresa puede exigir que otra persona lo apruebe.
  */
+/** Evidencia (9.4b): el documento de quien recoge, una foto o su firma. */
+export const EVIDENCE_KINDS = ['DOCUMENT', 'PHOTO', 'SIGNATURE'] as const;
+export const EvidenceKindSchema = z.enum(EVIDENCE_KINDS);
+export type EvidenceKind = z.infer<typeof EvidenceKindSchema>;
+export const EVIDENCE_LABELS = {
+  DOCUMENT: 'documento',
+  PHOTO: 'foto',
+  SIGNATURE: 'firma',
+} as const satisfies Record<EvidenceKind, string>;
+export type EvidenceTarget = 'DELIVERY' | 'INCIDENT' | 'AUTHORIZATION';
+export const EVIDENCE_PER_TARGET = 5;
+
 export const OPERATOR_FAILURES = { min: 5, max: 50 } as const;
 export const DeliverySettingsSchema = z
   .object({
@@ -19,6 +31,17 @@ export const DeliverySettingsSchema = z
     deliveryPinOperatorLimit: z.number().int().min(OPERATOR_FAILURES.min).max(OPERATOR_FAILURES.max),
     /** El reemplazo de la clave lo aprueba otra persona (cuatro ojos). */
     pinResetFourEyes: z.boolean(),
+    /** 9.4b: entrega sin la clave, con aprobación de un supervisor. Apagada por defecto. */
+    exceptionalDeliveryEnabled: z.boolean(),
+    /** Desde este valor declarado, la aprueban dos personas. Nulo: siempre una. */
+    exceptionalDeliverySecondApprovalThreshold: PositiveMoneySchema.nullable(),
+    /** Evidencia sin la que no se hace una entrega excepcional. */
+    exceptionalDeliveryRequiredEvidence: z
+      .array(EvidenceKindSchema)
+      .max(EVIDENCE_KINDS.length)
+      .refine((k) => new Set(k).size === k.length, 'Evidencia repetida'),
+    /** F9-Q14: a los cuántos días se avisa de una encomienda no recogida. Nulo: sin aviso. */
+    uncollectedDays: z.number().int().min(1).max(365).nullable(),
   })
   .strict();
 export type DeliverySettings = z.infer<typeof DeliverySettingsSchema>;
@@ -85,13 +108,92 @@ export const ResetPinRequestSchema = z
 export type ResetPinRequest = z.infer<typeof ResetPinRequestSchema>;
 
 export const RequestAuthorizationSchema = z.object({ reason: Reason }).strict();
+// ---------------------------------------------------------------------------------------------------------------
+// Excepciones (9.4b; shipments.md §1.5b; F9-Q14; P53)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const EXCEPTIONAL_REASONS = ['SENDER_UNREACHABLE', 'SENDER_CANNOT_ATTEND', 'OTHER'] as const;
+export const ExceptionalReasonSchema = z.enum(EXCEPTIONAL_REASONS);
+export type ExceptionalReason = z.infer<typeof ExceptionalReasonSchema>;
+
+/** Pide entregar sin la clave: solo al destinatario, con su documento y el motivo explicado. */
+export const ExceptionalRequestSchema = z
+  .object({
+    reasonCode: ExceptionalReasonSchema,
+    reason: z.string().trim().min(20, 'Explica el motivo (al menos 20 caracteres)').max(300),
+    receiver: ReceiverSchema,
+  })
+  .strict();
+export type ExceptionalRequest = z.infer<typeof ExceptionalRequestSchema>;
+export const ExceptionalDeliverRequestSchema = z
+  .object({ authorizationId: z.uuid(), receiver: ReceiverSchema, notes: Notes })
+  .strict();
+export type ExceptionalDeliverRequest = z.infer<typeof ExceptionalDeliverRequestSchema>;
+
+/** Se devuelve al remitente: él mismo o, si es una empresa (RUC), quien la representa. */
+export const ReturnRequestSchema = z
+  .object({ sender: PartyDocumentSchema, receiver: ReceiverSchema, reason: Reason })
+  .strict();
+export type ReturnRequest = z.infer<typeof ReturnRequestSchema>;
+/** Anula una recepción equivocada, que no salió de su sucursal. */
+export const CancelShipmentRequestSchema = z.object({ reason: Reason }).strict();
+export type CancelShipmentRequest = z.infer<typeof CancelShipmentRequestSchema>;
+
+export const EXCEPTIONS_MAX_DAYS = 92;
+export const ExceptionsQuerySchema = z
+  .object({ from: z.iso.date(), to: z.iso.date(), branchId: z.uuid().optional() })
+  .strict()
+  .refine((q) => q.from <= q.to, { message: 'El rango está al revés', path: ['to'] })
+  .refine((q) => Date.parse(q.to) - Date.parse(q.from) < EXCEPTIONS_MAX_DAYS * 86_400_000, {
+    message: `Hasta ${EXCEPTIONS_MAX_DAYS} días`,
+    path: ['to'],
+  });
+export type ExceptionsQuery = z.infer<typeof ExceptionsQuerySchema>;
+
+export interface ExceptionalDelivery {
+  deliveryId: string;
+  shipmentId: string;
+  shipmentLabel: string;
+  branchName: string;
+  declaredValue: string | null;
+  reasonCode: ExceptionalReason;
+  reason: string;
+  operatorName: string | null;
+  approvers: { level: number; name: string | null; approvedAt: string }[];
+  deliveredAt: string;
+}
+export interface UncollectedShipment {
+  shipmentId: string;
+  label: string;
+  branchId: string;
+  branchName: string;
+  arrivedAt: string;
+  daysWaiting: number;
+}
+export interface ShipmentEvidence {
+  id: string;
+  kind: EvidenceKind;
+  target: EvidenceTarget;
+  targetId: string;
+  createdAt: string;
+}
+export interface ShipmentCancellation {
+  reason: string;
+  saleCode: string | null;
+  cancelledAt: string;
+}
+
 /** Una aprobación vale 15 minutos. */
 export const APPROVAL_MINUTES = 15;
 
 export interface ShipmentAuthorization {
   id: string;
-  kind: 'PIN_RESET';
+  kind: 'PIN_RESET' | 'EXCEPTIONAL_DELIVERY';
+  shipmentId: string;
+  shipmentLabel: string;
+  reasonCode: ExceptionalReason | null;
   reason: string;
+  requiredApprovals: number;
   requestedAt: string;
   approvals: { level: number; approvedAt: string; expiresAt: string }[];
   consumedAt: string | null;
@@ -106,8 +208,11 @@ export interface PickupAuthorization {
 }
 export interface Delivery {
   id: string;
-  method: 'PIN' | 'STANDARD';
-  relationship: 'RECIPIENT' | 'AUTHORIZED' | 'KEY_HOLDER';
+  /** `RETURN` es la devolución al remitente (9.4b). */
+  method: 'PIN' | 'STANDARD' | 'EXCEPTIONAL' | 'RETURN';
+  relationship: 'RECIPIENT' | 'AUTHORIZED' | 'KEY_HOLDER' | 'SENDER' | 'SENDER_AGENT';
+  /** El pedido aprobado de una entrega excepcional. */
+  authorizationId: string | null;
   receiver: { docType: PartyDocType; docNumberMasked: string; givenNames: string; lastNames: string };
   branchName: string;
   packages: number;
@@ -116,6 +221,7 @@ export interface Delivery {
 }
 /** Estado de la clave: nunca la clave. */
 export interface KeyStatus {
-  status: 'ACTIVE' | 'LOCKED' | 'CONSUMED';
+  /** `VOIDED`: quedó sin efecto (entrega excepcional, devolución o anulación). */
+  status: 'ACTIVE' | 'LOCKED' | 'CONSUMED' | 'VOIDED';
   failedAttempts: number;
 }

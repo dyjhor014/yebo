@@ -66,7 +66,7 @@ const FULL = {
     },
   },
   secrets: {
-    where: { status: { in: ['ACTIVE', 'LOCKED', 'CONSUMED'] } },
+    where: { status: { in: ['ACTIVE', 'LOCKED', 'CONSUMED', 'VOIDED'] } },
     select: { status: true, failedAttempts: true },
   },
   pickups: { orderBy: { createdAt: 'asc' } },
@@ -78,6 +78,8 @@ const FULL = {
     orderBy: { occurredAt: 'desc' },
     include: { package: { select: { seq: true } }, transfer: { select: { code: true } } },
   },
+  evidence: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+  cancellation: true,
   quote: { include: { version: { select: { rateTableId: true, version: true, chargeBasis: true } } } },
 } as const satisfies Prisma.ShipmentInclude;
 type SummaryRow = Prisma.ShipmentGetPayload<{ include: typeof SUMMARY }>;
@@ -225,7 +227,13 @@ export class ShipmentsService {
       if (!row) throw NOT_FOUND();
       const saleId = row.saleLines[0]?.saleId;
       const sale = saleId ? ((await this.sales.viewsIn(tx, [saleId])).get(saleId) ?? null) : null;
-      return this.toShipment(row, sale);
+      const cancelled = row.cancellation
+        ? await tx.saleLine.findFirst({
+            where: { shipmentId: id, status: 'CANCELLED' },
+            select: { sale: { select: { code: true } } },
+          })
+        : null;
+      return this.toShipment(row, sale, cancelled?.sale.code ?? null);
     });
   }
 
@@ -527,7 +535,7 @@ export class ShipmentsService {
     };
   }
 
-  private toShipment(r: FullRow, sale: SaleView | null): Shipment {
+  private toShipment(r: FullRow, sale: SaleView | null, cancelledSaleCode: string | null): Shipment {
     const party = (role: PartyRole): ShipmentParty => {
       const p = r.parties.find((x) => x.role === role);
       if (!p) throw new Error('El envío no tiene sus partes');
@@ -596,6 +604,7 @@ export class ShipmentsService {
         id: d.id,
         method: d.method,
         relationship: d.relationship,
+        authorizationId: d.authorizationId,
         receiver: {
           docType: d.docType,
           docNumberMasked: this.people.maskedDoc('delivery_confirmations', d),
@@ -607,6 +616,19 @@ export class ShipmentsService {
         notes: d.notes,
         deliveredAt: d.deliveredAt.toISOString(),
       })),
+      evidence: r.evidence.map((e) => {
+        const [target, targetId] = e.deliveryId
+          ? (['DELIVERY', e.deliveryId] as const)
+          : e.incidentId
+            ? (['INCIDENT', e.incidentId] as const)
+            : (['AUTHORIZATION', e.authorizationId as string] as const);
+        return { id: e.id, kind: e.kind, target, targetId, createdAt: e.createdAt.toISOString() };
+      }),
+      cancellation: r.cancellation && {
+        reason: r.cancellation.reason,
+        saleCode: cancelledSaleCode,
+        cancelledAt: r.cancellation.cancelledAt.toISOString(),
+      },
     };
   }
 }

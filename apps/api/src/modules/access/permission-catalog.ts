@@ -213,6 +213,22 @@ export const PERMISSION_CATALOG = {
     sensitive: true,
     description: 'Reemplazar la clave de entrega a pedido del remitente, o aprobar su reemplazo',
   },
+  // Fase 9.4b: excepciones de la entrega (módulo PARCELS).
+  'shipments.deliver.exceptional.approve': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Aprobar la entrega excepcional de una encomienda sin su clave',
+  },
+  'shipments.return': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Devolver una encomienda a su remitente',
+  },
+  'shipments.cancel': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Anular la recepción de una encomienda que no ha salido de su sucursal',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

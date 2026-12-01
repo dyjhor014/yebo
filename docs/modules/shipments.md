@@ -85,7 +85,7 @@ Flujo: el operador solicita, el supervisor (o los supervisores) aprueba desde su
 
 ### 1.6 Evidencia de entrega
 
-`delivery_confirmations`: método (`PIN`, `STANDARD`, `EXCEPTIONAL`), *snapshot* de quien recibe (nombre y documento, cifrados), relación con el destinatario, fotos y firma (opcionales según la empresa), operador, sucursal y fecha y hora del servidor. Una sola confirmación por encomienda (`UNIQUE`).
+`delivery_confirmations`: método (`PIN`, `STANDARD`, `EXCEPTIONAL`), *snapshot* de quien recibe (nombre y documento, cifrados), relación con el destinatario, fotos y firma (opcionales según la empresa), operador, sucursal y fecha y hora del servidor. Desde la 9.4a puede haber más de una (un bulto perdido que aparece después); la devolución al remitente es otra (`RETURN`, 9.4b).
 
 ### 1.7 Requiere conexión (confirmado el 2026-11-05)
 

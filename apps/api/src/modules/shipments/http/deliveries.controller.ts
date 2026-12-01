@@ -113,15 +113,19 @@ export class DeliveriesController {
   requestReset(
     @Param('id') id: string,
     @Body() body: RequestAuthorizationDto,
+    @Ip() ip: string,
   ): Promise<ShipmentAuthorization> {
-    return this.service.requestReset(id, body.reason);
+    return this.service.requestReset(id, body.reason, ip || null);
   }
 
   @Post('shipment-authorizations/:authorizationId/approve')
   @HttpCode(200)
   @Protected('shipments.pin.reset', 'FULFILL')
-  approve(@Param('authorizationId') authorizationId: string): Promise<ShipmentAuthorization> {
-    return this.service.approve(authorizationId);
+  approve(
+    @Param('authorizationId') authorizationId: string,
+    @Ip() ip: string,
+  ): Promise<ShipmentAuthorization> {
+    return this.service.approve(authorizationId, ip || null);
   }
 
   /** Sin cuatro ojos exige `shipments.pin.reset`; con ellos, la aprobación de otra persona. */

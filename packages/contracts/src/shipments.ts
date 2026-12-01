@@ -16,7 +16,13 @@ import {
   type RateQuote,
 } from './rates';
 import { PaymentInputSchema, SALE_MAX_PAYMENTS, type SaleView } from './sales';
-import type { Delivery, KeyStatus, PickupAuthorization } from './deliveries';
+import type {
+  Delivery,
+  KeyStatus,
+  PickupAuthorization,
+  ShipmentCancellation,
+  ShipmentEvidence,
+} from './deliveries';
 import type { PackageStatus, ShipmentIncident } from './transfers';
 
 /**
@@ -303,6 +309,9 @@ export interface Shipment extends Omit<ShipmentSummary, 'packages'> {
   keyStatus: KeyStatus | null;
   pickupAuthorizations: PickupAuthorization[];
   deliveries: Delivery[];
+  /** Fase 9.4b: fotos (privadas) y la anulación de su recepción, si la hubo. */
+  evidence: ShipmentEvidence[];
+  cancellation: ShipmentCancellation | null;
 }
 export interface ShipmentsResponse {
   shipments: ShipmentSummary[];

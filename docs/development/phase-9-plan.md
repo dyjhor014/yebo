@@ -145,7 +145,7 @@ Autorizada el 2026-11-30 (P49). Solo API: las pantallas llegan en la 9.6.
 - **Mutaciones detectadas: 49 de 49** (25 de la API, 3 del hash, 6 del contrato y 15 de la base). Una del verificador sobrevivió al principio: se agregó la prueba de intercambios.
 - **Regresión completa:** integración 602, E2E 108 (+3 opcionales), unitarias API 168, contratos 96, web 60 y plataforma 18; lint, tipos y formato en verde.
 
-## Etapa 9.3 · Almacenes y traslados: aprobada, regresión pendiente
+## Etapa 9.3 · Almacenes y traslados: aprobada
 
 Autorizada el 2026-11-30 (P54). Solo API: las pantallas llegan en la 9.6.
 
@@ -162,7 +162,7 @@ Autorizada el 2026-11-30 (P54). Solo API: las pantallas llegan en la 9.6.
 | Incidencias (F9-Q13) | Faltante, dañado, perdido y de más, en el envío. Solo se agregan. Sin indemnizaciones |
 | Permisos | `warehouses.manage`, `transfers.manage`, `transfers.receive` y `transfers.incidents` (plantilla Administrador); ver, con `shipments.read`. Con ámbito de sucursal, solo en sus almacenes |
 | Empresa suspendida | Se traslada y se recibe (`FULFILL`); no se configuran almacenes |
-| Base de datos | Migración `20261203010000_fase9_3_transfers` (reversión en su cabecera, comprobada en una transacción revertida, salvo los permisos): 4 tablas con RLS forzado, un bulto en un solo traslado abierto y triggers diferidos: el bulto está donde dicen sus traslados, y lo listo o en camino ocupa su bodega. **Sin aplicar a `yebo_dev`** |
+| Base de datos | Migración `20261203010000_fase9_3_transfers` (reversión en su cabecera, comprobada en una transacción revertida, salvo los permisos): 4 tablas con RLS forzado, un bulto en un solo traslado abierto y triggers diferidos: el bulto está donde dicen sus traslados, y lo listo o en camino ocupa su bodega. Aplicada a `yebo_dev` el 2026-11-30 con copia previa |
 
 **Por confirmar:**
 - **Fotos de la incidencia (P57).** F9-Q13 pide evidencia. Se proponen en la 9.4, con las de la entrega: es el mismo mecanismo.
@@ -172,9 +172,9 @@ Autorizada el 2026-11-30 (P54). Solo API: las pantallas llegan en la 9.6.
 - **Unitarias `transfers.spec` (4).**
 - **Integración `transfers.int-spec` (10), con una empresa solo de encomiendas:** con y sin viaje, escalas, incidencias, salida y reversión, 10 cargas del mismo bulto, 50 traslados por la última capacidad, dos recepciones del mismo envío a la vez, salida contra cierre de carga, reglas de la base, aislamiento, permisos, ámbito y estados. Reconciliación de la bodega tras cada caso.
 - **Mutaciones detectadas: 78 de 78** (56 de la API y el contrato y 22 de la base). Tres sobrevivieron al principio: dos eran huecos de prueba, ya cubiertos, y la otra elegía el almacén por azar y se repitió de forma exacta.
-- **Regresión completa: PENDIENTE.** El 2026-11-30 se interrumpió la integración por falta de memoria del equipo y el E2E no empezó; el responsable decidió dejarla para después («deja esas pruebas para despues, continua»). En verde: lint, tipos, formato y unitarias (API 168, contratos 100, web 60 y plataforma 18), y la integración de traslados y recepción (22). Se corre antes de aplicar su migración a `yebo_dev`.
+- **Regresión completa:** el 2026-11-30 se interrumpió por falta de memoria y el responsable la dejó para después; se corrió el mismo día con la 9.4a (abajo).
 
-## Etapa 9.4a · Entrega: aprobada, regresión pendiente
+## Etapa 9.4a · Entrega: aprobada
 
 La 9.4 se divide, como la 7.3: **9.4a**, entrega, clave y cobro en destino; **9.4b**, entrega excepcional, fotos (P57), devolución, anulación (P53) y no recogidas (F9-Q14). Solo API.
 
@@ -189,7 +189,7 @@ La 9.4 se divide, como la 7.3: **9.4a**, entrega, clave y cobro en destino; **9.
 | Pago en destino (F9-Q4) | Se cobra completo en el mostrador de origen o de destino, con `Idempotency-Key`. Sin cobrar no se entrega |
 | Permisos | `shipments.deliver` y `shipments.pin.reset` (plantilla Administrador). Con ámbito, solo en su sucursal |
 | Empresa suspendida | Se cobra, se entrega y se reemplaza la clave |
-| Base de datos | Migración `20261204010000_fase9_4a_delivery` (reversión en su cabecera, comprobada en una transacción revertida, salvo los permisos y las funciones de la 9.3): 6 tablas con RLS forzado; registros que solo se agregan; los fallos de una clave son los de sus intentos; una entrega está pagada, con su clave consumida, sus bultos y un receptor válido. **Sin aplicar a `yebo_dev`** |
+| Base de datos | Migración `20261204010000_fase9_4a_delivery` (reversión en su cabecera, comprobada en una transacción revertida, salvo los permisos y las funciones de la 9.3): 6 tablas con RLS forzado; registros que solo se agregan; los fallos de una clave son los de sus intentos; una entrega está pagada, con su clave consumida, sus bultos y un receptor válido. Aplicada a `yebo_dev` el 2026-11-30 con copia previa |
 | Cambio en la 9.3 | Cargar un bulto bloquea su envío: no se entrega mientras se carga |
 
 **Diferencia con shipments.md:** el aviso al remitente (§1.5) llega con las notificaciones (Fase 12). Varias entregas por envío, en vez de una sola, por el bulto que aparece después.
@@ -199,12 +199,42 @@ La 9.4 se divide, como la 7.3: **9.4a**, entrega, clave y cobro en destino; **9.
 - **Integración `deliveries.int-spec` (11):** 20 intentos en paralelo, 10 entregas correctas a la vez, freno por persona, cuatro ojos, cobro repetido y simultáneo, bulto perdido y aparecido, reglas de la base, aislamiento, permisos, ámbito y estados.
 - **Mutaciones detectadas: 60 de 62** (43 de 45 de la API y 17 de 17 de la base). Las otras dos son equivalentes: el índice del documento ya incluye su tipo, y solo un mostrador tiene sucursal. Una más sobrevivió al principio y se cubrió.
 - **En verde:** lint, tipos, formato, unitarias (API 168, contratos 103, web 60, plataforma 18) e integración de tarifario, recepción, traslados, entrega, privilegios y permisos (92).
-- **Regresión completa: PENDIENTE**, junto con la de la 9.3.
+- **Regresión completa (9.3 y 9.4a, 2026-11-30):** integración 623 y E2E 108 (+3 opcionales), en verde. Un archivo por proceso, para cuidar la memoria.
+
+## Etapa 9.4b · Excepciones de la entrega: aprobada
+
+Autorizada el 2026-11-30 (P63). Solo API: las pantallas llegan en la 9.6.
+
+| Tema | Decisión |
+|---|---|
+| Entrega excepcional (shipments.md §1.5b) | Sin la clave, **apagada por defecto**. La pide quien entrega, con un motivo del catálogo, su explicación (20 letras o más) y el documento **del destinatario** (ni autorizados ni RUC). La aprueba un supervisor en su sesión (`shipments.deliver.exceptional.approve`); vale 15 minutos y se usa una vez. Entrega la misma persona que la pidió |
+| Segunda aprobación | Si el valor declarado alcanza el monto que fija la empresa, otro supervisor más. Sin monto, o sin valor declarado, basta una. Las exigidas se fijan al pedirla |
+| Apagarla | Desde ese momento, un pedido ya aprobado tampoco entrega |
+| Evidencia (P57) | Documento, foto o firma, hasta 5 por entrega, incidencia o pedido. JPEG privado y sin metadatos; solo se agrega. La empresa dice cuál se exige para una entrega excepcional (ninguna, por defecto) |
+| Ver la evidencia | Las fotos, con `shipments.read`. El documento y la firma exigen además `customers.pii.read` y un motivo, y quedan en el registro de accesos |
+| Devolución (F9-Q14) | Al remitente **en persona**, con su documento (o a quien representa a la empresa, con su RUC); todos los bultos, juntos en una sucursal cualquiera. **No exige cobrar** lo pendiente ni devuelve lo pagado. Deja sin efecto la clave. Permiso `shipments.return` |
+| Anulación (P53) | De una recepción equivocada que **nunca se trasladó**. Anula su venta (los pagos no cambian: el reembolso llega con la caja, Fase 11) y su clave. Permiso `shipments.cancel` |
+| No recogidas (F9-Q14) | La empresa fija los días (apagado por defecto). Lista por sucursal, de la que más espera a la que menos. Sin cargos |
+| Reporte | Cada entrega excepcional, con su motivo, quién la pidió y quiénes la aprobaron; por fechas (hasta 92 días) y sucursal |
+| Empresa suspendida | Se entrega, se devuelve y se anula |
+| Base de datos | Migración `20261205010000_fase9_4b_exceptions` (reversión en su cabecera, comprobada con datos vacíos en una transacción revertida, salvo los permisos): 2 tablas con RLS forzado; la clave queda `VOIDED` solo con una entrega excepcional, una devolución o una anulación; la entrega excepcional consume su pedido; lo devuelto o anulado no se cobra ni cambia. **Sin aplicar a `yebo_dev`** |
+| Cambios en lo anterior | El código de la foto de las inspecciones (7.E1) pasa a `common/images`, sin cambios. Aprobar un reemplazo no aprueba una entrega excepcional, ni al revés |
+
+**Diferencias con shipments.md:** el aviso al remitente llega con las notificaciones (Fase 12). Se registra la IP de quien pide y aprueba, no el dispositivo (todavía no existe). La activación queda como ajuste de la empresa, sin registro de quién la cambió: la auditoría de la empresa no existe aún.
+
+**Pruebas:**
+- **Unitarias `deliveries.spec` (4).**
+- **Integración `exceptions.int-spec` (9), con una empresa solo de encomiendas:** uno y dos supervisores, vencimientos, evidencia y su acceso, devolución y anulación, carreras (entregar contra devolver, cargar contra anular, dos a la vez), no recogidas, reglas de la base, aislamiento, permisos, ámbito y estados.
+- **Mutaciones detectadas: 99 de 100** (66 de 67 de la API y 33 de 33 de la base). La otra es equivalente: el reporte ya descarta lo que no tiene pedido. Veintiuna sobrevivieron al principio y se cubrieron con pruebas nuevas.
+- **En verde:** lint, tipos, formato y unitarias (API 168, contratos 104, web 60 y plataforma 18).
+- **Regresión de integración:** 632 en verde (2026-11-30).
+- **E2E: pendiente.** La etapa no toca pantallas; compilarlas descuadra el modo HTTPS mientras `yebo_dev` no tenga la migración. Se corre al migrar.
 
 ## Estado
 
 - Plan aprobado el 2026-11-30 (commit `50a080a`).
 - 9.1 aprobada el 2026-11-30, commit `6649ba6`: P45–P49.
 - 9.2 aprobada el 2026-11-30, commit `962555a`: P50 (commit), P51 (migración a `yebo_dev` con copia previa), P52 (copia cifrada, sin crear clientes), P53 (anular una recepción, en la 9.4) y P54 (9.3 autorizada).
-- 9.3 aprobada el 2026-11-30 («aprobado, continua»; «deja esas pruebas para despues, continua»): P55 (commit) y P59 (9.4 autorizada). P57 (fotos, en la 9.4) y P58 (sin exigir la misma ubicación), como se recomendaron. **Pendientes:** la regresión completa y P56 (migración a `yebo_dev`), que requiere autorización expresa.
-- 9.4a aprobada el 2026-11-30 («aprobado todo, continua»): P60 (commit), P61 (regresión completa antes de migrar), P56 (migraciones 9.3 y 9.4a a `yebo_dev` tras la regresión, con copia previa), P62 (documento además de la clave, por defecto) y P63 (9.4b autorizada).
+- 9.3 aprobada el 2026-11-30 («aprobado, continua»; «deja esas pruebas para despues, continua»): P55 (commit) y P59 (9.4 autorizada). P57 (fotos, en la 9.4) y P58 (sin exigir la misma ubicación), como se recomendaron. Regresión y migración, con la 9.4a.
+- 9.4a aprobada el 2026-11-30 («aprobado todo, continua»): P60 (commit), P61 (regresión completa antes de migrar), P56 (migraciones 9.3 y 9.4a aplicadas a `yebo_dev`, con copia previa), P62 (documento además de la clave, por defecto) y P63 (9.4b autorizada).
+- 9.4b aprobada el 2026-11-30 («aprobado todo, continua»): P64 (commit), P65 (migración a `yebo_dev` con copia previa y E2E), P66 (se devuelve sin exigir el cobro pendiente), P67 (plazo de las fotos de documentos: consultarlo con el asesor, con P5, antes de producción) y P68 (9.5 autorizada).

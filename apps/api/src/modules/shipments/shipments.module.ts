@@ -9,10 +9,14 @@ import { RatesModule } from '../rates/rates.module';
 import { SalesModule } from '../sales/sales.module';
 import { DeliveriesService } from './deliveries.service';
 import { DeliveryPinHasher } from './delivery-pin-hasher';
+import { ShipmentEvidenceService } from './evidence.service';
+import { ExceptionsService } from './exceptions.service';
 import { DeliveriesController } from './http/deliveries.controller';
+import { ExceptionsController } from './http/exceptions.controller';
 import { ShipmentsController } from './http/shipments.controller';
 import { TransfersController } from './http/transfers.controller';
 import { ShipmentPeople } from './shipment-people';
+import { ShipmentRecords } from './shipment-records';
 import { ShipmentsService } from './shipments.service';
 import { TransfersService } from './transfers.service';
 import { WarehousesService } from './warehouses.service';
@@ -23,11 +27,14 @@ import { WarehousesService } from './warehouses.service';
  */
 @Module({
   imports: [PermissionsModule, IdentityModule, RatesModule, SalesModule, InventoryModule],
-  controllers: [ShipmentsController, TransfersController, DeliveriesController],
+  controllers: [ShipmentsController, TransfersController, DeliveriesController, ExceptionsController],
   providers: [
     ShipmentsService,
     DeliveriesService,
+    ExceptionsService,
+    ShipmentEvidenceService,
     ShipmentPeople,
+    ShipmentRecords,
     TransfersService,
     WarehousesService,
     DeliveryPinHasher,

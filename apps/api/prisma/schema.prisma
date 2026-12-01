@@ -144,6 +144,8 @@ model Tenant {
   shipmentAuthorizations ShipmentAuthorization[]
   shipmentApprovals      ShipmentApproval[]
   deliveries             DeliveryConfirmation[]
+  shipmentEvidence       ShipmentEvidence[]
+  shipmentCancellations  ShipmentCancellation[]
 
   @@unique([taxIdType, taxId])
   @@map("tenants")
@@ -843,6 +845,8 @@ model TenantSetting {
   /// Fase 9.4: claves erróneas por hora de una persona antes de frenarla, y cuatro ojos en el reemplazo.
   deliveryPinOperatorLimit                   Int      @default(10) @map("delivery_pin_operator_limit")
   pinResetFourEyes                           Boolean  @default(false) @map("pin_reset_four_eyes")
+  /// Fase 9.4b (F9-Q14): a los cuántos días se avisa de una encomienda no recogida.
+  uncollectedDays                            Int?     @map("uncollected_days") @db.SmallInt
   settings                                   Json     @default("{}")
   createdAt                                  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                                  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1328,6 +1332,8 @@ enum FileAssetKind {
   VEHICLE_DOCUMENT
   /// Fase 7.E1: foto de evidencia de una inspección (JPEG recodificado, sin metadatos), siempre PRIVATE.
   INSPECTION_EVIDENCE
+  /// Fase 9.4b: foto de una entrega, una incidencia o un pedido excepcional (JPEG, sin metadatos), siempre PRIVATE.
+  SHIPMENT_EVIDENCE
 
   @@map("file_asset_kind")
 }
@@ -1371,6 +1377,7 @@ model FileAsset {
   tenant             Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   vehicleDocuments   VehicleDocument[]
   inspectionEvidence VehicleInspectionEvidence?
+  shipmentEvidence   ShipmentEvidence?
 
   @@unique([tenantId, id])
   @@index([tenantId, kind])
@@ -2561,6 +2568,8 @@ enum PiiField {
   EMERGENCY_PHONE
   EMAIL
   CARE
+  /// Fase 9.4b: foto del documento o firma de quien recoge una encomienda.
+  EVIDENCE
 
   @@map("pii_field")
 }
@@ -3411,6 +3420,8 @@ enum DeliverySecretStatus {
   LOCKED
   REPLACED
   CONSUMED
+  /// Fase 9.4b: quedó sin efecto (entrega excepcional, devolución o anulación).
+  VOIDED
 
   @@map("delivery_secret_status")
 }
@@ -3453,6 +3464,8 @@ model Shipment {
   pinResets      DeliveryPinReset[]
   authorizations ShipmentAuthorization[]
   deliveries     DeliveryConfirmation[]
+  evidence       ShipmentEvidence[]
+  cancellation   ShipmentCancellation?
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -3584,6 +3597,8 @@ enum PackageStatus {
   MISSING
   LOST
   DELIVERED
+  RETURNED
+  CANCELLED
 
   @@map("package_status")
 }
@@ -3726,10 +3741,11 @@ model ShipmentIncident {
   reportedById   String                @map("reported_by_id") @db.Uuid
   occurredAt     DateTime              @map("occurred_at") @db.Timestamptz(6)
 
-  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  shipment Shipment         @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  package  ShipmentPackage  @relation(fields: [tenantId, packageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  transfer ShipmentTransfer @relation(fields: [tenantId, transferId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tenant   Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipment Shipment           @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  package  ShipmentPackage    @relation(fields: [tenantId, packageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  transfer ShipmentTransfer   @relation(fields: [tenantId, transferId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  evidence ShipmentEvidence[]
 
   @@unique([tenantId, id])
   @@index([tenantId, shipmentId])
@@ -3745,6 +3761,8 @@ model ShipmentIncident {
 enum DeliveryMethod {
   PIN
   STANDARD
+  EXCEPTIONAL
+  RETURN
 
   @@map("delivery_method")
 }
@@ -3753,12 +3771,15 @@ enum ReceiverRelationship {
   RECIPIENT
   AUTHORIZED
   KEY_HOLDER
+  SENDER
+  SENDER_AGENT
 
   @@map("receiver_relationship")
 }
 
 enum ShipmentAuthorizationKind {
   PIN_RESET
+  EXCEPTIONAL_DELIVERY
 
   @@map("shipment_authorization_kind")
 }
@@ -3813,22 +3834,27 @@ model DeliveryPinAttempt {
   @@map("delivery_pin_attempts")
 }
 
-/// Pedido de aprobación (hoy, del reemplazo de la clave). Se consume una vez.
+/// Pedido de aprobación: del reemplazo de la clave o de una entrega excepcional (9.4b). Se consume una vez.
 model ShipmentAuthorization {
   id                      String                    @id @default(uuid(7)) @db.Uuid
   tenantId                String                    @map("tenant_id") @db.Uuid
   shipmentId              String                    @map("shipment_id") @db.Uuid
   kind                    ShipmentAuthorizationKind
+  reasonCode              ExceptionalReasonCode?    @map("reason_code")
   reason                  String
+  requiredApprovals       Int                       @default(1) @map("required_approvals") @db.SmallInt
+  ip                      String?
   requestedByMembershipId String                    @map("requested_by_membership_id") @db.Uuid
   requestedByUserId       String                    @map("requested_by_user_id") @db.Uuid
   requestedAt             DateTime                  @map("requested_at") @db.Timestamptz(6)
   consumedAt              DateTime?                 @map("consumed_at") @db.Timestamptz(6)
 
-  tenant    Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  shipment  Shipment           @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tenant    Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipment  Shipment              @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   approvals ShipmentApproval[]
   reset     DeliveryPinReset?
+  delivery  DeliveryConfirmation?
+  evidence  ShipmentEvidence[]
 
   @@unique([tenantId, id])
   @@index([tenantId, shipmentId])
@@ -3843,6 +3869,7 @@ model ShipmentApproval {
   level                Int      @db.SmallInt
   approverMembershipId String   @map("approver_membership_id") @db.Uuid
   approverUserId       String   @map("approver_user_id") @db.Uuid
+  ip                   String?
   approvedAt           DateTime @map("approved_at") @db.Timestamptz(6)
   expiresAt            DateTime @map("expires_at") @db.Timestamptz(6)
 
@@ -3889,6 +3916,8 @@ model DeliveryConfirmation {
   method                DeliveryMethod
   relationship          ReceiverRelationship
   pickupAuthorizationId String?               @map("pickup_authorization_id") @db.Uuid
+  /// Fase 9.4b: el pedido aprobado, en una entrega excepcional.
+  authorizationId       String?               @map("authorization_id") @db.Uuid
   docType               PartyDocType          @map("doc_type")
   docNumberCiphertext   Bytes                 @map("doc_number_ciphertext")
   docNumberBidx         Bytes                 @map("doc_number_bidx")
@@ -3901,15 +3930,86 @@ model DeliveryConfirmation {
   deliveredById         String                @map("delivered_by_id") @db.Uuid
   deliveredAt           DateTime              @map("delivered_at") @db.Timestamptz(6)
 
-  tenant   Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  shipment Shipment                     @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  branch   Branch                       @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  pickup   ShipmentPickupAuthorization? @relation(fields: [tenantId, pickupAuthorizationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  packages ShipmentPackage[]
+  tenant        Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipment      Shipment                     @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch        Branch                       @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  pickup        ShipmentPickupAuthorization? @relation(fields: [tenantId, pickupAuthorizationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  authorization ShipmentAuthorization?       @relation(fields: [tenantId, authorizationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  packages      ShipmentPackage[]
+  evidence      ShipmentEvidence[]
 
   @@unique([tenantId, id])
+  @@unique([tenantId, authorizationId])
   @@index([tenantId, shipmentId])
   @@index([tenantId, branchId])
   @@index([tenantId, pickupAuthorizationId])
   @@map("delivery_confirmations")
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fase 9.4b · Excepciones de la entrega (shipments.md §1.5b y §1.6; F9-Q13, F9-Q14; P53 y P57)
+// ---------------------------------------------------------------------------------------------------------------------
+
+enum ExceptionalReasonCode {
+  SENDER_UNREACHABLE
+  SENDER_CANNOT_ATTEND
+  OTHER
+
+  @@map("exceptional_reason_code")
+}
+
+enum ShipmentEvidenceKind {
+  DOCUMENT
+  PHOTO
+  SIGNATURE
+
+  @@map("shipment_evidence_kind")
+}
+
+/// Foto privada de una entrega o devolución, una incidencia o un pedido excepcional (uno de los tres). Solo se agrega.
+model ShipmentEvidence {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  tenantId        String                @map("tenant_id") @db.Uuid
+  shipmentId      String                @map("shipment_id") @db.Uuid
+  kind            ShipmentEvidenceKind
+  deliveryId      String?               @map("delivery_id") @db.Uuid
+  incidentId      String?               @map("incident_id") @db.Uuid
+  authorizationId String?               @map("authorization_id") @db.Uuid
+  fileAssetId     String                @map("file_asset_id") @db.Uuid
+  createdByKind   MembershipChangeActor @map("created_by_kind")
+  createdById     String                @map("created_by_id") @db.Uuid
+  createdAt       DateTime              @map("created_at") @db.Timestamptz(6)
+
+  tenant        Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipment      Shipment               @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  delivery      DeliveryConfirmation?  @relation(fields: [tenantId, deliveryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  incident      ShipmentIncident?      @relation(fields: [tenantId, incidentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  authorization ShipmentAuthorization? @relation(fields: [tenantId, authorizationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  file          FileAsset              @relation(fields: [tenantId, fileAssetId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, fileAssetId])
+  @@index([tenantId, shipmentId])
+  @@index([tenantId, deliveryId])
+  @@index([tenantId, incidentId])
+  @@index([tenantId, authorizationId])
+  @@map("shipment_evidence")
+}
+
+/// Anulación de una recepción equivocada (P53): una por envío. Solo se agrega.
+model ShipmentCancellation {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  tenantId        String                @map("tenant_id") @db.Uuid
+  shipmentId      String                @map("shipment_id") @db.Uuid
+  reason          String
+  cancelledByKind MembershipChangeActor @map("cancelled_by_kind")
+  cancelledById   String                @map("cancelled_by_id") @db.Uuid
+  cancelledAt     DateTime              @map("cancelled_at") @db.Timestamptz(6)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipment Shipment @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, shipmentId])
+  @@map("shipment_cancellations")
 }
