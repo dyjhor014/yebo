@@ -245,7 +245,7 @@ Autorizada el 2026-11-30 (P68). Solo API: la página pública y la consulta del 
 | Código | Como se escriba (mayúsculas, guiones o espacios). Mal escrito, de otra empresa o inexistente: la misma respuesta |
 | Freno | Por dirección: 60 consultas por minuto y 60 códigos incorrectos por hora (429) |
 | Empresa | Suspendida o en su periodo de cierre, se sigue consultando (multitenancy §5); cerrada, no |
-| Base de datos | Migración `20261206010000_fase9_5_tracking` (reversión en su cabecera, comprobada con datos en una transacción revertida): 1 tabla con RLS forzado. Las encomiendas ya recibidas empiezan con su recepción y su estado de hoy. Sin permisos nuevos. **Sin aplicar a `yebo_dev`** |
+| Base de datos | Migración `20261206010000_fase9_5_tracking` (reversión en su cabecera, comprobada con datos en una transacción revertida): 1 tabla con RLS forzado. Las encomiendas ya recibidas empiezan con su recepción y su estado de hoy. Sin permisos nuevos. Aplicada a `yebo_dev` el 2026-12-01 con copia previa (`~/yebo-backups/yebo_dev-antes-9.5-20261201075542.dump`) |
 
 **Diferencias con el diccionario:** sin `visibility` ni `public_code` (lo público se calcula del estado), sin `internal_note` ni autor (ya están en traslados, incidencias y entregas); la carga (`CARGO_*`) llega en la Fase 10.
 
@@ -257,7 +257,43 @@ Autorizada el 2026-11-30 (P68). Solo API: la página pública y la consulta del 
 - **Mutaciones detectadas: 27 de 31** (18 de 20 de la API y 9 de 11 de la base). Las otras cuatro no cambian el comportamiento: son una segunda defensa de lo que otra regla ya impide. Una quinta mostró código que sobraba, y se quitó.
 - **En verde:** lint, tipos, formato y unitarias (API 168, contratos 106, web 60 y plataforma 18).
 - **Regresión de integración:** 638 en verde (2026-12-01).
-- **E2E: pendiente**, al migrar (como en la 9.4b: no toca pantallas).
+- **E2E:** 108 (+3 opcionales), en verde (2026-12-01), ya con su migración en `yebo_dev`.
+
+## Etapa 9.6 · Pantallas: maqueta aprobada
+
+Autorizada el 2026-12-01 (P72): solo la maqueta, sin código. En el lienzo de la [maqueta 7.5](https://claude.ai/artifact/M9KUCDqKirchiFHpUs13C5) (privada), una fila nueva «9.6 · Encomiendas» con quince piezas, de una empresa solo de encomiendas:
+
+1. **Recibir** (interactiva): trayecto y bultos, personas, contenido y declaración, clave y cobro, y listo. El resumen con el precio acompaña todo el proceso. La clave la escribe el remitente, oculta y dos veces.
+2. **Encomiendas** (interactiva): búsqueda y ficha; autorizar a otra persona, cambiar la clave, devolver y anular.
+3. **Entregar** (interactiva): cobro en destino, con clave, clave incorrecta, bloqueada, sin clave y entregada.
+4. **Traslado en el celular** (interactiva, 390 × 844): escanear, recibido, de más, dañado con fotos y cerrar con faltantes.
+5. **Traslados** (interactiva): carga por bulto con la ocupación de la bodega, listo, recibido en parte y nuevo.
+6. **Excepciones** (interactiva): por aprobar, no recogidas y reporte.
+7. **Tarifario** (interactiva): tarifarios, versiones, reglas, prueba, publicar y categorías. 8. **Almacenes.** 9. **Ajustes.**
+10. **Seguimiento público** en PC y 11. en el celular (interactivas): inicio, en camino, parada en un almacén, llegó a la ciudad, en camino a la agencia, lista, entregada, en revisión, devuelta, sin resultado y muchas consultas.
+12. **Etiqueta de 80 mm**, 13. **etiquetas en hoja A4** (6 por hoja), 14. **constancia de 80 mm** y 15. **constancia A4**. Sin clave, documentos ni teléfonos; el QR lleva solo el código (F9-Q9).
+
+**Revisión con Impeccable** (solo `detect`, telemetría apagada) y propia, sobre 47 estados:
+- **Detector:** 47 avisos de la fuente de marca (falso positivo conocido) y uno de espaciado uniforme en la constancia térmica, que se acepta como en los boletos. **Corregido** un estado repetido en la ficha.
+- **Contraste del texto:** mínimo 5,00:1. Controles de 44 px o más. Sin desbordes en 80 capturas (escritorio y 390 px).
+- **Corregidos en la revisión visual:** columnas cortadas en tres listas, pestañas sin marca de la elegida, constancia que no cabía, y devolver o anular ofrecidos cuando no se podía.
+
+**Seguimiento rehecho (2026-12-01, a pedido del responsable):** la línea de tiempo es la protagonista. Las etapas van sobre una ruta que une las ciudades (en el celular, vertical): lo hecho en turquesa, lo actual en lima con un pulso y lo que falta punteado. Muestra etapas, no la posición. El movimiento se apaga con «reducir movimiento». Lista para recoger, la dirección completa va en el mensaje principal y en su etapa (la API ya la da solo en ese estado), con botones para llamar y copiarla. Debajo, con qué recogerla y todos los movimientos plegados. Detector sin avisos nuevos (22 estados) y contraste mínimo de 5,7:1.
+
+**Almacenes en la ciudad de destino (observación del responsable, 2026-12-01):** llegar a la ciudad no es estar lista. La base ya lo distingue: solo está lista con todos los bultos en la sucursal de destino; en otro almacén de la ciudad, sigue «en almacén». La maqueta suma las paradas («Pasó por…»), «Llegó a Iquitos» y «En camino a la agencia». Dos límites:
+- **«Llegó a la ciudad» necesita un dato nuevo.** La API da el nombre de la ubicación, y dos puntos de la misma ciudad pueden llamarse distinto («Puerto» y «Centro»). Se compararía el distrito (ubigeo) y, si falta, la ubicación (P75).
+- **El lugar de recojo no se puede cambiar.** Queda fijo al recibir: si la encomienda está en otra sucursal, hay que trasladarla a la de destino. Cambiarlo es una función nueva, con migración (P77).
+
+**Lo que las pantallas necesitan de la API y hoy no existe (P75):**
+- **Mostrador de entrega:** quien entrega no puede leer las reglas (`delivery-settings` exige `shipments.configure`) ni los canales para cobrar (`shipment-desk` exige `shipments.receive`).
+- **Buscar** por sucursal de destino y por estado (las listas para recoger): hoy solo por código, documento y sucursal de origen.
+- **Pedidos por aprobar:** quién lo pidió, su sucursal, el valor declarado y quién recoge. **Entrega:** quién entregó. **Seguimiento interno:** el traslado o viaje.
+- **Tarifario:** las ubicaciones del par exigen `locations.manage`.
+- **Impresos:** razón social y RUC de la empresa.
+
+Son lecturas con los permisos que ya existen; no se esperan migraciones (se confirma al implementarlas).
+
+**División propuesta del código (P76):** **9.6a** tarifario, almacenes y ajustes; **9.6b** recibir, encomiendas, etiqueta y constancia; **9.6c** traslados en escritorio y celular; **9.6d** entregar, excepciones y seguimiento público. Cada una con sus E2E (axe, teclado, modo oscuro y celular) y su revisión. Sin librerías nuevas: `qr` ya está instalada.
 
 ## Estado
 
@@ -268,3 +304,4 @@ Autorizada el 2026-11-30 (P68). Solo API: la página pública y la consulta del 
 - 9.4a aprobada el 2026-11-30 («aprobado todo, continua»): P60 (commit), P61 (regresión completa antes de migrar), P56 (migraciones 9.3 y 9.4a aplicadas a `yebo_dev`, con copia previa), P62 (documento además de la clave, por defecto) y P63 (9.4b autorizada).
 - 9.4b aprobada el 2026-11-30 («aprobado todo, continua»): P64 (commit), P65 (migración a `yebo_dev` con copia previa y E2E), P66 (se devuelve sin exigir el cobro pendiente), P67 (plazo de las fotos de documentos: consultarlo con el asesor, con P5, antes de producción) y P68 (9.5 autorizada).
 - 9.5 aprobada el 2026-12-01 («aprobado todo, continua»): P69 (commit), P70 (migración a `yebo_dev` con copia previa y E2E), P71 (el seguimiento público no muestra iniciales) y P72 (maqueta de la 9.6 autorizada, sin código).
+- Maqueta de la 9.6 aprobada el 2026-12-01 («aprobado, continua»): P73 (commit de la documentación), P74 (impresos como están, hasta P40), P75 (lecturas nuevas de la API, con cada parte), P76 (9.6a–9.6d; 9.6a autorizada) y P77 (entregar en otra sucursal de la misma ciudad: etapa 9.4c, antes de la 9.6d).
