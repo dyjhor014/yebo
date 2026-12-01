@@ -52,7 +52,7 @@ export interface WarehousesResponse {
   warehouses: Warehouse[];
 }
 
-export const PACKAGE_STATUSES = ['STORED', 'IN_TRANSIT', 'MISSING', 'LOST'] as const;
+export const PACKAGE_STATUSES = ['STORED', 'IN_TRANSIT', 'MISSING', 'LOST', 'DELIVERED'] as const;
 export type PackageStatus = (typeof PACKAGE_STATUSES)[number];
 
 export const TRANSFER_STATUSES = [

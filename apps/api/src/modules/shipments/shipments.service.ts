@@ -27,8 +27,6 @@ import {
   type ShipmentsQuery,
 } from '@yebo/contracts';
 import { z } from 'zod';
-import { BlindIndex } from '../../common/crypto/blind-index';
-import { FieldEncryption } from '../../common/crypto/field-encryption';
 import { AppError } from '../../common/errors/app-error';
 import { stableJson } from '../../common/stable-json';
 import { Prisma } from '../../generated/prisma/client';
@@ -40,6 +38,7 @@ import { SalesChannelAccess } from '../sales/sales-channel-access.service';
 import { SalesService } from '../sales/sales.service';
 import { DeliveryPinHasher } from './delivery-pin-hasher';
 import { BRANCH_SELECT, toBranch } from './shipment-branch';
+import { ShipmentPeople } from './shipment-people';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
 const UUID = z.uuid();
@@ -66,6 +65,15 @@ const FULL = {
       warehouse: { select: { id: true, name: true } },
     },
   },
+  secrets: {
+    where: { status: { in: ['ACTIVE', 'LOCKED', 'CONSUMED'] } },
+    select: { status: true, failedAttempts: true },
+  },
+  pickups: { orderBy: { createdAt: 'asc' } },
+  deliveries: {
+    orderBy: { deliveredAt: 'asc' },
+    include: { branch: { select: { name: true } }, _count: { select: { packages: true } } },
+  },
   incidents: {
     orderBy: { occurredAt: 'desc' },
     include: { package: { select: { seq: true } }, transfer: { select: { code: true } } },
@@ -90,8 +98,7 @@ export class ShipmentsService {
   constructor(
     private readonly db: TenantDbService,
     private readonly ctx: FleetContext,
-    private readonly crypto: FieldEncryption,
-    private readonly bidx: BlindIndex,
+    private readonly people: ShipmentPeople,
     private readonly rates: RatesService,
     private readonly categories: GoodsCategoriesService,
     private readonly sales: SalesService,
@@ -233,7 +240,7 @@ export class ShipmentsService {
       where.parties = {
         some: {
           docType: q.docType,
-          docNumberBidx: new Uint8Array(this.bidx.of(this.ctx.tenantId(), docField(q.docType), q.docNumber)),
+          docNumberBidx: this.people.index(q.docType, q.docNumber),
         },
       };
     }
@@ -454,19 +461,19 @@ export class ShipmentsService {
   private partyRow(shipmentId: string, role: PartyRole, p: ShipmentPartyInput) {
     const id = randomUUID();
     const tenantId = this.ctx.tenantId();
-    const doc = this.crypto.encrypt(Buffer.from(p.docNumber, 'utf8'), aad('doc_number', id));
-    const phone = this.crypto.encrypt(Buffer.from(p.phone, 'utf8'), aad('phone', id));
+    const doc = this.people.encrypt('shipment_parties', 'doc_number', id, p.docNumber);
+    const phone = this.people.encrypt('shipment_parties', 'phone', id, p.phone);
     return {
       id,
       tenantId,
       shipmentId,
       role,
       docType: p.docType,
-      docNumberCiphertext: new Uint8Array(doc.ciphertext),
-      docNumberBidx: new Uint8Array(this.bidx.of(tenantId, docField(p.docType), p.docNumber)),
+      docNumberCiphertext: doc.ciphertext,
+      docNumberBidx: this.people.index(p.docType, p.docNumber),
       givenNames: p.givenNames,
       lastNames: p.lastNames,
-      phoneCiphertext: new Uint8Array(phone.ciphertext),
+      phoneCiphertext: phone.ciphertext,
       keyVersion: doc.keyVersion,
     };
   }
@@ -476,9 +483,7 @@ export class ShipmentsService {
       field === 'docNumber'
         ? ([party.docNumberCiphertext, 'doc_number'] as const)
         : ([party.phoneCiphertext, 'phone'] as const);
-    return this.crypto
-      .decrypt({ ciphertext: Buffer.from(bytes), keyVersion: party.keyVersion }, aad(column, party.id))
-      .toString('utf8');
+    return this.people.decrypt('shipment_parties', column, party.id, bytes, party.keyVersion);
   }
 
   private findKey(tx: Tx, key: string) {
@@ -536,6 +541,7 @@ export class ShipmentsService {
     };
     if (!r.quote) throw new Error('El envío no tiene su cotización');
     const { version } = r.quote;
+    const key = r.secrets[0];
     return {
       ...this.toSummary(r, r.packageCount),
       packages: r.packages.map((p) => ({
@@ -576,6 +582,31 @@ export class ShipmentsService {
         notes: i.notes,
         occurredAt: i.occurredAt.toISOString(),
       })),
+      keyStatus:
+        key && key.status !== 'REPLACED' ? { status: key.status, failedAttempts: key.failedAttempts } : null,
+      pickupAuthorizations: r.pickups.map((p) => ({
+        id: p.id,
+        docType: p.docType,
+        docNumberMasked: this.people.maskedDoc('shipment_pickup_authorizations', p),
+        givenNames: p.givenNames,
+        lastNames: p.lastNames,
+        revoked: p.revokedAt !== null,
+      })),
+      deliveries: r.deliveries.map((d) => ({
+        id: d.id,
+        method: d.method,
+        relationship: d.relationship,
+        receiver: {
+          docType: d.docType,
+          docNumberMasked: this.people.maskedDoc('delivery_confirmations', d),
+          givenNames: d.givenNames,
+          lastNames: d.lastNames,
+        },
+        branchName: d.branch.name,
+        packages: d._count.packages,
+        notes: d.notes,
+        deliveredAt: d.deliveredAt.toISOString(),
+      })),
     };
   }
 }
@@ -589,7 +620,3 @@ function assertPinRule(settings: ShipmentSettings, pin: string | null): void {
     throw new AppError('DELIVERY_PIN_NOT_ALLOWED', 'La empresa no usa clave de entrega: quítala', 422);
   }
 }
-
-const aad = (column: string, id: string) => `shipment_parties.${column}:${id}`;
-/** El tipo entra en el índice: el mismo número con otro tipo de documento no coincide. */
-const docField = (type: string) => `shipment_party.doc_number.${type}`;

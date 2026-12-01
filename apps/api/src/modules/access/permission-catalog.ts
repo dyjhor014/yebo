@@ -202,6 +202,17 @@ export const PERMISSION_CATALOG = {
     sensitive: true,
     description: 'Confirmar la pérdida de un bulto que faltó en un traslado',
   },
+  // Fase 9.4a: entrega (módulo PARCELS).
+  'shipments.deliver': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Entregar encomiendas, cobrar el pago en destino y registrar a quién autoriza el remitente',
+  },
+  'shipments.pin.reset': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Reemplazar la clave de entrega a pedido del remitente, o aprobar su reemplazo',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

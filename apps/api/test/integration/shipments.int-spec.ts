@@ -714,7 +714,7 @@ describe('Fase 9.2 · recepción de encomiendas', () => {
     );
   });
 
-  it('la base: nada cambia ni se borra, el hash no se lee, y un envío incompleto no se confirma', async () => {
+  it('la base: nada cambia ni se borra, el hash no cambia, y un envío incompleto no se confirma', async () => {
     await settings({ requireDeliveryPin: true });
     const s = await ok({ pin: '1234' });
     await settings();
@@ -739,7 +739,7 @@ describe('Fase 9.2 · recepción de encomiendas', () => {
         /no cambia ni se borra/,
       );
     }
-    await fails('SELECT pin_hash FROM shipment_delivery_secrets', [], /permission denied/);
+    await fails("UPDATE shipment_delivery_secrets SET pin_hash = 'x'", [], /permission denied/);
     // Después de recibir no se agrega un bulto, ni otra clave, ni una clave a quien no la lleva.
     await fails(
       `INSERT INTO shipment_packages (id, tenant_id, shipment_id, seq, weight_kg, current_warehouse_id) SELECT gen_random_uuid(), tenant_id, shipment_id, 3, 1, current_warehouse_id FROM shipment_packages WHERE tenant_id = $1 AND shipment_id = $2 LIMIT 1`,
@@ -817,12 +817,14 @@ describe('Fase 9.2 · recepción de encomiendas', () => {
     const withPin = Object.entries(schemas)
       .filter(([, s]) => JSON.stringify(s).match(/"pin"|pinHash/))
       .map(([n]) => n);
-    expect(withPin).toEqual(['CreateShipmentRequestDto']);
+    expect(withPin.sort()).toEqual(['CreateShipmentRequestDto', 'DeliverRequestDto', 'ResetPinRequestDto']);
     for (const [path, ops] of Object.entries(doc.paths)) {
       for (const op of Object.values(ops as Record<string, { responses?: object }>)) {
         expect([
           path,
-          /pin"|pinHash|CreateShipmentRequestDto/.test(JSON.stringify(op.responses ?? {})),
+          /pin"|pinHash|CreateShipmentRequestDto|DeliverRequestDto|ResetPinRequestDto/.test(
+            JSON.stringify(op.responses ?? {}),
+          ),
         ]).toEqual([path, false]);
       }
     }

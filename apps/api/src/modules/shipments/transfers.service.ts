@@ -208,6 +208,8 @@ export class TransfersService {
       return await this.db.transaction(async (tx) => {
         const t = await this.lock(tx, id, ['DRAFT']);
         await this.assertOrigin(tx, t);
+        // El envío, bloqueado: no se entrega (9.4) mientras se carga.
+        await tx.$queryRaw`SELECT 1 FROM shipments WHERE code = ${label.code} FOR UPDATE`;
         const found = await tx.shipmentPackage.findMany({
           where: {
             shipment: { code: label.code },

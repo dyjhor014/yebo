@@ -174,9 +174,37 @@ Autorizada el 2026-11-30 (P54). Solo API: las pantallas llegan en la 9.6.
 - **Mutaciones detectadas: 78 de 78** (56 de la API y el contrato y 22 de la base). Tres sobrevivieron al principio: dos eran huecos de prueba, ya cubiertos, y la otra elegía el almacén por azar y se repitió de forma exacta.
 - **Regresión completa: PENDIENTE.** El 2026-11-30 se interrumpió la integración por falta de memoria del equipo y el E2E no empezó; el responsable decidió dejarla para después («deja esas pruebas para despues, continua»). En verde: lint, tipos, formato y unitarias (API 168, contratos 100, web 60 y plataforma 18), y la integración de traslados y recepción (22). Se corre antes de aplicar su migración a `yebo_dev`.
 
+## Etapa 9.4a · Entrega: aprobada, regresión pendiente
+
+La 9.4 se divide, como la 7.3: **9.4a**, entrega, clave y cobro en destino; **9.4b**, entrega excepcional, fotos (P57), devolución, anulación (P53) y no recogidas (F9-Q14). Solo API.
+
+| Tema | Decisión |
+|---|---|
+| Qué se entrega | Todos los bultos pendientes, si están en la sucursal de destino y fuera de todo traslado. Lo confirmado perdido no lo impide; si aparece después, se entrega aparte |
+| Con clave | Cada intento se registra (persona, IP, resultado) y cuenta aunque falle la petición o vayan varios a la vez. Al máximo, 423: ni la correcta entrega. Un documento que no corresponde no gasta intentos |
+| Sin clave (F9-Q11) | El documento es el del destinatario o el de alguien que el remitente autorizó antes, con su propio documento (hasta 5; se revocan) |
+| Con clave y documento | Por defecto también se exige el del destinatario o de un autorizado (`require_recipient_id_on_delivery`). Si el destinatario es una empresa (RUC), recoge quien tiene la clave o, sin clave, un autorizado |
+| Freno por persona | Claves erróneas por hora entre todas las encomiendas: 10 por defecto, de 5 a 50 (429) |
+| Reemplazo de la clave | Solo el remitente, con su documento; la anterior deja de valer y los intentos empiezan de cero. Con cuatro ojos (apagado por defecto): otra persona lo aprueba en su sesión, vale 15 minutos y se usa una vez |
+| Pago en destino (F9-Q4) | Se cobra completo en el mostrador de origen o de destino, con `Idempotency-Key`. Sin cobrar no se entrega |
+| Permisos | `shipments.deliver` y `shipments.pin.reset` (plantilla Administrador). Con ámbito, solo en su sucursal |
+| Empresa suspendida | Se cobra, se entrega y se reemplaza la clave |
+| Base de datos | Migración `20261204010000_fase9_4a_delivery` (reversión en su cabecera, comprobada en una transacción revertida, salvo los permisos y las funciones de la 9.3): 6 tablas con RLS forzado; registros que solo se agregan; los fallos de una clave son los de sus intentos; una entrega está pagada, con su clave consumida, sus bultos y un receptor válido. **Sin aplicar a `yebo_dev`** |
+| Cambio en la 9.3 | Cargar un bulto bloquea su envío: no se entrega mientras se carga |
+
+**Diferencia con shipments.md:** el aviso al remitente (§1.5) llega con las notificaciones (Fase 12). Varias entregas por envío, en vez de una sola, por el bulto que aparece después.
+
+**Pruebas:**
+- **Unitarias `deliveries.spec` (3).**
+- **Integración `deliveries.int-spec` (11):** 20 intentos en paralelo, 10 entregas correctas a la vez, freno por persona, cuatro ojos, cobro repetido y simultáneo, bulto perdido y aparecido, reglas de la base, aislamiento, permisos, ámbito y estados.
+- **Mutaciones detectadas: 60 de 62** (43 de 45 de la API y 17 de 17 de la base). Las otras dos son equivalentes: el índice del documento ya incluye su tipo, y solo un mostrador tiene sucursal. Una más sobrevivió al principio y se cubrió.
+- **En verde:** lint, tipos, formato, unitarias (API 168, contratos 103, web 60, plataforma 18) e integración de tarifario, recepción, traslados, entrega, privilegios y permisos (92).
+- **Regresión completa: PENDIENTE**, junto con la de la 9.3.
+
 ## Estado
 
 - Plan aprobado el 2026-11-30 (commit `50a080a`).
 - 9.1 aprobada el 2026-11-30, commit `6649ba6`: P45–P49.
 - 9.2 aprobada el 2026-11-30, commit `962555a`: P50 (commit), P51 (migración a `yebo_dev` con copia previa), P52 (copia cifrada, sin crear clientes), P53 (anular una recepción, en la 9.4) y P54 (9.3 autorizada).
 - 9.3 aprobada el 2026-11-30 («aprobado, continua»; «deja esas pruebas para despues, continua»): P55 (commit) y P59 (9.4 autorizada). P57 (fotos, en la 9.4) y P58 (sin exigir la misma ubicación), como se recomendaron. **Pendientes:** la regresión completa y P56 (migración a `yebo_dev`), que requiere autorización expresa.
+- 9.4a aprobada el 2026-11-30 («aprobado todo, continua»): P60 (commit), P61 (regresión completa antes de migrar), P56 (migraciones 9.3 y 9.4a a `yebo_dev` tras la regresión, con copia previa), P62 (documento además de la clave, por defecto) y P63 (9.4b autorizada).

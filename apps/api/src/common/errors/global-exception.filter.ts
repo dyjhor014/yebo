@@ -41,6 +41,8 @@ const DEFAULT_MESSAGES: Record<ErrorCode, string> = {
   IDEMPOTENCY_KEY_REUSED: 'Esa clave de idempotencia ya se usó con otros datos',
   DELIVERY_PIN_REQUIRED: 'La empresa exige la clave de entrega',
   DELIVERY_PIN_NOT_ALLOWED: 'La empresa no usa clave de entrega',
+  DELIVERY_PIN_INVALID: 'Clave incorrecta',
+  DELIVERY_PIN_LOCKED: 'La clave está bloqueada',
   PAYLOAD_TOO_LARGE: 'El contenido enviado excede el tamaño permitido',
   RATE_LIMITED: 'Demasiadas solicitudes; intente más tarde',
   SERVICE_UNAVAILABLE: 'Servicio no disponible temporalmente',

@@ -16,6 +16,7 @@ import {
   type RateQuote,
 } from './rates';
 import { PaymentInputSchema, SALE_MAX_PAYMENTS, type SaleView } from './sales';
+import type { Delivery, KeyStatus, PickupAuthorization } from './deliveries';
 import type { PackageStatus, ShipmentIncident } from './transfers';
 
 /**
@@ -298,6 +299,10 @@ export interface Shipment extends Omit<ShipmentSummary, 'packages'> {
   quote: RateQuote;
   sale: SaleView | null;
   incidents: ShipmentIncident[];
+  /** Fase 9.4: null si no lleva clave. */
+  keyStatus: KeyStatus | null;
+  pickupAuthorizations: PickupAuthorization[];
+  deliveries: Delivery[];
 }
 export interface ShipmentsResponse {
   shipments: ShipmentSummary[];
