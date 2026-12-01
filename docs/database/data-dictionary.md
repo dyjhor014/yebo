@@ -378,6 +378,8 @@ Historial de horas reales: `seq` (identidad), `trip_id`, `stop_seq`, `event` (AR
 - **transfers:** `code`, `origin_warehouse_id`, `destination_warehouse_id`, `trip_id?`, `vehicle_id?`, `status enum DRAFT|READY|DISPATCHED|IN_TRANSIT|RECEIVED|PARTIALLY_RECEIVED|INCIDENT|CANCELLED`, `dispatched_by?`, `dispatched_at?`, `received_by?`, `received_at?`, `observations`.
 - **items:** `transfer_id`, `package_id`, `dispatch_scan_at?`, `receipt_status enum PENDING|RECEIVED|MISSING|DAMAGED|EXTRA`, `receipt_scan_at?`, `notes`. Índice único parcial: un paquete en un solo traslado abierto.
 
+> **Fase 9.3 (implementado):** `warehouses` (`code`, `name`, `kind`, `branch_id` o `location_id`, `archived_at?`); sin `warehouse_bins` (F9-Q7). `shipment_transfers` (sin `DISPATCHED`: al despachar, IN_TRANSIT; `trip_id`, `from_seq`, `to_seq` y `zone_code`, o `carrier`; quién despachó y cerró; `cancel_reason`); sin `vehicle_id`. `shipment_transfer_items` (`status` PENDING|RECEIVED|DAMAGED|MISSING|LOST|EXTRA|FOUND|CANCELLED, `damaged`, `notes`, `received_at`, `closed_at`). `shipment_packages.status` STORED|IN_TRANSIT|MISSING|LOST y `current_warehouse_id`. `shipments.status` se deriva (trigger). `shipment_incidents` (`kind` DAMAGED|MISSING|LOST|EXTRA, `notes`), solo se agrega. Titular TRANSFER en `pool_allocations`.
+
 ### tracking_events
 `subject_type enum SHIPMENT|PACKAGE|CARGO_ORDER|CARGO_ITEM`, `shipment_id?`, `package_id?`, `cargo_order_id?`, `cargo_item_id?` (CHECK coherente con `subject_type`), `type → catálogo`, `warehouse_id?`, `location_id?`, `transfer_id?`, `trip_id?`, `visibility enum PUBLIC|INTERNAL`, `public_code?` (mapeo a un texto público controlado), `internal_note?`, `membership_id?`, `occurred_at`, `recorded_at`, `offline_client_id?`. Append-only.
 

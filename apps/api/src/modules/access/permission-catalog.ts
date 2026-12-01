@@ -181,6 +181,27 @@ export const PERMISSION_CATALOG = {
     sensitive: true,
     description: 'Configurar la clave de entrega y el pago en destino de las encomiendas',
   },
+  // Fase 9.3: almacenes y traslados (módulo PARCELS); ver, con shipments.read.
+  'warehouses.manage': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Agregar, renombrar y archivar almacenes',
+  },
+  'transfers.manage': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Cargar, cerrar, despachar y anular traslados de bultos',
+  },
+  'transfers.receive': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Recibir traslados y registrar lo dañado, lo faltante y lo de más',
+  },
+  'transfers.incidents': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Confirmar la pérdida de un bulto que faltó en un traslado',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

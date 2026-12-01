@@ -10,6 +10,7 @@ import {
   parseShipmentCode,
   shipmentCode,
   shipmentLabel,
+  transferLabel,
   type CreateShipmentRequest,
   type PartyRole,
   type RateQuote,
@@ -17,7 +18,6 @@ import {
   type RevealPartyResponse,
   type SaleView,
   type Shipment,
-  type ShipmentBranch,
   type ShipmentDesk,
   type ShipmentParty,
   type ShipmentPartyInput,
@@ -39,6 +39,7 @@ import { RatesService } from '../rates/rates.service';
 import { SalesChannelAccess } from '../sales/sales-channel-access.service';
 import { SalesService } from '../sales/sales.service';
 import { DeliveryPinHasher } from './delivery-pin-hasher';
+import { BRANCH_SELECT, toBranch } from './shipment-branch';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
 const UUID = z.uuid();
@@ -49,22 +50,26 @@ const SCOPE = 'shipments.create';
 /** Clases de canal que reciben paquetes en mano. */
 const RECEIVING_KINDS = ['COUNTER', 'EXTERNAL_AGENCY'] as const;
 
-const BRANCH = {
-  id: true,
-  code: true,
-  name: true,
-  location: { select: { name: true } },
-} as const satisfies Prisma.BranchSelect;
 const SUMMARY = {
-  origin: { select: BRANCH },
-  destination: { select: BRANCH },
+  origin: { select: BRANCH_SELECT },
+  destination: { select: BRANCH_SELECT },
   parties: { select: { role: true, givenNames: true, lastNames: true } },
   saleLines: { where: { status: 'ACTIVE' }, select: { saleId: true } },
 } as const satisfies Prisma.ShipmentInclude;
 const FULL = {
   ...SUMMARY,
   parties: true,
-  packages: { orderBy: { seq: 'asc' }, include: { category: { select: { id: true, name: true } } } },
+  packages: {
+    orderBy: { seq: 'asc' },
+    include: {
+      category: { select: { id: true, name: true } },
+      warehouse: { select: { id: true, name: true } },
+    },
+  },
+  incidents: {
+    orderBy: { occurredAt: 'desc' },
+    include: { package: { select: { seq: true } }, transfer: { select: { code: true } } },
+  },
   quote: { include: { version: { select: { rateTableId: true, version: true, chargeBasis: true } } } },
 } as const satisfies Prisma.ShipmentInclude;
 type SummaryRow = Prisma.ShipmentGetPayload<{ include: typeof SUMMARY }>;
@@ -135,7 +140,7 @@ export class ShipmentsService {
       const branches = await tx.branch.findMany({
         where: { archivedAt: null, location: { archivedAt: null } },
         orderBy: { name: 'asc' },
-        select: { ...BRANCH, isReceptionPoint: true, isPickupPoint: true },
+        select: { ...BRANCH_SELECT, isReceptionPoint: true, isPickupPoint: true },
       });
       return {
         settings,
@@ -288,7 +293,7 @@ export class ShipmentsService {
     if (q.originBranchId === q.destinationBranchId) throw invalid('El origen y el destino son distintos');
     const rows = await tx.branch.findMany({
       where: { id: { in: [q.originBranchId, q.destinationBranchId] }, archivedAt: null },
-      select: { ...BRANCH, locationId: true, isReceptionPoint: true, isPickupPoint: true },
+      select: { ...BRANCH_SELECT, locationId: true, isReceptionPoint: true, isPickupPoint: true },
     });
     const origin = rows.find((b) => b.id === q.originBranchId);
     const destination = rows.find((b) => b.id === q.destinationBranchId);
@@ -366,6 +371,14 @@ export class ShipmentsService {
     await tx.shipmentParty.createMany({
       data: [this.partyRow(id, 'SENDER', input.sender), this.partyRow(id, 'RECIPIENT', input.recipient)],
     });
+    // Entra al almacén de la sucursal que recibe (9.3).
+    // Los dos almacenes, bloqueados en modo compartido: sus sucursales no se archivan mientras tanto.
+    const places = await tx.$queryRaw<{ id: string; branch_id: string; archived: boolean }[]>`
+      SELECT id::text, branch_id::text, archived_at IS NOT NULL AS archived FROM warehouses
+       WHERE branch_id = ANY(${[origin.id, destination.id]}::uuid[]) AND kind = 'AGENCY' ORDER BY id FOR SHARE`;
+    const warehouse = places.find((w) => w.branch_id === origin.id);
+    if (!warehouse) throw new Error('La sucursal no tiene su almacén');
+    if (places.some((w) => w.archived)) throw conflict('Una de las sucursales se acaba de archivar');
     await tx.shipmentPackage.createMany({
       data: input.packages.map((p, i) => ({
         tenantId,
@@ -377,6 +390,7 @@ export class ShipmentsService {
         widthCm: p.dimensions?.widthCm ?? null,
         heightCm: p.dimensions?.heightCm ?? null,
         goodsCategoryId: p.goodsCategoryId,
+        currentWarehouseId: warehouse.id,
       })),
     });
     const { lines, subtotal, minApplied } = quote;
@@ -535,6 +549,8 @@ export class ShipmentsService {
             ? { lengthCm: p.lengthCm, widthCm: p.widthCm, heightCm: p.heightCm }
             : null,
         goodsCategory: p.category,
+        status: p.status,
+        warehouse: p.warehouse,
       })),
       sender: party('SENDER'),
       recipient: party('RECIPIENT'),
@@ -552,6 +568,14 @@ export class ShipmentsService {
         ...(r.quote.breakdown as unknown as Pick<RateQuote, 'lines' | 'subtotal' | 'minApplied'>),
       },
       sale,
+      incidents: r.incidents.map((i) => ({
+        id: i.id,
+        kind: i.kind,
+        packageLabel: packageLabel(r.code, i.package.seq),
+        transferLabel: transferLabel(i.transfer.code),
+        notes: i.notes,
+        occurredAt: i.occurredAt.toISOString(),
+      })),
     };
   }
 }
@@ -569,7 +593,3 @@ function assertPinRule(settings: ShipmentSettings, pin: string | null): void {
 const aad = (column: string, id: string) => `shipment_parties.${column}:${id}`;
 /** El tipo entra en el índice: el mismo número con otro tipo de documento no coincide. */
 const docField = (type: string) => `shipment_party.doc_number.${type}`;
-
-function toBranch(b: { id: string; code: string; name: string; location: { name: string } }): ShipmentBranch {
-  return { id: b.id, code: b.code, name: b.name, locationName: b.location.name };
-}

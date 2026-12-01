@@ -733,7 +733,7 @@ describe('Fase 9.2 · recepción de encomiendas', () => {
       const col = t === 'shipments' ? 'id' : 'shipment_id';
       // También para quien salta los privilegios: el trigger.
       await expect(
-        seed.query(`UPDATE ${t} SET tenant_id = tenant_id WHERE ${col} = $1`, [s.id]),
+        seed.query(`UPDATE ${t} SET tenant_id = gen_random_uuid() WHERE ${col} = $1`, [s.id]),
       ).rejects.toThrow(/no cambia ni se borra/);
       await expect(seed.query(`DELETE FROM ${t} WHERE ${col} = $1`, [s.id])).rejects.toThrow(
         /no cambia ni se borra/,
@@ -742,7 +742,7 @@ describe('Fase 9.2 · recepción de encomiendas', () => {
     await fails('SELECT pin_hash FROM shipment_delivery_secrets', [], /permission denied/);
     // Después de recibir no se agrega un bulto, ni otra clave, ni una clave a quien no la lleva.
     await fails(
-      `INSERT INTO shipment_packages (id, tenant_id, shipment_id, seq, weight_kg) VALUES (gen_random_uuid(), $1, $2, 3, 1)`,
+      `INSERT INTO shipment_packages (id, tenant_id, shipment_id, seq, weight_kg, current_warehouse_id) SELECT gen_random_uuid(), tenant_id, shipment_id, 3, 1, current_warehouse_id FROM shipment_packages WHERE tenant_id = $1 AND shipment_id = $2 LIMIT 1`,
       [a.id, s.id],
       /todos sus bultos/,
       true,
@@ -761,7 +761,7 @@ describe('Fase 9.2 · recepción de encomiendas', () => {
         package_count, description, declaration_version, false, created_by_kind, created_by_id, received_at FROM shipments WHERE id = $1`;
     const parts = `INSERT INTO shipment_parties (id, tenant_id, shipment_id, role, doc_type, doc_number_ciphertext, doc_number_bidx, given_names, last_names, phone_ciphertext, key_version)
       SELECT gen_random_uuid(), tenant_id, $2, role, doc_type, doc_number_ciphertext, doc_number_bidx, given_names, last_names, phone_ciphertext, key_version FROM shipment_parties WHERE shipment_id = $1`;
-    const packs = `INSERT INTO shipment_packages (id, tenant_id, shipment_id, seq, weight_kg) SELECT gen_random_uuid(), tenant_id, $2, seq, weight_kg FROM shipment_packages WHERE shipment_id = $1`;
+    const packs = `INSERT INTO shipment_packages (id, tenant_id, shipment_id, seq, weight_kg, current_warehouse_id) SELECT gen_random_uuid(), tenant_id, $2, seq, weight_kg, current_warehouse_id FROM shipment_packages WHERE shipment_id = $1`;
     const quoteSql = `INSERT INTO shipment_quotes (id, tenant_id, shipment_id, rate_table_version_id, inputs, breakdown, total, computed_at)
       SELECT gen_random_uuid(), tenant_id, $2, rate_table_version_id, inputs, breakdown, total + $3, computed_at FROM shipment_quotes WHERE shipment_id = $1`;
     const build = (steps: string[], mode = 'DESTINATION', quoteExtra = 0) => {

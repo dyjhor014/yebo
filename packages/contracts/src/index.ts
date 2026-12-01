@@ -30,3 +30,4 @@ export * from './manifests';
 export * from './desk';
 export * from './rates';
 export * from './shipments';
+export * from './transfers';

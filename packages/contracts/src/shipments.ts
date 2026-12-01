@@ -16,6 +16,7 @@ import {
   type RateQuote,
 } from './rates';
 import { PaymentInputSchema, SALE_MAX_PAYMENTS, type SaleView } from './sales';
+import type { PackageStatus, ShipmentIncident } from './transfers';
 
 /**
  * Fase 9.2 · Recepción de encomiendas (shipments.md §1, ADR-017; F9-Q4, Q5, Q6, Q9, Q13 y Q15).
@@ -264,6 +265,9 @@ export interface ShipmentPackage {
   weightKg: string;
   dimensions: { lengthCm: number; widthCm: number; heightCm: number } | null;
   goodsCategory: { id: string; name: string } | null;
+  /** Fase 9.3: dónde está. */
+  status: PackageStatus;
+  warehouse: { id: string; name: string } | null;
 }
 export interface ShipmentSummary {
   id: string;
@@ -293,6 +297,7 @@ export interface Shipment extends Omit<ShipmentSummary, 'packages'> {
   /** La cotización congelada al recibir. */
   quote: RateQuote;
   sale: SaleView | null;
+  incidents: ShipmentIncident[];
 }
 export interface ShipmentsResponse {
   shipments: ShipmentSummary[];

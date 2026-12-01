@@ -145,8 +145,38 @@ Autorizada el 2026-11-30 (P49). Solo API: las pantallas llegan en la 9.6.
 - **Mutaciones detectadas: 49 de 49** (25 de la API, 3 del hash, 6 del contrato y 15 de la base). Una del verificador sobrevivió al principio: se agregó la prueba de intercambios.
 - **Regresión completa:** integración 602, E2E 108 (+3 opcionales), unitarias API 168, contratos 96, web 60 y plataforma 18; lint, tipos y formato en verde.
 
+## Etapa 9.3 · Almacenes y traslados: aprobada, regresión pendiente
+
+Autorizada el 2026-11-30 (P54). Solo API: las pantallas llegan en la 9.6.
+
+| Tema | Decisión |
+|---|---|
+| Almacenes (F9-Q7) | Uno por sucursal (`ALM-<código>`), creado, archivado y restaurado con ella; los que ya existían, al migrar. La empresa agrega otros, en una sucursal o en una ubicación. No se archiva un almacén con bultos o traslados abiertos, ni una sucursal con encomiendas pendientes |
+| Bulto y envío | Cada bulto dice dónde está: guardado, en camino, faltante o perdido. El estado del envío **lo deriva la base** de sus bultos; nadie lo escribe a mano |
+| Traslado (F4) | Borrador (se carga escaneando el bulto o el envío entero) → listo → en camino → recibido, recibido en parte o con pérdida. Sin `DISPATCHED`: al despachar, ya va en camino |
+| Con viaje (F9-Q8) | Elige tramo y bodega (zona `HOLD`). Al quedar listo ocupa kg, m³ y unidades en cada tramo, entero o nada. Abrirlo o anularlo suelta la bodega |
+| Sin viaje | Con la descripción de en qué va; se despacha a mano |
+| Salida del viaje (F9-Q12) | Registrar la salida de la parada **despacha sus traslados listos**. Revertirla los devuelve, salvo que alguno ya se esté recibiendo. Viajes del día, salida, llegada y reversión: con `PASSENGERS` **o** `PARCELS`; embarcar sigue siendo solo de pasajes |
+| Recepción | Se escanea cada bulto: bien, dañado (con descripción) o de más. Al cerrar, lo no escaneado queda **faltante**: puede llegar después, aparecer en otro traslado o confirmarse perdido (`transfers.incidents`) |
+| Medidas | Si la bodega cuenta m³ y a un bulto le faltan medidas, se anotan una vez. El precio congelado no cambia |
+| Incidencias (F9-Q13) | Faltante, dañado, perdido y de más, en el envío. Solo se agregan. Sin indemnizaciones |
+| Permisos | `warehouses.manage`, `transfers.manage`, `transfers.receive` y `transfers.incidents` (plantilla Administrador); ver, con `shipments.read`. Con ámbito de sucursal, solo en sus almacenes |
+| Empresa suspendida | Se traslada y se recibe (`FULFILL`); no se configuran almacenes |
+| Base de datos | Migración `20261203010000_fase9_3_transfers` (reversión en su cabecera, comprobada en una transacción revertida, salvo los permisos): 4 tablas con RLS forzado, un bulto en un solo traslado abierto y triggers diferidos: el bulto está donde dicen sus traslados, y lo listo o en camino ocupa su bodega. **Sin aplicar a `yebo_dev`** |
+
+**Por confirmar:**
+- **Fotos de la incidencia (P57).** F9-Q13 pide evidencia. Se proponen en la 9.4, con las de la entrega: es el mismo mecanismo.
+- **Lugar de la parada (P58).** No se exige que la parada del viaje sea la misma ubicación del almacén: una agencia «ciudad» puede cargar en su «puerto».
+
+**Pruebas:**
+- **Unitarias `transfers.spec` (4).**
+- **Integración `transfers.int-spec` (10), con una empresa solo de encomiendas:** con y sin viaje, escalas, incidencias, salida y reversión, 10 cargas del mismo bulto, 50 traslados por la última capacidad, dos recepciones del mismo envío a la vez, salida contra cierre de carga, reglas de la base, aislamiento, permisos, ámbito y estados. Reconciliación de la bodega tras cada caso.
+- **Mutaciones detectadas: 78 de 78** (56 de la API y el contrato y 22 de la base). Tres sobrevivieron al principio: dos eran huecos de prueba, ya cubiertos, y la otra elegía el almacén por azar y se repitió de forma exacta.
+- **Regresión completa: PENDIENTE.** El 2026-11-30 se interrumpió la integración por falta de memoria del equipo y el E2E no empezó; el responsable decidió dejarla para después («deja esas pruebas para despues, continua»). En verde: lint, tipos, formato y unitarias (API 168, contratos 100, web 60 y plataforma 18), y la integración de traslados y recepción (22). Se corre antes de aplicar su migración a `yebo_dev`.
+
 ## Estado
 
 - Plan aprobado el 2026-11-30 (commit `50a080a`).
-- 9.1 aprobada el 2026-11-30 («aprobado todo, continua»), commit `6649ba6`: P45 (commit), P46 (migración a `yebo_dev` con copia previa), P47 (el mayor, bulto por bulto), P48 (monto fijo por línea) y P49 (9.2 autorizada).
-- 9.2 aprobada el 2026-11-30 («aprobado todo, continua»): P50 (commit), P51 (migración a `yebo_dev` con copia previa), P52 (copia cifrada, sin crear clientes), P53 (anular una recepción, en la 9.4) y P54 (9.3 autorizada). Ninguna otra etapa empieza sin autorización.
+- 9.1 aprobada el 2026-11-30, commit `6649ba6`: P45–P49.
+- 9.2 aprobada el 2026-11-30, commit `962555a`: P50 (commit), P51 (migración a `yebo_dev` con copia previa), P52 (copia cifrada, sin crear clientes), P53 (anular una recepción, en la 9.4) y P54 (9.3 autorizada).
+- 9.3 aprobada el 2026-11-30 («aprobado, continua»; «deja esas pruebas para despues, continua»): P55 (commit) y P59 (9.4 autorizada). P57 (fotos, en la 9.4) y P58 (sin exigir la misma ubicación), como se recomendaron. **Pendientes:** la regresión completa y P56 (migración a `yebo_dev`), que requiere autorización expresa.
