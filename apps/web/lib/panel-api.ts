@@ -1,6 +1,27 @@
 'use client';
 
 import {
+  DeliverySettingsSchema,
+  GoodsCategoriesResponseSchema,
+  GoodsCategorySchema,
+  RatePlacesResponseSchema,
+  RateQuoteSchema,
+  RateTableSchema,
+  RateTablesResponseSchema,
+  RateVersionSchema,
+  ShipmentSettingsSchema,
+  StoredPackagesResponseSchema,
+  WarehousePlacesResponseSchema,
+  WarehouseSchema,
+  WarehousesResponseSchema,
+  type CreateGoodsCategoryRequest,
+  type CreateWarehouseRequest,
+  type DeliverySettings,
+  type PublishRateDraftRequest,
+  type RateQuoteRequest,
+  type SaveRateDraftRequest,
+  type ShipmentSettings,
+  type UpdateGoodsCategoryRequest,
   BoardingPassengerSchema,
   BoardingSearchResponseSchema,
   BoardingTripsResponseSchema,
@@ -428,4 +449,52 @@ export const manifestsApi = {
   get: (id: string) => get(ManifestSchema, `/api/v1/manifests/${id}`),
   issue: (tripId: string, input: IssueManifestRequest) =>
     send(ManifestSchema, `/api/v1/trips/${tripId}/manifests`, input),
+};
+
+// Tarifario de encomiendas (9.1; pantallas de la 9.6a)
+export const ratesApi = {
+  places: () => get(RatePlacesResponseSchema, '/api/v1/rate-places'),
+  list: () => get(RateTablesResponseSchema, '/api/v1/rate-tables'),
+  create: (name: string) => send(RateTableSchema, '/api/v1/rate-tables', { name }),
+  rename: (id: string, name: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}`, { name }, 'PUT'),
+  archive: (id: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}/archive`),
+  restore: (id: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}/restore`),
+  version: (id: string, version: number) =>
+    get(RateVersionSchema, `/api/v1/rate-tables/${id}/versions/${version}`),
+  saveDraft: (id: string, input: SaveRateDraftRequest) =>
+    send(RateVersionSchema, `/api/v1/rate-tables/${id}/draft`, input, 'PUT'),
+  publish: (id: string, input: PublishRateDraftRequest) =>
+    send(RateVersionSchema, `/api/v1/rate-tables/${id}/draft/publish`, input),
+  cancel: (id: string, version: number) =>
+    send(RateVersionSchema, `/api/v1/rate-tables/${id}/versions/${version}/cancel`),
+  quote: (id: string, input: RateQuoteRequest) =>
+    send(RateQuoteSchema, `/api/v1/rate-tables/${id}/quote`, input),
+  categories: () => get(GoodsCategoriesResponseSchema, '/api/v1/goods-categories'),
+  createCategory: (input: CreateGoodsCategoryRequest) =>
+    send(GoodsCategorySchema, '/api/v1/goods-categories', input),
+  updateCategory: (id: string, input: UpdateGoodsCategoryRequest) =>
+    send(GoodsCategorySchema, `/api/v1/goods-categories/${id}`, input, 'PUT'),
+  archiveCategory: (id: string) => send(GoodsCategorySchema, `/api/v1/goods-categories/${id}/archive`),
+  restoreCategory: (id: string) => send(GoodsCategorySchema, `/api/v1/goods-categories/${id}/restore`),
+};
+
+// Almacenes (9.3; pantalla de la 9.6a)
+export const warehousesApi = {
+  places: () => get(WarehousePlacesResponseSchema, '/api/v1/warehouse-places'),
+  list: () => get(WarehousesResponseSchema, '/api/v1/warehouses'),
+  create: (input: CreateWarehouseRequest) => send(WarehouseSchema, '/api/v1/warehouses', input),
+  rename: (id: string, name: string) => send(WarehouseSchema, `/api/v1/warehouses/${id}`, { name }, 'PUT'),
+  archive: (id: string) => send(WarehouseSchema, `/api/v1/warehouses/${id}/archive`),
+  restore: (id: string) => send(WarehouseSchema, `/api/v1/warehouses/${id}/restore`),
+  packages: (id: string) => get(StoredPackagesResponseSchema, `/api/v1/warehouses/${id}/packages`),
+};
+
+// Ajustes de encomiendas (9.2 y 9.4; pantalla de la 9.6a)
+export const parcelSettingsApi = {
+  shipment: () => get(ShipmentSettingsSchema, '/api/v1/shipment-settings'),
+  saveShipment: (input: ShipmentSettings) =>
+    send(ShipmentSettingsSchema, '/api/v1/shipment-settings', input, 'PUT'),
+  delivery: () => get(DeliverySettingsSchema, '/api/v1/delivery-settings'),
+  saveDelivery: (input: DeliverySettings) =>
+    send(DeliverySettingsSchema, '/api/v1/delivery-settings', input, 'PUT'),
 };

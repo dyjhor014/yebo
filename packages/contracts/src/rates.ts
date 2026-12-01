@@ -83,7 +83,8 @@ export const GoodsCategorySchema = z.object({
   archived: z.boolean(),
 });
 export type GoodsCategory = z.infer<typeof GoodsCategorySchema>;
-export type GoodsCategoriesResponse = { categories: GoodsCategory[] };
+export const GoodsCategoriesResponseSchema = z.object({ categories: z.array(GoodsCategorySchema) });
+export type GoodsCategoriesResponse = z.infer<typeof GoodsCategoriesResponseSchema>;
 
 export const RateTableRequestSchema = z.object({ name: NameSchema }).strict();
 export type RateTableRequest = z.infer<typeof RateTableRequestSchema>;
@@ -224,61 +225,72 @@ export type RateQuoteRequest = z.infer<typeof RateQuoteRequestSchema>;
 export const RateRuleSchema = RateRuleInputSchema.extend({ id: z.string() });
 export type RateRule = RateRuleInput & { id: string };
 /** CURRENT: la que vale hoy. SCHEDULED: aún no empieza. PAST: la reemplazó otra. */
-export type RateVersionPhase = 'DRAFT' | 'SCHEDULED' | 'CURRENT' | 'PAST' | 'CANCELLED';
-export interface RateVersionSummary {
-  id: string;
-  version: number;
-  revision: number;
-  phase: RateVersionPhase;
-  chargeBasis: ChargeBasis;
-  validFrom: string | null;
-  publishedAt: string | null;
-  rules: number;
-}
-export interface RateTable {
-  id: string;
-  name: string;
-  archived: boolean;
-  versions: RateVersionSummary[];
-}
-export interface RateTablesResponse {
-  tables: RateTable[];
-}
-export interface RateVersion extends Omit<RateVersionSummary, 'rules'> {
-  volumetricFactor: number | null;
-  weightStep: string;
-  volumeStep: string;
-  amountStep: string;
-  minCharge: string | null;
-  rules: RateRule[];
-}
+export const RateVersionPhaseSchema = z.enum(['DRAFT', 'SCHEDULED', 'CURRENT', 'PAST', 'CANCELLED']);
+export type RateVersionPhase = z.infer<typeof RateVersionPhaseSchema>;
+export const RateVersionSummarySchema = z.object({
+  id: z.string(),
+  version: z.number().int(),
+  revision: z.number().int(),
+  phase: RateVersionPhaseSchema,
+  chargeBasis: ChargeBasisSchema,
+  validFrom: z.string().nullable(),
+  publishedAt: z.string().nullable(),
+  rules: z.number().int(),
+});
+export type RateVersionSummary = z.infer<typeof RateVersionSummarySchema>;
+export const RateTableSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  archived: z.boolean(),
+  versions: z.array(RateVersionSummarySchema),
+});
+export type RateTable = z.infer<typeof RateTableSchema>;
+export const RateTablesResponseSchema = z.object({ tables: z.array(RateTableSchema) });
+export type RateTablesResponse = z.infer<typeof RateTablesResponseSchema>;
+export const RateVersionSchema = RateVersionSummarySchema.omit({ rules: true }).extend({
+  volumetricFactor: z.number().int().nullable(),
+  weightStep: z.enum(WEIGHT_STEPS),
+  volumeStep: z.enum(VOLUME_STEPS),
+  amountStep: z.enum(AMOUNT_STEPS),
+  minCharge: z.string().nullable(),
+  rules: z.array(RateRuleSchema),
+});
+export type RateVersion = z.infer<typeof RateVersionSchema>;
 
-export interface QuoteLine {
-  goodsCategoryId: string | null;
-  ruleId: string;
-  packages: number;
+/** Ubicaciones activas para elegir el par de una regla (9.6a): quien configura tarifas no gestiona ubicaciones. */
+export const PlaceSchema = z.object({ id: z.string(), name: z.string() });
+export type Place = z.infer<typeof PlaceSchema>;
+export const RatePlacesResponseSchema = z.object({ locations: z.array(PlaceSchema) });
+export type RatePlacesResponse = z.infer<typeof RatePlacesResponseSchema>;
+
+export const QuoteLineSchema = z.object({
+  goodsCategoryId: z.string().nullable(),
+  ruleId: z.string(),
+  packages: z.number().int(),
   /** Suma de los pesos reales. */
-  weightKg: string;
-  volumeM3: string | null;
+  weightKg: z.string(),
+  volumeM3: z.string().nullable(),
   /** Lo que se cobra, ya redondeado: kg (volumétrico con GREATER_OF) y m³, según el criterio. */
-  billedKg: string | null;
-  billedM3: string | null;
+  billedKg: z.string().nullable(),
+  billedM3: z.string().nullable(),
   /** Antes del mínimo de la regla. */
-  computed: string;
-  minApplied: boolean;
-  amount: string;
-}
-export interface RateQuote {
-  rateTableId: string;
-  versionId: string;
-  version: number;
-  chargeBasis: ChargeBasis;
-  currency: string;
-  lines: QuoteLine[];
-  subtotal: string;
-  minApplied: boolean;
-  total: string;
-}
+  computed: z.string(),
+  minApplied: z.boolean(),
+  amount: z.string(),
+});
+export type QuoteLine = z.infer<typeof QuoteLineSchema>;
+export const RateQuoteSchema = z.object({
+  rateTableId: z.string(),
+  versionId: z.string(),
+  version: z.number().int(),
+  chargeBasis: ChargeBasisSchema,
+  currency: z.string(),
+  lines: z.array(QuoteLineSchema),
+  subtotal: z.string(),
+  minApplied: z.boolean(),
+  total: z.string(),
+});
+export type RateQuote = z.infer<typeof RateQuoteSchema>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Cálculo

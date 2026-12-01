@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { parseShipmentCode, type ShipmentBranch } from './shipments';
+import { PlaceSchema } from './rates';
+import { ShipmentBranchSchema, parseShipmentCode, type ShipmentBranch } from './shipments';
 
 /**
  * Fase 9.3 · Almacenes y traslados (main-flows F4; F9-Q7, Q8, Q12 y Q13).
@@ -10,7 +11,8 @@ import { parseShipmentCode, type ShipmentBranch } from './shipments';
  * - El estado del envío se deriva del de sus bultos (lo calcula la base).
  */
 export const WAREHOUSE_KINDS = ['AGENCY', 'SORTING_CENTER', 'DEPOT'] as const;
-export type WarehouseKind = (typeof WAREHOUSE_KINDS)[number];
+export const WarehouseKindSchema = z.enum(WAREHOUSE_KINDS);
+export type WarehouseKind = z.infer<typeof WarehouseKindSchema>;
 
 const Name = z.string().trim().min(2, 'Escribe el nombre').max(100);
 export const WarehouseCodeSchema = z
@@ -36,21 +38,27 @@ export const CreateWarehouseRequestSchema = z
 export type CreateWarehouseRequest = z.infer<typeof CreateWarehouseRequestSchema>;
 export const UpdateWarehouseRequestSchema = z.object({ name: Name }).strict();
 
-export interface Warehouse {
-  id: string;
-  code: string;
-  name: string;
-  kind: WarehouseKind;
-  branchId: string | null;
-  locationId: string;
-  locationName: string;
-  archived: boolean;
+export const WarehouseSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  name: z.string(),
+  kind: WarehouseKindSchema,
+  branchId: z.string().nullable(),
+  locationId: z.string(),
+  locationName: z.string(),
+  archived: z.boolean(),
   /** Bultos que están ahí ahora. */
-  packages: number;
-}
-export interface WarehousesResponse {
-  warehouses: Warehouse[];
-}
+  packages: z.number().int(),
+});
+export type Warehouse = z.infer<typeof WarehouseSchema>;
+export const WarehousesResponseSchema = z.object({ warehouses: z.array(WarehouseSchema) });
+export type WarehousesResponse = z.infer<typeof WarehousesResponseSchema>;
+/** Dónde puede estar un almacén nuevo (9.6a): sucursales y ubicaciones activas. */
+export const WarehousePlacesResponseSchema = z.object({
+  branches: z.array(ShipmentBranchSchema),
+  locations: z.array(PlaceSchema),
+});
+export type WarehousePlacesResponse = z.infer<typeof WarehousePlacesResponseSchema>;
 
 export const PACKAGE_STATUSES = [
   'STORED',
@@ -231,17 +239,17 @@ export interface TransfersResponse {
 }
 
 /** Bultos de un almacén que se pueden cargar. */
-export interface StoredPackage {
-  packageId: string;
-  label: string;
-  shipmentId: string;
-  destination: ShipmentBranch;
-  weightKg: string;
-  measured: boolean;
-}
-export interface StoredPackagesResponse {
-  packages: StoredPackage[];
-}
+export const StoredPackageSchema = z.object({
+  packageId: z.string(),
+  label: z.string(),
+  shipmentId: z.string(),
+  destination: ShipmentBranchSchema,
+  weightKg: z.string(),
+  measured: z.boolean(),
+});
+export type StoredPackage = z.infer<typeof StoredPackageSchema>;
+export const StoredPackagesResponseSchema = z.object({ packages: z.array(StoredPackageSchema) });
+export type StoredPackagesResponse = z.infer<typeof StoredPackagesResponseSchema>;
 
 /** Viajes que cargan ese día, con sus bodegas y lo libre por tramo. */
 export interface TransferDeskTrip {

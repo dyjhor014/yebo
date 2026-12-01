@@ -21,6 +21,9 @@ import { RoutesView } from '@/components/routes/routes-view';
 import { SchedulesView } from '@/components/trips/schedules-view';
 import { TripDetail } from '@/components/trips/trip-detail';
 import { TripsView } from '@/components/trips/trips-view';
+import { ParcelSettingsView } from '@/components/parcels/parcel-settings-view';
+import { RatesView } from '@/components/parcels/rates-view';
+import { WarehousesView } from '@/components/parcels/warehouses-view';
 import { usePanel } from './panel-session';
 
 /** Sin el permiso de la sección: lo explica (la API también lo rechaza). */
@@ -231,6 +234,48 @@ export function BookingSettingsSection() {
       <PassengersModule>
         <BookingSettingsView />
       </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Encomiendas (Fase 9.6a): además del permiso, la empresa necesita el módulo PARCELS, que activa YEBO. */
+function ParcelsModule({ children }: { children: ReactNode }) {
+  const { hasModule } = usePanel();
+  if (hasModule('PARCELS')) return <>{children}</>;
+  return (
+    <p className="px-4 py-10 text-ink-muted sm:px-8 lg:px-10">
+      Tu empresa aún no tiene el módulo de encomiendas. Si quieres recibir encomiendas, pídelo a YEBO.
+    </p>
+  );
+}
+
+export function RatesSection() {
+  return (
+    <Guard permission="rates.manage">
+      <ParcelsModule>
+        <RatesView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+export function WarehousesSection() {
+  const { can } = usePanel();
+  return (
+    <Guard permission="shipments.read">
+      <ParcelsModule>
+        <WarehousesView canManage={can('warehouses.manage')} />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+export function ParcelSettingsSection() {
+  return (
+    <Guard permission="shipments.configure">
+      <ParcelsModule>
+        <ParcelSettingsView />
+      </ParcelsModule>
     </Guard>
   );
 }

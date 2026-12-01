@@ -18,6 +18,7 @@ import {
   type TransferRequest,
   type TransfersResponse,
   type Warehouse,
+  type WarehousePlacesResponse,
   type WarehousesResponse,
 } from '@yebo/contracts';
 import { createZodDto } from 'nestjs-zod';
@@ -52,6 +53,12 @@ export class TransfersController {
   @Protected('shipments.read', 'READ')
   async listWarehouses(): Promise<WarehousesResponse> {
     return { warehouses: await this.warehouses.list() };
+  }
+
+  @Get('warehouse-places')
+  @Protected('warehouses.manage', 'READ')
+  places(): Promise<WarehousePlacesResponse> {
+    return this.warehouses.places();
   }
 
   @Post('warehouses')

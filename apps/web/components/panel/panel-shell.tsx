@@ -26,7 +26,9 @@ type Section = {
     | 'sell'
     | 'booking'
     | 'boarding'
-    | 'settings';
+    | 'settings'
+    | 'rate'
+    | 'warehouse';
   /** Grupo del carril (maquetas 7.5 y 8.6): la venta, la operación diaria y la configuración de la empresa. */
   group: 'sales' | 'ops' | 'config';
 };
@@ -100,6 +102,31 @@ export const SECTIONS: readonly Section[] = [
     label: 'Ajustes de venta',
     permission: 'bookings.configure',
     module: 'PASSENGERS',
+    icon: 'settings',
+    group: 'config',
+  },
+  // Encomiendas (Fase 9.6, maqueta aprobada)
+  {
+    href: '/panel/tarifario',
+    label: 'Tarifario',
+    permission: 'rates.manage',
+    module: 'PARCELS',
+    icon: 'rate',
+    group: 'config',
+  },
+  {
+    href: '/panel/almacenes',
+    label: 'Almacenes',
+    permission: 'shipments.read',
+    module: 'PARCELS',
+    icon: 'warehouse',
+    group: 'config',
+  },
+  {
+    href: '/panel/ajustes-encomiendas',
+    label: 'Ajustes de encomiendas',
+    permission: 'shipments.configure',
+    module: 'PARCELS',
     icon: 'settings',
     group: 'config',
   },
@@ -188,6 +215,18 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
       <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
       <circle cx="16" cy="7" r="2" />
       <circle cx="8" cy="17" r="2" />
+    </>
+  ),
+  rate: (
+    <>
+      <path d="M3 8l9-5 9 5v8l-9 5-9-5z" />
+      <path d="M3 8l9 5 9-5M12 13v8" />
+    </>
+  ),
+  warehouse: (
+    <>
+      <path d="M3 21V9l9-6 9 6v12" />
+      <path d="M8 21v-8h8v8M8 17h8" />
     </>
   ),
   fare: (
@@ -317,7 +356,7 @@ function Frame({ children }: { children: ReactNode }) {
                         href={s.href}
                         aria-current={active ? 'page' : undefined}
                         onClick={() => setOpen(false)}
-                        className={`flex min-h-11 items-center gap-3 rounded-[var(--radius-control)] px-3 text-[0.9375rem] whitespace-nowrap ${
+                        className={`flex min-h-11 items-center gap-3 rounded-[var(--radius-control)] px-3 text-[0.9375rem] leading-5 ${
                           active
                             ? 'bg-rail-track font-semibold text-on-rail'
                             : 'font-medium text-on-rail-muted hover:text-on-rail'

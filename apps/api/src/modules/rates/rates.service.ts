@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   RateQuoteError,
   computeRateQuote,
+  type Place,
   type PublishRateDraftRequest,
   type RateDraft,
   type RateQuote,
@@ -67,6 +68,17 @@ export class RatesService {
       tx.rateTable.findMany({ orderBy: [{ name: 'asc' }], include: TABLE_INCLUDE }),
     );
     return rows.map((r) => this.toTable(r));
+  }
+
+  /** Ubicaciones activas, para elegir el par de una regla sin gestionar ubicaciones. */
+  async places(): Promise<Place[]> {
+    return this.db.transaction((tx) =>
+      tx.location.findMany({
+        where: { archivedAt: null },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        select: { id: true, name: true },
+      }),
+    );
   }
 
   async get(id: string): Promise<RateTable> {

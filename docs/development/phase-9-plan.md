@@ -295,6 +295,35 @@ Son lecturas con los permisos que ya existen; no se esperan migraciones (se conf
 
 **División propuesta del código (P76):** **9.6a** tarifario, almacenes y ajustes; **9.6b** recibir, encomiendas, etiqueta y constancia; **9.6c** traslados en escritorio y celular; **9.6d** entregar, excepciones y seguimiento público. Cada una con sus E2E (axe, teclado, modo oscuro y celular) y su revisión. Sin librerías nuevas: `qr` ya está instalada.
 
+### Etapa 9.6a · Tarifario, Almacenes y Ajustes: aprobada
+
+Autorizada el 2026-12-01 (P76). Sin migración y sin librerías nuevas.
+
+| Tema | Decisión |
+|---|---|
+| Carril | En Configuración: **Tarifario** (`rates.manage`), **Almacenes** (`shipments.read`; crear y archivar, con `warehouses.manage`) y **Ajustes de encomiendas** (`shipments.configure`), con el módulo `PARCELS`. El grupo «Encomiendas» llega con la 9.6b. Los nombres largos del carril ahora pasan a dos líneas |
+| Lecturas nuevas de la API (P75) | `GET rate-places` (`rates.manage`): ubicaciones activas para el par de una regla. `GET warehouse-places` (`warehouses.manage`): sucursales y ubicaciones activas. Antes exigían `locations.manage` |
+| Contratos | Las respuestas del tarifario, los almacenes y los bultos pasan de tipos a esquemas Zod, sin cambios: el panel valida lo que recibe |
+| Tarifario | Tarifarios con sus versiones; borrador que se guarda entero con su revisión (si otro lo guardó antes, se avisa y no se pisa); versión nueva a partir de una anterior; publicar desde hoy o más adelante; anular lo programado; descartar el borrador; archivar, restaurar y renombrar |
+| Reglas | Cada una en su diálogo, con sus errores ahí: par incompleto, precio que falta o rango que se cruza. Al cambiar la forma de cobro solo se envían sus precios |
+| Probar | Un bulto, con el **borrador guardado** o con lo vigente, calculado por la API: el mismo cálculo de la recepción |
+| Cambios sin guardar | Cambiar de vista, de tarifario o de versión pregunta antes; cerrar o recargar la página, también. **No cubre** pasar a otra sección por el carril, como en las demás pantallas |
+| Almacenes | Los de sucursal no se archivan aquí. «Ver bultos» muestra los que se pueden cargar (los que ya van en un traslado no aparecen) |
+| Ajustes | Son dos en la API (recepción y entrega): se guardan juntos; si falla el segundo, se avisa, se conserva lo escrito y se reintenta |
+
+**Diferencias con la maqueta:** «Ver bultos» va debajo de la lista, «Agregar almacén» y las reglas en diálogos, y no se muestra quién guardó el borrador (la API no lo da).
+
+**Observación:** una empresa solo de encomiendas todavía ve «Tarifas» (de pasajes) y «Programaciones» en Operación; se decide en el cierre (9.7).
+
+**Pruebas:**
+- **Unitarias `rate-draft.spec` (6).**
+- **Integración:** `rates.int-spec` pasa a 11 (permiso, solo lo activo, aislamiento, módulo y empresa suspendida) y `transfers.int-spec` cubre los lugares de un almacén.
+- **E2E `20-tarifario-almacenes` (11), con una empresa sin el módulo de pasajeros:** axe en cada pantalla y diálogo, teclado, otro equipo que guardó antes, un guardado a medias, modo oscuro y 390 px sin desbordar.
+- **Mutaciones detectadas:** 6 de 6 de la API. De la pantalla, una mostró código que sobraba, y se quitó; tres eran huecos de prueba, ya cubiertos.
+- **Detector de Impeccable (15 capturas):** los avisos ya conocidos (fuente de marca, reglas de impresión leídas como activas, márgenes, animaciones del acceso y del mapa, y el diálogo leído como «tarjeta dentro de tarjeta»).
+- **Corregido en la revisión visual:** «Ajustes de encomiendas» se salía del carril.
+- **Regresión completa (2026-12-01):** integración 639 y E2E 119 (+3 opcionales), en verde; unitarias API 168, contratos 106, web 66 y plataforma 18; lint, tipos y formato en verde.
+
 ## Estado
 
 - Plan aprobado el 2026-11-30 (commit `50a080a`).
@@ -305,3 +334,10 @@ Son lecturas con los permisos que ya existen; no se esperan migraciones (se conf
 - 9.4b aprobada el 2026-11-30 («aprobado todo, continua»): P64 (commit), P65 (migración a `yebo_dev` con copia previa y E2E), P66 (se devuelve sin exigir el cobro pendiente), P67 (plazo de las fotos de documentos: consultarlo con el asesor, con P5, antes de producción) y P68 (9.5 autorizada).
 - 9.5 aprobada el 2026-12-01 («aprobado todo, continua»): P69 (commit), P70 (migración a `yebo_dev` con copia previa y E2E), P71 (el seguimiento público no muestra iniciales) y P72 (maqueta de la 9.6 autorizada, sin código).
 - Maqueta de la 9.6 aprobada el 2026-12-01 («aprobado, continua»): P73 (commit de la documentación), P74 (impresos como están, hasta P40), P75 (lecturas nuevas de la API, con cada parte), P76 (9.6a–9.6d; 9.6a autorizada) y P77 (entregar en otra sucursal de la misma ciudad: etapa 9.4c, antes de la 9.6d).
+- 9.6a aprobada el 2026-12-01 («aprobado el commit, guarda el status. Dejemoslo ahi de momento»): P78 (commit, sin migración). **En pausa** por indicación del responsable.
+
+**Pendientes de decisión:**
+
+| # | Tema | Recomendación | Alternativa |
+|---|---|---|---|
+| P79 | Empezar la 9.6b: recibir, encomiendas, etiqueta y constancia | Al retomar | Antes, la 9.4c (cambiar la sucursal de recojo) |

@@ -385,6 +385,36 @@ describe('Fase 9.3 · almacenes y traslados', () => {
     ]);
     for (const key of ['pcl', 'con', 'iqt'] as const)
       wh[key] = list.find((w) => w.branchId === branch[key])?.id as string;
+    // 9.6a: dónde puede estar uno nuevo; solo lo activo.
+    const places = await get('warehouse-places');
+    expect(places.branches).toEqual(
+      (['con', 'iqt', 'pcl'] as const).map((k, i) => ({
+        id: branch[k],
+        code: k.toUpperCase(),
+        name: `Agencia ${k.toUpperCase()}`,
+        locationName: ['Contamana', 'Iquitos', 'Pucallpa'][i],
+      })),
+    );
+    expect(places.locations).toContainEqual({ id: loc.yurimaguas, name: 'Yurimaguas' });
+    okBody(await post(`locations/${loc.yurimaguas}/archive`));
+    expect((await get('warehouse-places')).locations).not.toContainEqual({
+      id: loc.yurimaguas,
+      name: 'Yurimaguas',
+    });
+    okBody(await post(`locations/${loc.yurimaguas}/restore`));
+    const spare = okBody(
+      await post('branches', {
+        code: 'temp',
+        name: 'Agencia Temporal',
+        locationId: loc.contamana,
+        address: 'Jr. Dos 2',
+        phones: [],
+        isPickupPoint: false,
+        isReceptionPoint: false,
+      }),
+    );
+    okBody(await post(`branches/${spare.id}/archive`));
+    expect((await get('warehouse-places')).branches).toHaveLength(3);
     const make = (over: object = {}) =>
       post('warehouses', {
         code: 'dep-1',
@@ -1195,6 +1225,7 @@ describe('Fase 9.3 · almacenes y traslados', () => {
   it('permisos, ámbito de sucursal, módulo y estados: con la empresa suspendida se traslada y se recibe', async () => {
     const reader = await member('lee@tras-a.pe', ['shipments.read']);
     expect((await as(a, 'get', '/api/v1/transfers', undefined, reader)).status).toBe(200);
+    expectError(await as(a, 'get', '/api/v1/warehouse-places', undefined, reader), 403, 'FORBIDDEN');
     const body = {
       originWarehouseId: wh.pcl,
       destinationWarehouseId: wh.iqt,

@@ -280,6 +280,32 @@ describe('Fase 9.1 · tarifario de encomiendas', () => {
     );
   });
 
+  it('lugares para las reglas (9.6a): las ubicaciones activas, con rates.manage y sin locations.manage', async () => {
+    const userId = (
+      await seed.query<{ id: string }>(
+        `INSERT INTO users (id, email, password_hash, full_name, status, updated_at)
+         VALUES (gen_random_uuid(), 'tarifas@encom-a.pe', 'x', 'Tarifas', 'ACTIVE', now()) RETURNING id`,
+      )
+    ).rows[0]?.id as string;
+    await seed.query(
+      `WITH m AS (INSERT INTO tenant_memberships (id, tenant_id, user_id, status, updated_at)
+                  VALUES (gen_random_uuid(), $1, $2, 'ACTIVE', now()) RETURNING id),
+            r AS (INSERT INTO roles (id, tenant_id, name, updated_at) VALUES (gen_random_uuid(), $1, 'Tarifas', now()) RETURNING id),
+            p AS (INSERT INTO role_permissions (tenant_id, role_id, permission_id)
+                  SELECT $1, r.id, p.id FROM r, permissions p WHERE p.code = 'rates.manage')
+       INSERT INTO membership_roles (tenant_id, membership_id, role_id) SELECT $1, m.id, r.id FROM m, r`,
+      [a.id, userId],
+    );
+    const places = () => as(a, 'get', '/api/v1/rate-places', undefined, userId);
+    expectError(await as(a, 'get', '/api/v1/locations', undefined, userId), 403, 'FORBIDDEN');
+    const names = async () => (await places()).body.locations.map((l: { name: string }) => l.name);
+    expect(await names()).toEqual(['Contamana', 'Iquitos', 'Pucallpa', 'Requena', 'Yurimaguas']);
+    expect((await places()).body.locations[0]).toEqual({ id: loc.contamana, name: 'Contamana' });
+    expect((await as(a, 'post', `/api/v1/locations/${loc.requena}/archive`)).status).toBe(200);
+    expect(await names()).toEqual(['Contamana', 'Iquitos', 'Pucallpa', 'Yurimaguas']);
+    expect((await as(a, 'post', `/api/v1/locations/${loc.requena}/restore`)).status).toBe(200);
+  });
+
   it('borrador: se guarda entero con su revisión; si otro lo guardó antes, 409; se descarta', async () => {
     const id = await table('Nacional');
     expectError(
@@ -617,6 +643,7 @@ describe('Fase 9.1 · tarifario de encomiendas', () => {
     const id = (await as(a, 'get', '/api/v1/rate-tables')).body.tables[0].id as string;
     expect((await as(b, 'get', '/api/v1/rate-tables')).body.tables).toEqual([]);
     expect((await as(b, 'get', '/api/v1/goods-categories')).body.categories).toEqual([]);
+    expect((await as(b, 'get', '/api/v1/rate-places')).body).toEqual({ locations: [] });
     expectError(await as(b, 'get', `/api/v1/rate-tables/${id}`), 404, 'NOT_FOUND');
     expectError(await quote(id, [box('1')], {}, b), 404, 'NOT_FOUND');
     expectError(await save(id, null, draftOf([perKg('1')]), b), 404, 'NOT_FOUND');
@@ -652,6 +679,7 @@ describe('Fase 9.1 · tarifario de encomiendas', () => {
       [a.id, userId],
     );
     expectError(await as(a, 'get', '/api/v1/rate-tables', undefined, userId), 403, 'FORBIDDEN');
+    expectError(await as(a, 'get', '/api/v1/rate-places', undefined, userId), 403, 'FORBIDDEN');
     expectError(await quote(id, [box('1')], {}, a, userId), 403, 'FORBIDDEN');
     expect((await http().get('/api/v1/rate-tables').set('Host', a.host)).status).toBe(401);
     // La empresa solo de encomiendas no tiene la venta de pasajes.
@@ -664,12 +692,14 @@ describe('Fase 9.1 · tarifario de encomiendas', () => {
     expect(override.status).toBe(201);
     expectError(await as(b, 'get', '/api/v1/rate-tables'), 403, 'MODULE_NOT_ENABLED');
     expectError(await as(b, 'get', '/api/v1/goods-categories'), 403, 'MODULE_NOT_ENABLED');
+    expectError(await as(b, 'get', '/api/v1/rate-places'), 403, 'MODULE_NOT_ENABLED');
     const to = (status: string) =>
       asStaff('post', `/api/v1/platform/tenants/${a.id}/status`, { to: status, reason: 'Prueba 9.1' });
     expect((await to('PAST_DUE')).status).toBe(200);
     expect((await to('SUSPENDED')).status).toBe(200);
     try {
       expect((await as(a, 'get', '/api/v1/rate-tables')).status).toBe(200);
+      expect((await as(a, 'get', '/api/v1/rate-places')).status).toBe(200);
       expect((await quote(id, [box('1')], { draft: true })).body.error?.code).not.toBe('TENANT_RESTRICTED');
       expectError(await as(a, 'post', '/api/v1/rate-tables', { name: 'Nueva' }), 403, 'TENANT_RESTRICTED');
       expectError(await save(id, null, draftOf([perKg('1')])), 403, 'TENANT_RESTRICTED');

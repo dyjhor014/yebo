@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { CreateWarehouseRequest, StoredPackage, Warehouse, WarehouseRef } from '@yebo/contracts';
+import type {
+  CreateWarehouseRequest,
+  StoredPackage,
+  Warehouse,
+  WarehousePlacesResponse,
+  WarehouseRef,
+} from '@yebo/contracts';
 import { packageLabel } from '@yebo/contracts';
 import { ClsService } from 'nestjs-cls';
 import { z } from 'zod';
@@ -45,6 +51,23 @@ export class WarehousesService {
         select: { ...WAREHOUSE_SELECT, _count: { select: { packages: true } } },
       });
       return rows.map((r) => toWarehouse(r, r._count.packages));
+    });
+  }
+
+  /** Sucursales y ubicaciones activas: dónde puede estar un almacén nuevo. */
+  async places(): Promise<WarehousePlacesResponse> {
+    return this.db.transaction(async (tx) => {
+      const branches = await tx.branch.findMany({
+        where: { archivedAt: null },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        select: BRANCH_SELECT,
+      });
+      const locations = await tx.location.findMany({
+        where: { archivedAt: null },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        select: { id: true, name: true },
+      });
+      return { branches: branches.map(toBranch), locations };
     });
   }
 

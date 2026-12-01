@@ -251,12 +251,13 @@ export const SHIPMENT_STATUSES = [
 ] as const;
 export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];
 
-export interface ShipmentBranch {
-  id: string;
-  code: string;
-  name: string;
-  locationName: string;
-}
+export const ShipmentBranchSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  name: z.string(),
+  locationName: z.string(),
+});
+export type ShipmentBranch = z.infer<typeof ShipmentBranchSchema>;
 export interface ShipmentParty {
   docType: PartyDocType;
   docNumberMasked: string;

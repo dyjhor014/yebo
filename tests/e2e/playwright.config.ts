@@ -15,6 +15,7 @@ import { ADMIN_URL, API_ENV, E2E, ROOT } from './support/env';
  *  - mapa: el mapa propio en Ubicaciones y Rutas, sin peticiones a otros dominios (7.6).
  *  - embarque: embarque en el escritorio y en el celular, y manifiesto (8.6c).
  *  - venta: Vender pasaje y Ajustes de venta en el panel (8.6a).
+ *  - encomiendas: tarifario, almacenes y ajustes de una empresa solo de encomiendas (9.6a).
  *  - criterio8: el criterio de la Fase 8: mostrador, agencia y en línea compiten por el mismo lugar (8.7).
  *  - criterio7: el criterio de la Fase 7 con la ficha del viaje: capacidad por tramo de la lancha y el bus (7.7).
  */
@@ -146,6 +147,12 @@ export default defineConfig({
     {
       name: 'criterio8',
       testMatch: /19-.*\.spec\.ts/,
+      dependencies: ['recorrido'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'encomiendas',
+      testMatch: /20-.*\.spec\.ts/,
       dependencies: ['recorrido'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },

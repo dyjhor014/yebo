@@ -9,6 +9,7 @@ import {
   UpdateGoodsCategoryRequestSchema,
   type GoodsCategoriesResponse,
   type GoodsCategory,
+  type RatePlacesResponse,
   type RateQuote,
   type RateTable,
   type RateTablesResponse,
@@ -72,6 +73,12 @@ export class RatesController {
   @Protected('rates.manage', 'CONFIGURE')
   restoreCategory(@Param('id') id: string): Promise<GoodsCategory> {
     return this.categories.archive(id, false);
+  }
+
+  @Get('rate-places')
+  @Protected('rates.manage', 'READ')
+  async places(): Promise<RatePlacesResponse> {
+    return { locations: await this.rates.places() };
   }
 
   @Get('rate-tables')
