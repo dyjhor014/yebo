@@ -262,6 +262,8 @@ export class RatesService {
         version: row.version,
         chargeBasis: row.chargeBasis,
         currency: row.currency,
+        volumetricFactor: row.volumetricFactor,
+        amountStep: toDraft(row).amountStep,
         ...computeRateQuote({ ...toDraft(row), rules: row.rules.map(toRule) }, q),
       };
     } catch (e) {

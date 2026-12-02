@@ -33,3 +33,4 @@ export * from './shipments';
 export * from './transfers';
 export * from './tracking';
 export * from './deliveries';
+export * from './shipment-view';

@@ -324,6 +324,35 @@ Autorizada el 2026-12-01 (P76). Sin migración y sin librerías nuevas.
 - **Corregido en la revisión visual:** «Ajustes de encomiendas» se salía del carril.
 - **Regresión completa (2026-12-01):** integración 639 y E2E 119 (+3 opcionales), en verde; unitarias API 168, contratos 106, web 66 y plataforma 18; lint, tipos y formato en verde.
 
+### Etapa 9.6b · Recibir, Encomiendas, etiqueta y constancia: aprobada
+
+Autorizada el 2026-12-01 (P79). **Sin migración** y sin librerías nuevas.
+
+| Tema | Decisión |
+|---|---|
+| Carril | Grupo nuevo **Encomiendas**, entre Venta y Operación: **Recibir** (`shipments.receive`) y **Encomiendas** (`shipments.read`), con el módulo `PARCELS`. «Entregar», «Traslados» y «Excepciones» llegan con la 9.6c y la 9.6d. El Tarifario cambia su icono (la caja pasa a Recibir) |
+| Lecturas nuevas de la API (P75) | `GET shipment-options` (`shipments.read`): sucursales para buscar, si el cambio de clave lo aprueba otra persona, y razón social y RUC para los impresos. **Buscar** suma la sucursal de destino y el estado. **Seguimiento interno** suma los traslados (código, estado, viaje o transporte, bultos y fechas), sin los anulados ni los bultos que se quitaron de la carga. **Cotizar** devuelve el factor volumétrico y el paso del redondeo |
+| Contratos | Las respuestas de encomiendas, entregas, traslados y seguimiento pasan de tipos a esquemas Zod, sin cambios: el panel valida lo que recibe. `prices` de cada línea es opcional: lo recibido antes no lo guardó |
+| Recibir | Cinco pasos con el resumen al lado. El mostrador fija el origen; una agencia lo elige. El precio lo calcula la API mientras se escribe, y cada bulto explica si cuenta su peso o su volumen. «Repetir el último» copia un bulto. Las categorías que no se reciben aparecen deshabilitadas. Con RUC se pide la razón social. La declaración se acepta con su versión. Cobro: pago mixto o en destino (si la empresa lo permite). Si la tarifa cambió antes de recibir, se avisa, se recalcula y no se registra nada; lo escrito se conserva. Cerrar a medias pregunta antes |
+| La clave | Oculta, dos veces y solo dígitos. No es un campo de contraseña (el navegador ofrecería guardarla). Se borra al terminar; no queda en la página, el almacenamiento ni la dirección (lo comprueba el E2E) |
+| Encomiendas | Buscar por código o etiqueta de un bulto (sirve el lector que escribe y pulsa Enter), documento, sucursal y estado; escanear la etiqueta con la cámara; hasta 50. La ficha: bultos y dónde están, personas enmascaradas, clave (estado e intentos), pago, seguimiento, traslados, incidencias, entregas y anulación |
+| Acciones de la ficha | Ver documento o teléfono (queda registrado para qué), autorizar y quitar a quien recoge, cambiar la clave, devolver y anular, cada una con su permiso. Lo que no se puede, no se ofrece, y se dice por qué («va en camino», «falta un bulto», «sus bultos no están juntos»). Con cuatro ojos: se pide la aprobación, se comprueba y solo entonces se escribe la clave nueva |
+| Impresos | En otra pestaña, con vista previa. Etiqueta de 80 × 84 mm (una por bulto, o una sola) y 6 por hoja A4; constancia en 80 mm (el rollo mide lo que ocupa) y A4. El formato se recuerda en el equipo. El QR lleva solo el código; sin clave, documentos ni teléfonos. El cobro se explica con el peso que se cobra, el precio y el redondeo |
+
+**Diferencias con la maqueta:**
+- Sin el botón «Entregar» en la ficha ni la pantalla para aprobar el cambio de clave: llegan con la 9.6d. Mientras, la aprobación se hace por la API.
+- «Sigue tu envío en …/seguimiento» apunta a la página pública, que llega con la 9.6d.
+- Los movimientos de cada bulto van plegados bajo el seguimiento.
+
+**Pruebas:**
+- **Unitarias web:** `shipment-draft.spec` (12) y `shipment-format.spec` (8).
+- **Integración:** `shipments.int-spec` (búsqueda por destino y estado, opciones y respuestas que cumplen su contrato) y `tracking.int-spec` (traslados, anulados y bultos quitados de la carga).
+- **E2E `21-recibir-encomiendas` (11), sobre la empresa de la 20:** cada paso con sus errores, pago mixto, RUC y pago en destino, la tarifa que cambia antes de recibir, la clave que no queda, búsquedas, ficha y sus acciones (con y sin cuatro ojos), en camino, devolver y anular, impresos (tamaño y páginas del PDF, nada cortado con textos largos y 13 bultos, nada que no deba ir), el QR impreso leído por la cámara, sin permisos, mostrador incompleto, axe, teclado, modo oscuro y 390 px.
+- **Mutaciones:** de la API, 2 de 3 detectadas; la tercera es equivalente (un ítem solo se anula con su traslado, que ya queda fuera). De la pantalla, 13 de 13 (11 de la lógica y 2 en el E2E: no recalcular tras el cambio de tarifa y no enviar la aprobación), tras sumar dos casos que faltaban (el volumen que sube al gramo y el mínimo que no es redondeo).
+- **Detector de Impeccable (26 capturas):** los avisos ya conocidos de la 9.6a (fuente de marca, márgenes, animaciones del acceso y del mapa, y los recuadros de cada bulto, que están en la maqueta). El contraste que marca en el paso actual es un falso positivo: axe lo mide en verde.
+- **Corregido en la revisión:** el campo de la clave perdía un dígito al pegar con letras; la etiqueta de 80 mm se desbordaba 3 px con textos largos; un monto partido en la constancia térmica; el estado de la lista quedaba fuera en el celular; el estado de un bulto saltaba de línea; el origen fijo se veía deshabilitado; y el texto de la cámara de embarque («Apunta a el QR…»), que el E2E de embarque detectó.
+- **Regresión completa (2026-12-01):** integración 640 y E2E 130 (+3 opcionales), en verde; unitarias API 168, contratos 106, web 85 y plataforma 18; lint, tipos y formato en verde. En una primera corrida, `transfers` y `trips` fallaron mientras se recompilaban los contratos en paralelo (causa probable, sin confirmar); solos pasaron tres veces seguidas.
+
 ## Estado
 
 - Plan aprobado el 2026-11-30 (commit `50a080a`).
@@ -334,10 +363,12 @@ Autorizada el 2026-12-01 (P76). Sin migración y sin librerías nuevas.
 - 9.4b aprobada el 2026-11-30 («aprobado todo, continua»): P64 (commit), P65 (migración a `yebo_dev` con copia previa y E2E), P66 (se devuelve sin exigir el cobro pendiente), P67 (plazo de las fotos de documentos: consultarlo con el asesor, con P5, antes de producción) y P68 (9.5 autorizada).
 - 9.5 aprobada el 2026-12-01 («aprobado todo, continua»): P69 (commit), P70 (migración a `yebo_dev` con copia previa y E2E), P71 (el seguimiento público no muestra iniciales) y P72 (maqueta de la 9.6 autorizada, sin código).
 - Maqueta de la 9.6 aprobada el 2026-12-01 («aprobado, continua»): P73 (commit de la documentación), P74 (impresos como están, hasta P40), P75 (lecturas nuevas de la API, con cada parte), P76 (9.6a–9.6d; 9.6a autorizada) y P77 (entregar en otra sucursal de la misma ciudad: etapa 9.4c, antes de la 9.6d).
-- 9.6a aprobada el 2026-12-01 («aprobado el commit, guarda el status. Dejemoslo ahi de momento»): P78 (commit, sin migración). **En pausa** por indicación del responsable.
+- 9.6a aprobada el 2026-12-01 («aprobado el commit, guarda el status. Dejemoslo ahi de momento»): P78 (commit, sin migración).
+- P79 resuelta el 2026-12-01: la 9.6b antes que la 9.4c.
+- 9.6b aprobada el 2026-12-01 («aprobado todo, haz el commit»): P80 (commit, sin migración) y P81 (la 9.6c sigue, como se recomendó). Antes de continuar, el responsable pidió un resumen de lo que falta para terminar la aplicación.
 
 **Pendientes de decisión:**
 
 | # | Tema | Recomendación | Alternativa |
 |---|---|---|---|
-| P79 | Empezar la 9.6b: recibir, encomiendas, etiqueta y constancia | Al retomar | Antes, la 9.4c (cambiar la sucursal de recojo) |
+| P82 | Empezar la 9.6c (traslados en escritorio y celular) | Cuando el responsable lo indique, tras el resumen de lo que falta | — |

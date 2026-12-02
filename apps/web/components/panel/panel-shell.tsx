@@ -28,14 +28,17 @@ type Section = {
     | 'boarding'
     | 'settings'
     | 'rate'
-    | 'warehouse';
-  /** Grupo del carril (maquetas 7.5 y 8.6): la venta, la operación diaria y la configuración de la empresa. */
-  group: 'sales' | 'ops' | 'config';
+    | 'warehouse'
+    | 'receive'
+    | 'search';
+  /** Grupo del carril (maquetas 7.5, 8.6 y 9.6): la venta, las encomiendas, la operación diaria y la configuración de la empresa. */
+  group: 'sales' | 'parcels' | 'ops' | 'config';
 };
 
 /** Grupos del carril, en el orden en que se muestran. */
 const GROUPS: readonly { id: Section['group']; label: string }[] = [
   { id: 'sales', label: 'Venta' },
+  { id: 'parcels', label: 'Encomiendas' },
   { id: 'ops', label: 'Operación' },
   { id: 'config', label: 'Configuración' },
 ];
@@ -106,6 +109,22 @@ export const SECTIONS: readonly Section[] = [
     group: 'config',
   },
   // Encomiendas (Fase 9.6, maqueta aprobada)
+  {
+    href: '/panel/recibir',
+    label: 'Recibir',
+    permission: 'shipments.receive',
+    module: 'PARCELS',
+    icon: 'receive',
+    group: 'parcels',
+  },
+  {
+    href: '/panel/encomiendas',
+    label: 'Encomiendas',
+    permission: 'shipments.read',
+    module: 'PARCELS',
+    icon: 'search',
+    group: 'parcels',
+  },
   {
     href: '/panel/tarifario',
     label: 'Tarifario',
@@ -217,10 +236,23 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
       <circle cx="8" cy="17" r="2" />
     </>
   ),
+  // Tarifario: una etiqueta de precio (la caja es de Recibir).
   rate: (
+    <>
+      <path d="M20 12l-8 8-9-9V3h8z" />
+      <circle cx="7.5" cy="7.5" r="1.5" />
+    </>
+  ),
+  receive: (
     <>
       <path d="M3 8l9-5 9 5v8l-9 5-9-5z" />
       <path d="M3 8l9 5 9-5M12 13v8" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-4-4" />
     </>
   ),
   warehouse: (

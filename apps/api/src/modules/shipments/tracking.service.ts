@@ -5,7 +5,8 @@ import {
   publicTrackingStatus,
   shipmentLabel,
   type PublicTracking,
-  type TrackingEvent,
+  transferLabel,
+  type TrackingResponse,
 } from '@yebo/contracts';
 import { ClsService } from 'nestjs-cls';
 import { z } from 'zod';
@@ -29,8 +30,8 @@ export class TrackingService {
     private readonly ctx: FleetContext,
   ) {}
 
-  /** Historial interno, con los bultos. */
-  async history(id: string): Promise<TrackingEvent[]> {
+  /** Historial interno, con los bultos, y los traslados que los llevaron. */
+  async history(id: string): Promise<TrackingResponse> {
     const NOT_FOUND = () => new AppError('NOT_FOUND', 'Encomienda no encontrada', 404);
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
     return this.db.transaction(async (tx) => {
@@ -45,7 +46,7 @@ export class TrackingService {
           location: { select: { name: true } },
         },
       });
-      return rows.map((e) => {
+      const events = rows.map((e) => {
         const status = e.packageStatus ?? e.shipmentStatus;
         if (!status) throw new Error('Un evento tiene su estado');
         return {
@@ -57,6 +58,39 @@ export class TrackingService {
           occurredAt: e.occurredAt.toISOString(),
         };
       });
+      // Los que lo llevan o lo llevaron: sin los anulados ni los bultos que se quitaron de la carga.
+      const mine = { package: { shipmentId: id }, status: { not: 'CANCELLED' as const } };
+      const transfers = await tx.shipmentTransfer.findMany({
+        where: { status: { not: 'CANCELLED' }, items: { some: mine } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          code: true,
+          status: true,
+          carrier: true,
+          dispatchedAt: true,
+          closedAt: true,
+          origin: { select: { name: true } },
+          destination: { select: { name: true } },
+          trip: { select: { code: true } },
+          items: { where: mine, select: { id: true } },
+        },
+      });
+      return {
+        events,
+        transfers: transfers.map((x) => ({
+          id: x.id,
+          label: transferLabel(x.code),
+          status: x.status,
+          originName: x.origin.name,
+          destinationName: x.destination.name,
+          tripCode: x.trip?.code ?? null,
+          carrier: x.carrier,
+          packages: x.items.length,
+          dispatchedAt: x.dispatchedAt?.toISOString() ?? null,
+          closedAt: x.closedAt?.toISOString() ?? null,
+        })),
+      };
     });
   }
 

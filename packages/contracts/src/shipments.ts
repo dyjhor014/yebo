@@ -10,20 +10,11 @@ import {
 import {
   ParcelPackageInputSchema,
   PARCEL_MAX_PACKAGES,
+  ChargeBasisSchema,
+  GoodsCategorySchema,
   RateAmountSchema,
-  type ChargeBasis,
-  type GoodsCategory,
-  type RateQuote,
 } from './rates';
-import { PaymentInputSchema, SALE_MAX_PAYMENTS, type SaleView } from './sales';
-import type {
-  Delivery,
-  KeyStatus,
-  PickupAuthorization,
-  ShipmentCancellation,
-  ShipmentEvidence,
-} from './deliveries';
-import type { PackageStatus, ShipmentIncident } from './transfers';
+import { PaymentInputSchema, SALE_MAX_PAYMENTS } from './sales';
 
 /**
  * Fase 9.2 · Recepción de encomiendas (shipments.md §1, ADR-017; F9-Q4, Q5, Q6, Q9, Q13 y Q15).
@@ -190,6 +181,21 @@ export const CreateShipmentRequestSchema = z
   });
 export type CreateShipmentRequest = z.infer<typeof CreateShipmentRequestSchema>;
 
+export const SHIPMENT_STATUSES = [
+  'RECEIVED',
+  'IN_WAREHOUSE',
+  'IN_TRANSIT',
+  'ARRIVED',
+  'READY_FOR_PICKUP',
+  'OUT_FOR_DELIVERY',
+  'DELIVERED',
+  'RETURNED',
+  'CANCELLED',
+  'INCIDENT',
+] as const;
+export const ShipmentStatusSchema = z.enum(SHIPMENT_STATUSES);
+export type ShipmentStatus = z.infer<typeof ShipmentStatusSchema>;
+
 /** Por código, por documento del remitente o del destinatario, o las más recientes. */
 export const ShipmentsQuerySchema = z
   .object({
@@ -197,6 +203,9 @@ export const ShipmentsQuerySchema = z
     docType: PartyDocTypeSchema.optional(),
     docNumber: z.string().trim().min(1).max(40).transform(normalizeDocNumber).optional(),
     originBranchId: z.uuid().optional(),
+    /** 9.6b: las que llegan a una sucursal, o en un estado. */
+    destinationBranchId: z.uuid().optional(),
+    status: ShipmentStatusSchema.optional(),
   })
   .strict()
   .superRefine((q, ctx) => {
@@ -228,28 +237,15 @@ export const RevealPartyRequestSchema = z
   })
   .strict();
 export type RevealPartyRequest = z.infer<typeof RevealPartyRequestSchema>;
-export interface RevealPartyResponse {
-  docNumber?: string;
-  phone?: string;
-}
+export const RevealPartyResponseSchema = z.object({
+  docNumber: z.string().optional(),
+  phone: z.string().optional(),
+});
+export type RevealPartyResponse = z.infer<typeof RevealPartyResponseSchema>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Respuestas
 // ---------------------------------------------------------------------------------------------------------------
-
-export const SHIPMENT_STATUSES = [
-  'RECEIVED',
-  'IN_WAREHOUSE',
-  'IN_TRANSIT',
-  'ARRIVED',
-  'READY_FOR_PICKUP',
-  'OUT_FOR_DELIVERY',
-  'DELIVERED',
-  'RETURNED',
-  'CANCELLED',
-  'INCIDENT',
-] as const;
-export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];
 
 export const ShipmentBranchSchema = z.object({
   id: z.string(),
@@ -258,75 +254,63 @@ export const ShipmentBranchSchema = z.object({
   locationName: z.string(),
 });
 export type ShipmentBranch = z.infer<typeof ShipmentBranchSchema>;
-export interface ShipmentParty {
-  docType: PartyDocType;
-  docNumberMasked: string;
-  givenNames: string;
-  lastNames: string | null;
-  phoneMasked: string;
-}
-export interface ShipmentPackage {
-  id: string;
-  seq: number;
-  label: string;
-  description: string | null;
-  weightKg: string;
-  dimensions: { lengthCm: number; widthCm: number; heightCm: number } | null;
-  goodsCategory: { id: string; name: string } | null;
-  /** Fase 9.3: dónde está. */
-  status: PackageStatus;
-  warehouse: { id: string; name: string } | null;
-}
-export interface ShipmentSummary {
-  id: string;
-  code: string;
-  label: string;
-  status: ShipmentStatus;
-  origin: ShipmentBranch;
-  destination: ShipmentBranch;
-  senderName: string;
-  recipientName: string;
-  packages: number;
-  total: string;
-  paymentMode: PaymentMode;
-  paid: boolean;
+export const ShipmentPartySchema = z.object({
+  docType: PartyDocTypeSchema,
+  docNumberMasked: z.string(),
+  givenNames: z.string(),
+  lastNames: z.string().nullable(),
+  phoneMasked: z.string(),
+});
+export type ShipmentParty = z.infer<typeof ShipmentPartySchema>;
+export const ShipmentSummarySchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  label: z.string(),
+  status: ShipmentStatusSchema,
+  origin: ShipmentBranchSchema,
+  destination: ShipmentBranchSchema,
+  senderName: z.string(),
+  recipientName: z.string(),
+  packages: z.number().int(),
+  total: z.string(),
+  paymentMode: PaymentModeSchema,
+  paid: z.boolean(),
   /** «Entrega protegida con clave». El PIN no existe en ninguna respuesta. */
-  requiresPin: boolean;
-  receivedAt: string;
-}
-export interface Shipment extends Omit<ShipmentSummary, 'packages'> {
-  packages: ShipmentPackage[];
-  sender: ShipmentParty;
-  recipient: ShipmentParty;
-  description: string;
-  observations: string | null;
-  declaredValue: string | null;
-  declarationVersion: string;
-  /** La cotización congelada al recibir. */
-  quote: RateQuote;
-  sale: SaleView | null;
-  incidents: ShipmentIncident[];
-  /** Fase 9.4: null si no lleva clave. */
-  keyStatus: KeyStatus | null;
-  pickupAuthorizations: PickupAuthorization[];
-  deliveries: Delivery[];
-  /** Fase 9.4b: fotos (privadas) y la anulación de su recepción, si la hubo. */
-  evidence: ShipmentEvidence[];
-  cancellation: ShipmentCancellation | null;
-}
-export interface ShipmentsResponse {
-  shipments: ShipmentSummary[];
-}
+  requiresPin: z.boolean(),
+  receivedAt: z.string(),
+});
+export type ShipmentSummary = z.infer<typeof ShipmentSummarySchema>;
+export const ShipmentsResponseSchema = z.object({ shipments: z.array(ShipmentSummarySchema) });
+export type ShipmentsResponse = z.infer<typeof ShipmentsResponseSchema>;
 
 /** Lo que necesita el mostrador para recibir. */
-export interface ShipmentDesk {
-  settings: ShipmentSettings;
-  declaration: { version: string; text: string };
+export const ShipmentDeskSchema = z.object({
+  settings: ShipmentSettingsSchema,
+  declaration: z.object({ version: z.string(), text: z.string() }),
   /** Canales por los que la persona puede recibir; el mostrador fija su sucursal de origen. */
-  channels: { id: string; name: string; kind: string; branchId: string | null }[];
-  origins: ShipmentBranch[];
-  destinations: ShipmentBranch[];
+  channels: z.array(
+    z.object({ id: z.string(), name: z.string(), kind: z.string(), branchId: z.string().nullable() }),
+  ),
+  origins: z.array(ShipmentBranchSchema),
+  destinations: z.array(ShipmentBranchSchema),
   /** Tarifarios con una versión vigente hoy. */
-  rateTables: { id: string; name: string; chargeBasis: ChargeBasis; needsDimensions: boolean }[];
-  categories: GoodsCategory[];
-}
+  rateTables: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      chargeBasis: ChargeBasisSchema,
+      needsDimensions: z.boolean(),
+    }),
+  ),
+  categories: z.array(GoodsCategorySchema),
+});
+export type ShipmentDesk = z.infer<typeof ShipmentDeskSchema>;
+
+/** Lo que necesita quien consulta encomiendas (9.6b): filtrar, saber si el cambio de clave se aprueba e imprimir. */
+export const ShipmentOptionsSchema = z.object({
+  branches: z.array(ShipmentBranchSchema),
+  pinResetFourEyes: z.boolean(),
+  /** Para la constancia y las etiquetas. */
+  company: z.object({ tradeName: z.string(), legalName: z.string(), taxId: z.string() }),
+});
+export type ShipmentOptions = z.infer<typeof ShipmentOptionsSchema>;

@@ -8,7 +8,7 @@ import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
-import { SENDER_DECLARATION } from '@yebo/contracts';
+import { SENDER_DECLARATION, ShipmentDeskSchema, ShipmentSchema } from '@yebo/contracts';
 import { cleanupOpenApiDoc } from 'nestjs-zod';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -387,6 +387,7 @@ describe('Fase 9.2 · recepción de encomiendas', () => {
     expect(desk.rateTables).toEqual([
       { id: tableId, name: 'General', chargeBasis: 'WEIGHT', needsDimensions: false },
     ]);
+    expect(ShipmentDeskSchema.parse(desk)).toEqual(desk);
     expect(desk.categories.map((c: { code: string }) => c.code)).toEqual(['ARMAS', 'FRAGIL']);
   });
 
@@ -428,6 +429,8 @@ describe('Fase 9.2 · recepción de encomiendas', () => {
     expect(s.quote.lines.map((l: { amount: string }) => l.amount)).toEqual(['10.00', '15.00']);
     expect(s.sale).toMatchObject({ status: 'CONFIRMED', total: '25.00', paidTotal: '25.00' });
     expect((await as(a, 'get', `/api/v1/shipments/${s.id}`)).body).toEqual(s);
+    // Cumple su contrato sin campos de más ni de menos (el panel lo valida).
+    expect(ShipmentSchema.parse(s)).toEqual(s);
     const line = (
       await seed.query(
         `SELECT concept::text, line_total::text, booking_item_id, description FROM sale_lines WHERE shipment_id = $1`,
@@ -684,6 +687,50 @@ describe('Fase 9.2 · recepción de encomiendas', () => {
       404,
       'NOT_FOUND',
     );
+  });
+
+  it('9.6b: filtra por destino y estado; las opciones de consulta no exigen configurar ni recibir', async () => {
+    const s = await ok();
+    const back = await ok({
+      channelId: (
+        (await as(a, 'get', '/api/v1/sales-channels')).body.channels as { id: string; code: string }[]
+      ).find((c) => c.code === 'MOSTRADOR-IQ2')?.id,
+      originBranchId: branch.iqt2,
+      destinationBranchId: branch.pcl,
+    });
+    const ids = async (q: string) =>
+      ((await as(a, 'get', `/api/v1/shipments?${q}`)).body.shipments as { id: string }[]).map((x) => x.id);
+    expect(await ids(`destinationBranchId=${branch.pcl}`)).toEqual([back.id]);
+    expect(await ids(`originBranchId=${branch.pcl}&destinationBranchId=${branch.pcl}`)).toEqual([]);
+    expect(await ids('status=RECEIVED')).toContain(s.id);
+    expect(await ids('status=DELIVERED')).toEqual([]);
+    expect(await ids(`status=DELIVERED&code=${s.code}`)).toEqual([]);
+    expectError(await as(a, 'get', '/api/v1/shipments?status=OTRO'), 400, 'VALIDATION_FAILED');
+    expectError(await as(a, 'get', '/api/v1/shipments?destinationBranchId=x'), 400, 'VALIDATION_FAILED');
+
+    const reader = await member('consulta@recep-a.pe', ['shipments.read']);
+    const options = (await as(a, 'get', '/api/v1/shipment-options', undefined, reader)).body;
+    expect(options.branches.map((x: { code: string }) => x.code)).toEqual(['IQ2', 'IQT', 'PCL', 'REQ']);
+    expect(options.pinResetFourEyes).toBe(false);
+    expect(options.company).toEqual({
+      tradeName: 'Empresa recep-a',
+      legalName: 'recep-a SAC',
+      taxId: expect.stringMatching(/^20\d{9}$/),
+    });
+    await seed.query('UPDATE tenant_settings SET pin_reset_four_eyes = true WHERE tenant_id = $1', [a.id]);
+    expect((await as(a, 'get', '/api/v1/shipment-options')).body.pinResetFourEyes).toBe(true);
+    await seed.query('UPDATE tenant_settings SET pin_reset_four_eyes = false WHERE tenant_id = $1', [a.id]);
+    expect((await as(b, 'get', '/api/v1/shipment-options')).body.branches).toEqual([]);
+    const receiver = await member('solorecibe@recep-a.pe', ['shipments.receive']);
+    expectError(await as(a, 'get', '/api/v1/shipment-options', undefined, receiver), 403, 'FORBIDDEN');
+    // Lo que explica el cobro sale de la versión con la que se recibió.
+    expect(s.quote).toMatchObject({ volumetricFactor: null, amountStep: '0.01' });
+    expect(s.quote.lines[0].prices).toEqual({
+      pricePerKg: '2.50',
+      pricePerM3: null,
+      pricePerPackage: null,
+      fixedPrice: null,
+    });
   });
 
   it('revelar exige customers.pii.read y deja una fila por campo', async () => {

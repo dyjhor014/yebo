@@ -5,7 +5,7 @@
 import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { SENDER_DECLARATION } from '@yebo/contracts';
+import { SENDER_DECLARATION, ShipmentSchema, TrackingResponseSchema } from '@yebo/contracts';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import request from 'supertest';
@@ -458,6 +458,29 @@ describe('Fase 9.5 · seguimiento', () => {
       pickup: null,
       events: [{ status: 'RECEIVED', city: 'Pucallpa', at: expect.any(String) }],
     });
+    // Un traslado anulado no cuenta en su seguimiento.
+    const gone = okBody(
+      await post('transfers', {
+        originWarehouseId: wh.pcl,
+        destinationWarehouseId: depot,
+        trip: null,
+        carrier: 'Camión',
+        observations: null,
+      }),
+    ).id as string;
+    okBody(await post(`transfers/${gone}/packages`, { code: p.label }));
+    expect((await get(`shipments/${p.id}/tracking`)).transfers).toMatchObject([
+      { id: gone, status: 'DRAFT', packages: 2, dispatchedAt: null, carrier: 'Camión' },
+    ]);
+    // Un bulto que se quitó de la carga no cuenta; si no queda ninguno, el traslado tampoco.
+    const loaded = (await get(`transfers/${gone}`)) as { items: { packageId: string }[] };
+    okBody(await post(`transfers/${gone}/packages/remove`, { packageId: loaded.items[0]?.packageId }));
+    expect((await get(`shipments/${p.id}/tracking`)).transfers).toMatchObject([{ id: gone, packages: 1 }]);
+    okBody(await post(`transfers/${gone}/packages/remove`, { packageId: loaded.items[1]?.packageId }));
+    expect((await get(`shipments/${p.id}/tracking`)).transfers).toEqual([]);
+    okBody(await post(`transfers/${gone}/packages`, { code: p.label }));
+    okBody(await post(`transfers/${gone}/cancel`, { reason: 'Se hizo mal' }));
+    expect((await get(`shipments/${p.id}/tracking`)).transfers).toEqual([]);
     const t1 = await transfer(p, wh.pcl, depot);
     expect((await publicOf(p)).status).toBe('IN_TRANSIT');
     await arrive(t1, p);
@@ -516,6 +539,29 @@ describe('Fase 9.5 · seguimiento', () => {
       ['STORED', 'Almacén Agencia IQT', 'Iquitos'],
       ['DELIVERED', 'Almacén Agencia IQT', 'Iquitos'],
     ]);
+    // 9.6b: los traslados que la llevaron, en orden; y la ficha entera cumple su contrato.
+    const full = await get(`shipments/${p.id}/tracking`);
+    expect(TrackingResponseSchema.parse(full)).toEqual(full);
+    expect(
+      full.transfers.map(
+        (x: { originName: string; destinationName: string; status: string; packages: number }) => [
+          x.originName,
+          x.destinationName,
+          x.status,
+          x.packages,
+        ],
+      ),
+    ).toEqual([
+      ['Almacén Agencia PCL', 'Centro Contamana', 'RECEIVED', p.packages.length],
+      ['Centro Contamana', 'Almacén Agencia IQT', 'RECEIVED', p.packages.length],
+    ]);
+    for (const x of full.transfers) {
+      expect(x.label).toMatch(/^TR-/);
+      expect((x.tripCode === null) !== (x.carrier === null)).toBe(true);
+      expect(x.dispatchedAt <= x.closedAt).toBe(true);
+    }
+    const whole = await get(`shipments/${p.id}`);
+    expect(ShipmentSchema.parse(whole)).toEqual(whole);
     expect(all.filter((e) => e.packageLabel === null).map((e) => e.status)).toEqual([
       'RECEIVED',
       'IN_TRANSIT',

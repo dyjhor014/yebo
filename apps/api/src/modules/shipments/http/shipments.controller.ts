@@ -14,6 +14,7 @@ import {
   type RevealPartyResponse,
   type Shipment,
   type ShipmentDesk,
+  type ShipmentOptions,
   type ShipmentSettings,
   type ShipmentsResponse,
 } from '@yebo/contracts';
@@ -54,6 +55,12 @@ export class ShipmentsController {
   @Protected('shipments.receive', 'READ')
   desk(): Promise<ShipmentDesk> {
     return this.service.desk();
+  }
+
+  @Get('shipment-options')
+  @Protected('shipments.read', 'READ')
+  options(): Promise<ShipmentOptions> {
+    return this.service.options();
   }
 
   @Post('shipment-desk/quote')

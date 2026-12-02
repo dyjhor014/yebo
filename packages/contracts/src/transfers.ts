@@ -69,7 +69,8 @@ export const PACKAGE_STATUSES = [
   'RETURNED',
   'CANCELLED',
 ] as const;
-export type PackageStatus = (typeof PACKAGE_STATUSES)[number];
+export const PackageStatusSchema = z.enum(PACKAGE_STATUSES);
+export type PackageStatus = z.infer<typeof PackageStatusSchema>;
 
 export const TRANSFER_STATUSES = [
   'DRAFT',
@@ -269,13 +270,15 @@ export interface TransferDeskTripsResponse {
 }
 
 export const INCIDENT_KINDS = ['DAMAGED', 'MISSING', 'LOST', 'EXTRA'] as const;
-export type IncidentKind = (typeof INCIDENT_KINDS)[number];
-export interface ShipmentIncident {
-  id: string;
-  kind: IncidentKind;
-  packageLabel: string;
-  transferLabel: string;
-  notes: string | null;
-  occurredAt: string;
-}
+export const IncidentKindSchema = z.enum(INCIDENT_KINDS);
+export type IncidentKind = z.infer<typeof IncidentKindSchema>;
+export const ShipmentIncidentSchema = z.object({
+  id: z.string(),
+  kind: IncidentKindSchema,
+  packageLabel: z.string(),
+  transferLabel: z.string(),
+  notes: z.string().nullable(),
+  occurredAt: z.string(),
+});
+export type ShipmentIncident = z.infer<typeof ShipmentIncidentSchema>;
 export const transferLabel = (code: string): string => `TR-${code.slice(0, 4)}-${code.slice(4)}`;

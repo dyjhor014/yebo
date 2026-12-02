@@ -19,6 +19,7 @@ import {
   type SaleView,
   type Shipment,
   type ShipmentDesk,
+  type ShipmentOptions,
   type ShipmentParty,
   type ShipmentPartyInput,
   type ShipmentQuoteRequest,
@@ -36,6 +37,7 @@ import { GoodsCategoriesService } from '../rates/goods-categories.service';
 import { RatesService } from '../rates/rates.service';
 import { SalesChannelAccess } from '../sales/sales-channel-access.service';
 import { SalesService } from '../sales/sales.service';
+import { TenantDirectoryService } from '../tenancy/tenant-directory.service';
 import { DeliveryPinHasher } from './delivery-pin-hasher';
 import { BRANCH_SELECT, toBranch } from './shipment-branch';
 import { ShipmentPeople } from './shipment-people';
@@ -80,7 +82,19 @@ const FULL = {
   },
   evidence: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   cancellation: true,
-  quote: { include: { version: { select: { rateTableId: true, version: true, chargeBasis: true } } } },
+  quote: {
+    include: {
+      version: {
+        select: {
+          rateTableId: true,
+          version: true,
+          chargeBasis: true,
+          volumetricFactor: true,
+          amountStep: true,
+        },
+      },
+    },
+  },
 } as const satisfies Prisma.ShipmentInclude;
 type SummaryRow = Prisma.ShipmentGetPayload<{ include: typeof SUMMARY }>;
 type FullRow = Prisma.ShipmentGetPayload<{ include: typeof FULL }>;
@@ -106,6 +120,7 @@ export class ShipmentsService {
     private readonly sales: SalesService,
     private readonly channels: SalesChannelAccess,
     private readonly pins: DeliveryPinHasher,
+    private readonly directory: TenantDirectoryService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -172,6 +187,23 @@ export class ShipmentsService {
         }),
         categories: categories.filter((c) => !c.archived),
       };
+    });
+  }
+
+  /** Para quien consulta (9.6b): sus filtros, si el cambio de clave se aprueba y los datos de los impresos. */
+  async options(): Promise<ShipmentOptions> {
+    const company = await this.directory.legalIdentity(this.ctx.tenantId());
+    return this.db.transaction(async (tx) => {
+      const { pinResetFourEyes } = await tx.tenantSetting.findUniqueOrThrow({
+        where: { tenantId: this.ctx.tenantId() },
+        select: { pinResetFourEyes: true },
+      });
+      const branches = await tx.branch.findMany({
+        where: { archivedAt: null },
+        orderBy: { name: 'asc' },
+        select: BRANCH_SELECT,
+      });
+      return { branches: branches.map(toBranch), pinResetFourEyes, company };
     });
   }
 
@@ -253,6 +285,8 @@ export class ShipmentsService {
       };
     }
     if (q.originBranchId) where.originBranchId = q.originBranchId;
+    if (q.destinationBranchId) where.destinationBranchId = q.destinationBranchId;
+    if (q.status) where.status = q.status;
     const rows = await this.db.transaction((tx) =>
       tx.shipment.findMany({
         where,
@@ -578,6 +612,8 @@ export class ShipmentsService {
         version: version.version,
         chargeBasis: version.chargeBasis,
         currency: r.quote.currency,
+        volumetricFactor: version.volumetricFactor,
+        amountStep: version.amountStep.toFixed(2) as RateQuote['amountStep'],
         total: r.quote.total.toFixed(2),
         ...(r.quote.breakdown as unknown as Pick<RateQuote, 'lines' | 'subtotal' | 'minApplied'>),
       },

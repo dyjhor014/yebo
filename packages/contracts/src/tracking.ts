@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { ShipmentStatus } from './shipments';
-import type { PackageStatus } from './transfers';
+import { ShipmentStatusSchema, type ShipmentStatus } from './shipments';
+import { PackageStatusSchema, TransferStatusSchema } from './transfers';
 
 /**
  * Fase 9.5 · Seguimiento (F9-Q10). El historial lo escribe la base con cada cambio de estado, y solo se agrega. La consulta
@@ -55,15 +55,33 @@ export interface PublicTracking {
 }
 
 /** Historial interno: del envío y de cada bulto. */
-export interface TrackingEvent {
-  seq: number;
+export const TrackingEventSchema = z.object({
+  seq: z.number().int(),
   /** Nulo: es del envío. */
-  packageLabel: string | null;
-  status: ShipmentStatus | PackageStatus;
-  warehouseName: string | null;
-  city: string | null;
-  occurredAt: string;
-}
-export interface TrackingResponse {
-  events: TrackingEvent[];
-}
+  packageLabel: z.string().nullable(),
+  status: z.union([ShipmentStatusSchema, PackageStatusSchema]),
+  warehouseName: z.string().nullable(),
+  city: z.string().nullable(),
+  occurredAt: z.string(),
+});
+export type TrackingEvent = z.infer<typeof TrackingEventSchema>;
+/** Un traslado que llevó alguno de sus bultos (9.6b): en un viaje o en lo que se describió. */
+export const TrackingTransferSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  status: TransferStatusSchema,
+  originName: z.string(),
+  destinationName: z.string(),
+  tripCode: z.string().nullable(),
+  carrier: z.string().nullable(),
+  /** Bultos de esta encomienda. */
+  packages: z.number().int(),
+  dispatchedAt: z.string().nullable(),
+  closedAt: z.string().nullable(),
+});
+export type TrackingTransfer = z.infer<typeof TrackingTransferSchema>;
+export const TrackingResponseSchema = z.object({
+  events: z.array(TrackingEventSchema),
+  transfers: z.array(TrackingTransferSchema),
+});
+export type TrackingResponse = z.infer<typeof TrackingResponseSchema>;

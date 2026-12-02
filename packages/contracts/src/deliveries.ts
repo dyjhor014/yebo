@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PersonNameSchema, docNumberError, normalizeDocNumber } from './customers';
 import { PaymentInputSchema, PositiveMoneySchema, SALE_MAX_PAYMENTS } from './sales';
-import { DeliveryPinSchema, PartyDocTypeSchema, partyDocError, type PartyDocType } from './shipments';
+import { DeliveryPinSchema, PartyDocTypeSchema, partyDocError } from './shipments';
 
 /**
  * Fase 9.4a · Entrega de encomiendas (shipments.md §1; ADR-017; F9-Q4, Q5 y Q11).
@@ -19,7 +19,8 @@ export const EVIDENCE_LABELS = {
   PHOTO: 'foto',
   SIGNATURE: 'firma',
 } as const satisfies Record<EvidenceKind, string>;
-export type EvidenceTarget = 'DELIVERY' | 'INCIDENT' | 'AUTHORIZATION';
+export const EvidenceTargetSchema = z.enum(['DELIVERY', 'INCIDENT', 'AUTHORIZATION']);
+export type EvidenceTarget = z.infer<typeof EvidenceTargetSchema>;
 export const EVIDENCE_PER_TARGET = 5;
 
 export const OPERATOR_FAILURES = { min: 5, max: 50 } as const;
@@ -170,58 +171,75 @@ export interface UncollectedShipment {
   arrivedAt: string;
   daysWaiting: number;
 }
-export interface ShipmentEvidence {
-  id: string;
-  kind: EvidenceKind;
-  target: EvidenceTarget;
-  targetId: string;
-  createdAt: string;
-}
-export interface ShipmentCancellation {
-  reason: string;
-  saleCode: string | null;
-  cancelledAt: string;
-}
+export const ShipmentEvidenceSchema = z.object({
+  id: z.string(),
+  kind: EvidenceKindSchema,
+  target: EvidenceTargetSchema,
+  targetId: z.string(),
+  createdAt: z.string(),
+});
+export type ShipmentEvidence = z.infer<typeof ShipmentEvidenceSchema>;
+export const ShipmentCancellationSchema = z.object({
+  reason: z.string(),
+  saleCode: z.string().nullable(),
+  cancelledAt: z.string(),
+});
+export type ShipmentCancellation = z.infer<typeof ShipmentCancellationSchema>;
 
 /** Una aprobación vale 15 minutos. */
 export const APPROVAL_MINUTES = 15;
 
-export interface ShipmentAuthorization {
-  id: string;
-  kind: 'PIN_RESET' | 'EXCEPTIONAL_DELIVERY';
-  shipmentId: string;
-  shipmentLabel: string;
-  reasonCode: ExceptionalReason | null;
-  reason: string;
-  requiredApprovals: number;
-  requestedAt: string;
-  approvals: { level: number; approvedAt: string; expiresAt: string }[];
-  consumedAt: string | null;
-}
-export interface PickupAuthorization {
-  id: string;
-  docType: PartyDocType;
-  docNumberMasked: string;
-  givenNames: string;
-  lastNames: string;
-  revoked: boolean;
-}
-export interface Delivery {
-  id: string;
+export const ShipmentAuthorizationSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['PIN_RESET', 'EXCEPTIONAL_DELIVERY']),
+  shipmentId: z.string(),
+  shipmentLabel: z.string(),
+  reasonCode: ExceptionalReasonSchema.nullable(),
+  reason: z.string(),
+  requiredApprovals: z.number().int(),
+  requestedAt: z.string(),
+  approvals: z.array(z.object({ level: z.number().int(), approvedAt: z.string(), expiresAt: z.string() })),
+  consumedAt: z.string().nullable(),
+});
+export type ShipmentAuthorization = z.infer<typeof ShipmentAuthorizationSchema>;
+export const ShipmentAuthorizationsResponseSchema = z.object({
+  authorizations: z.array(ShipmentAuthorizationSchema),
+});
+export type ShipmentAuthorizationsResponse = z.infer<typeof ShipmentAuthorizationsResponseSchema>;
+export const PickupAuthorizationSchema = z.object({
+  id: z.string(),
+  docType: PartyDocTypeSchema,
+  docNumberMasked: z.string(),
+  givenNames: z.string(),
+  lastNames: z.string(),
+  revoked: z.boolean(),
+});
+export type PickupAuthorization = z.infer<typeof PickupAuthorizationSchema>;
+/** Las personas que el remitente puede autorizar a la vez. */
+export const PICKUP_MAX_PEOPLE = 5;
+export const DeliverySchema = z.object({
+  id: z.string(),
   /** `RETURN` es la devolución al remitente (9.4b). */
-  method: 'PIN' | 'STANDARD' | 'EXCEPTIONAL' | 'RETURN';
-  relationship: 'RECIPIENT' | 'AUTHORIZED' | 'KEY_HOLDER' | 'SENDER' | 'SENDER_AGENT';
+  method: z.enum(['PIN', 'STANDARD', 'EXCEPTIONAL', 'RETURN']),
+  relationship: z.enum(['RECIPIENT', 'AUTHORIZED', 'KEY_HOLDER', 'SENDER', 'SENDER_AGENT']),
   /** El pedido aprobado de una entrega excepcional. */
-  authorizationId: string | null;
-  receiver: { docType: PartyDocType; docNumberMasked: string; givenNames: string; lastNames: string };
-  branchName: string;
-  packages: number;
-  notes: string | null;
-  deliveredAt: string;
-}
+  authorizationId: z.string().nullable(),
+  receiver: z.object({
+    docType: PartyDocTypeSchema,
+    docNumberMasked: z.string(),
+    givenNames: z.string(),
+    lastNames: z.string(),
+  }),
+  branchName: z.string(),
+  packages: z.number().int(),
+  notes: z.string().nullable(),
+  deliveredAt: z.string(),
+});
+export type Delivery = z.infer<typeof DeliverySchema>;
 /** Estado de la clave: nunca la clave. */
-export interface KeyStatus {
+export const KeyStatusSchema = z.object({
   /** `VOIDED`: quedó sin efecto (entrega excepcional, devolución o anulación). */
-  status: 'ACTIVE' | 'LOCKED' | 'CONSUMED' | 'VOIDED';
-  failedAttempts: number;
-}
+  status: z.enum(['ACTIVE', 'LOCKED', 'CONSUMED', 'VOIDED']),
+  failedAttempts: z.number().int(),
+});
+export type KeyStatus = z.infer<typeof KeyStatusSchema>;

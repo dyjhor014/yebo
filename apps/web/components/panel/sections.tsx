@@ -21,7 +21,10 @@ import { RoutesView } from '@/components/routes/routes-view';
 import { SchedulesView } from '@/components/trips/schedules-view';
 import { TripDetail } from '@/components/trips/trip-detail';
 import { TripsView } from '@/components/trips/trips-view';
+import { ParcelPrintView } from '@/components/parcels/parcel-print-view';
 import { ParcelSettingsView } from '@/components/parcels/parcel-settings-view';
+import { ReceiveView } from '@/components/parcels/receive-view';
+import { ShipmentsView } from '@/components/parcels/shipments-view';
 import { RatesView } from '@/components/parcels/rates-view';
 import { WarehousesView } from '@/components/parcels/warehouses-view';
 import { usePanel } from './panel-session';
@@ -254,6 +257,39 @@ export function RatesSection() {
     <Guard permission="rates.manage">
       <ParcelsModule>
         <RatesView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Recibir encomiendas en el mostrador (Fase 9.6b). */
+export function ReceiveSection() {
+  return (
+    <Guard permission="shipments.receive">
+      <ParcelsModule>
+        <ReceiveView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Buscar encomiendas y su ficha (Fase 9.6b). */
+export function ShipmentsSection() {
+  return (
+    <Guard permission="shipments.read">
+      <ParcelsModule>
+        <ShipmentsView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Etiquetas y constancia (Fase 9.6b). */
+export function ParcelPrintSection() {
+  return (
+    <Guard permission="shipments.read">
+      <ParcelsModule>
+        <ParcelPrintView />
       </ParcelsModule>
     </Guard>
   );

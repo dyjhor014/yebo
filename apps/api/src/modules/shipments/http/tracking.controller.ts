@@ -13,7 +13,7 @@ export class TrackingController {
 
   @Get('shipments/:id/tracking')
   @Protected('shipments.read', 'READ')
-  async history(@Param('id') id: string): Promise<TrackingResponse> {
-    return { events: await this.service.history(id) };
+  history(@Param('id') id: string): Promise<TrackingResponse> {
+    return this.service.history(id);
   }
 }

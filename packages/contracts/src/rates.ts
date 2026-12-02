@@ -277,6 +277,15 @@ export const QuoteLineSchema = z.object({
   computed: z.string(),
   minApplied: z.boolean(),
   amount: z.string(),
+  /** Los precios de su regla (9.6b: se muestran e imprimen). Faltan en lo congelado antes. */
+  prices: z
+    .object({
+      pricePerKg: z.string().nullable(),
+      pricePerM3: z.string().nullable(),
+      pricePerPackage: z.string().nullable(),
+      fixedPrice: z.string().nullable(),
+    })
+    .optional(),
 });
 export type QuoteLine = z.infer<typeof QuoteLineSchema>;
 export const RateQuoteSchema = z.object({
@@ -285,6 +294,9 @@ export const RateQuoteSchema = z.object({
   version: z.number().int(),
   chargeBasis: ChargeBasisSchema,
   currency: z.string(),
+  /** cm³ por kg, si se cobra el mayor entre peso y volumen. */
+  volumetricFactor: z.number().int().nullable(),
+  amountStep: z.enum(AMOUNT_STEPS),
   lines: z.array(QuoteLineSchema),
   subtotal: z.string(),
   minApplied: z.boolean(),
@@ -410,6 +422,12 @@ export function computeRateQuote(
       computed: format(computed, 2),
       minApplied: computed < min,
       amount: format(amount, 2),
+      prices: {
+        pricePerKg: rule.pricePerKg,
+        pricePerM3: rule.pricePerM3,
+        pricePerPackage: rule.pricePerPackage,
+        fixedPrice: rule.fixedPrice,
+      },
     });
   }
   const min = v.minCharge === null ? 0n : units(v.minCharge, 2);

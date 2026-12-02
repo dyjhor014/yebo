@@ -10,7 +10,15 @@ export const MUTED = 'text-[#4a5560]';
 export const LINE = 'border-[#cbd3d6]';
 
 /** QR negro sobre blanco con su margen. El tamaño lo da `className`; sin QR, dice que ya no sirve para embarcar. */
-export function Qr({ value, className }: { value: string | null; className: string }) {
+export function Qr({
+  value,
+  className,
+  label = 'Código QR para el embarque',
+}: {
+  value: string | null;
+  className: string;
+  label?: string;
+}) {
   const qr = useMemo(() => (value === null ? null : qrPath(value)), [value]);
   if (!qr) {
     return (
@@ -25,7 +33,7 @@ export function Qr({ value, className }: { value: string | null; className: stri
     <svg
       viewBox={`0 0 ${qr.size} ${qr.size}`}
       role="img"
-      aria-label="Código QR para el embarque"
+      aria-label={label}
       shapeRendering="crispEdges"
       className={`block ${className}`}
     >

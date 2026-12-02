@@ -9,7 +9,24 @@ import {
   RateTableSchema,
   RateTablesResponseSchema,
   RateVersionSchema,
+  RevealPartyResponseSchema,
+  ShipmentAuthorizationSchema,
+  ShipmentAuthorizationsResponseSchema,
+  ShipmentDeskSchema,
+  ShipmentOptionsSchema,
+  ShipmentSchema,
   ShipmentSettingsSchema,
+  ShipmentsResponseSchema,
+  TrackingResponseSchema,
+  type AuthorizePickupRequest,
+  type CreateShipmentRequest,
+  type PartyDocument,
+  type PartyRole,
+  type ResetPinRequest,
+  type ReturnRequest,
+  type RevealPartyRequest,
+  type ShipmentQuoteRequest,
+  type ShipmentsQuery,
   StoredPackagesResponseSchema,
   WarehousePlacesResponseSchema,
   WarehouseSchema,
@@ -497,4 +514,36 @@ export const parcelSettingsApi = {
   delivery: () => get(DeliverySettingsSchema, '/api/v1/delivery-settings'),
   saveDelivery: (input: DeliverySettings) =>
     send(DeliverySettingsSchema, '/api/v1/delivery-settings', input, 'PUT'),
+};
+
+// Encomiendas (9.2 a 9.5; pantallas de la 9.6b)
+export const shipmentsApi = {
+  desk: () => get(ShipmentDeskSchema, '/api/v1/shipment-desk'),
+  quote: (input: ShipmentQuoteRequest) => send(RateQuoteSchema, '/api/v1/shipment-desk/quote', input),
+  create: (key: string, input: CreateShipmentRequest) =>
+    send(ShipmentSchema, '/api/v1/shipments', input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
+  options: () => get(ShipmentOptionsSchema, '/api/v1/shipment-options'),
+  list: (q: ShipmentsQuery) =>
+    get(
+      ShipmentsResponseSchema,
+      `/api/v1/shipments?${new URLSearchParams(
+        Object.entries(q).flatMap(([k, v]) => (v ? [[k, v]] : [])),
+      ).toString()}`,
+    ),
+  get: (id: string) => get(ShipmentSchema, `/api/v1/shipments/${id}`),
+  tracking: (id: string) => get(TrackingResponseSchema, `/api/v1/shipments/${id}/tracking`),
+  reveal: (id: string, role: PartyRole, input: RevealPartyRequest) =>
+    send(RevealPartyResponseSchema, `/api/v1/shipments/${id}/parties/${role.toLowerCase()}/reveal`, input),
+  authorizePickup: (id: string, input: AuthorizePickupRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/pickup-authorizations`, input),
+  revokePickup: (id: string, authorizationId: string, sender: PartyDocument) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/pickup-authorizations/${authorizationId}/revoke`, sender),
+  authorizations: () => get(ShipmentAuthorizationsResponseSchema, '/api/v1/shipment-authorizations'),
+  requestPinReset: (id: string, reason: string) =>
+    send(ShipmentAuthorizationSchema, `/api/v1/shipments/${id}/pin-reset-requests`, { reason }),
+  resetPin: (id: string, input: ResetPinRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/pin-reset`, input),
+  returnToSender: (id: string, input: ReturnRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/return`, input),
+  cancel: (id: string, reason: string) => send(ShipmentSchema, `/api/v1/shipments/${id}/cancel`, { reason }),
 };

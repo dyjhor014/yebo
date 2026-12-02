@@ -7,6 +7,7 @@ import { InventoryModule } from '../inventory/inventory.module';
 import { IdentityModule } from '../identity/identity.module';
 import { RatesModule } from '../rates/rates.module';
 import { SalesModule } from '../sales/sales.module';
+import { TenancyModule } from '../tenancy/tenancy.module';
 import { DeliveriesService } from './deliveries.service';
 import { DeliveryPinHasher } from './delivery-pin-hasher';
 import { ShipmentEvidenceService } from './evidence.service';
@@ -29,7 +30,7 @@ import { WarehousesService } from './warehouses.service';
  * Argon2id del módulo de identidad. El viaje (boarding) usa TransfersService al registrar su salida.
  */
 @Module({
-  imports: [PermissionsModule, IdentityModule, RatesModule, SalesModule, InventoryModule],
+  imports: [PermissionsModule, TenancyModule, IdentityModule, RatesModule, SalesModule, InventoryModule],
   controllers: [
     ShipmentsController,
     TransfersController,
