@@ -5,6 +5,7 @@ import {
   PickupAuthorizationSchema,
   ShipmentCancellationSchema,
   ShipmentEvidenceSchema,
+  ShipmentPickupChangeSchema,
 } from './deliveries';
 import { RateQuoteSchema } from './rates';
 import { SaleViewSchema } from './sales';
@@ -46,5 +47,7 @@ export const ShipmentSchema = ShipmentSummarySchema.omit({ packages: true }).ext
   /** Fase 9.4b: fotos (privadas) y la anulación de su recepción, si la hubo. */
   evidence: z.array(ShipmentEvidenceSchema),
   cancellation: ShipmentCancellationSchema.nullable(),
+  /** Fase 9.4c: los cambios de la sucursal de recojo, del primero al último. */
+  pickupChanges: z.array(ShipmentPickupChangeSchema),
 });
 export type Shipment = z.infer<typeof ShipmentSchema>;

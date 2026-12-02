@@ -229,6 +229,11 @@ export const PERMISSION_CATALOG = {
     sensitive: true,
     description: 'Anular la recepción de una encomienda que no ha salido de su sucursal',
   },
+  'shipments.pickup.change': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Cambiar la sucursal de recojo de una encomienda a otra del mismo distrito',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

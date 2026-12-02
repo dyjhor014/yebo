@@ -12,6 +12,7 @@ import { DeliveriesService } from './deliveries.service';
 import { DeliveryPinHasher } from './delivery-pin-hasher';
 import { ShipmentEvidenceService } from './evidence.service';
 import { ExceptionsService } from './exceptions.service';
+import { PickupService } from './pickup.service';
 import { DeliveriesController } from './http/deliveries.controller';
 import { ExceptionsController } from './http/exceptions.controller';
 import { PublicTrackingController } from './http/public-tracking.controller';
@@ -43,6 +44,7 @@ import { WarehousesService } from './warehouses.service';
     ShipmentsService,
     DeliveriesService,
     ExceptionsService,
+    PickupService,
     ShipmentEvidenceService,
     ShipmentPeople,
     ShipmentRecords,

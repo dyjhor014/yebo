@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PersonNameSchema, docNumberError, normalizeDocNumber } from './customers';
 import { PaymentInputSchema, PositiveMoneySchema, SALE_MAX_PAYMENTS } from './sales';
-import { DeliveryPinSchema, PartyDocTypeSchema, partyDocError } from './shipments';
+import { DeliveryPinSchema, PartyDocTypeSchema, ShipmentBranchSchema, partyDocError } from './shipments';
 
 /**
  * Fase 9.4a · Entrega de encomiendas (shipments.md §1; ADR-017; F9-Q4, Q5 y Q11).
@@ -185,6 +185,26 @@ export const ShipmentCancellationSchema = z.object({
   cancelledAt: z.string(),
 });
 export type ShipmentCancellation = z.infer<typeof ShipmentCancellationSchema>;
+
+/**
+ * Fase 9.4c · Cambiar la sucursal de recojo (P77 y P87): a otra sucursal del mismo distrito (o de la misma ubicación),
+ * antes de entregar. El precio, la clave y las autorizaciones no cambian; las etiquetas impresas muestran la anterior.
+ */
+export const ChangePickupRequestSchema = z.object({ branchId: z.uuid(), reason: Reason }).strict();
+export type ChangePickupRequest = z.infer<typeof ChangePickupRequestSchema>;
+export const PickupOptionsSchema = z.object({
+  /** Null si ya no se puede cambiar (entregada, devuelta o anulada). */
+  closedReason: z.string().nullable(),
+  branches: z.array(ShipmentBranchSchema),
+});
+export type PickupOptions = z.infer<typeof PickupOptionsSchema>;
+export const ShipmentPickupChangeSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  reason: z.string(),
+  changedAt: z.string(),
+});
+export type ShipmentPickupChange = z.infer<typeof ShipmentPickupChangeSchema>;
 
 /** Una aprobación vale 15 minutos. */
 export const APPROVAL_MINUTES = 15;

@@ -82,6 +82,15 @@ const FULL = {
   },
   evidence: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   cancellation: true,
+  pickupChanges: {
+    orderBy: { seq: 'asc' },
+    select: {
+      reason: true,
+      changedAt: true,
+      from: { select: { name: true } },
+      to: { select: { name: true } },
+    },
+  },
   quote: {
     include: {
       version: {
@@ -665,6 +674,12 @@ export class ShipmentsService {
         saleCode: cancelledSaleCode,
         cancelledAt: r.cancellation.cancelledAt.toISOString(),
       },
+      pickupChanges: r.pickupChanges.map((c) => ({
+        from: c.from.name,
+        to: c.to.name,
+        reason: c.reason,
+        changedAt: c.changedAt.toISOString(),
+      })),
     };
   }
 }

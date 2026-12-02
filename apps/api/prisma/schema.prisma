@@ -147,6 +147,7 @@ model Tenant {
   deliveries             DeliveryConfirmation[]
   shipmentEvidence       ShipmentEvidence[]
   shipmentCancellations  ShipmentCancellation[]
+  shipmentPickupChanges  ShipmentPickupChange[]
 
   @@unique([taxIdType, taxId])
   @@map("tenants")
@@ -1455,6 +1456,8 @@ model Branch {
 
   shipmentsFrom Shipment[]             @relation("ShipmentOrigin")
   shipmentsTo   Shipment[]             @relation("ShipmentDestination")
+  pickupsFrom   ShipmentPickupChange[] @relation("PickupChangeFrom")
+  pickupsTo     ShipmentPickupChange[] @relation("PickupChangeTo")
   warehouses    Warehouse[]
   deliveries    DeliveryConfirmation[]
 
@@ -3469,6 +3472,7 @@ model Shipment {
   evidence       ShipmentEvidence[]
   cancellation   ShipmentCancellation?
   tracking       TrackingEvent[]
+  pickupChanges  ShipmentPickupChange[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -4017,6 +4021,32 @@ model ShipmentCancellation {
   @@unique([tenantId, id])
   @@unique([tenantId, shipmentId])
   @@map("shipment_cancellations")
+}
+
+/// Fase 9.4c: cambio de la sucursal de recojo a otra del mismo distrito (o de la misma ubicación), con su motivo.
+/// El precio no cambia. Solo se agrega; al insertarlo, la base cambia el destino del envío.
+model ShipmentPickupChange {
+  id            String                @id @default(uuid(7)) @db.Uuid
+  tenantId      String                @map("tenant_id") @db.Uuid
+  shipmentId    String                @map("shipment_id") @db.Uuid
+  /// Orden dentro del envío (lo fija la base).
+  seq           Int                   @default(0) @db.SmallInt
+  fromBranchId  String                @map("from_branch_id") @db.Uuid
+  toBranchId    String                @map("to_branch_id") @db.Uuid
+  reason        String
+  changedByKind MembershipChangeActor @map("changed_by_kind")
+  changedById   String                @map("changed_by_id") @db.Uuid
+  changedAt     DateTime              @map("changed_at") @db.Timestamptz(6)
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  shipment Shipment @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  from     Branch   @relation("PickupChangeFrom", fields: [tenantId, fromBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  to       Branch   @relation("PickupChangeTo", fields: [tenantId, toBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, shipmentId, seq])
+  @@index([tenantId, toBranchId])
+  @@map("shipment_pickup_changes")
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

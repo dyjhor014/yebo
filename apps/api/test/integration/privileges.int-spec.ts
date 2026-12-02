@@ -83,6 +83,7 @@ const EXPECTED_TABLE_GRANTS = [
   'yebo_app shipment_packages INSERT,SELECT',
   'yebo_app shipment_parties INSERT,SELECT',
   'yebo_app shipment_pickup_authorizations INSERT,SELECT',
+  'yebo_app shipment_pickup_changes INSERT,SELECT',
   'yebo_app shipment_quotes INSERT,SELECT',
   'yebo_app shipment_transfer_items DELETE,INSERT,SELECT',
   'yebo_app shipment_transfers INSERT,SELECT',
@@ -371,6 +372,8 @@ const EXPECTED_COLUMN_GRANTS = [
   'yebo_app shipment_transfers.to_seq UPDATE',
   'yebo_app shipment_transfers.trip_id UPDATE',
   'yebo_app shipment_transfers.zone_code UPDATE',
+  // 9.4c: el destino cambia solo con su registro (shipment_pickup_changes, revisado por la base).
+  'yebo_app shipments.destination_branch_id UPDATE',
   'yebo_app shipments.status UPDATE',
   'yebo_app site_versions.config UPDATE',
   'yebo_app site_versions.live_slot UPDATE',

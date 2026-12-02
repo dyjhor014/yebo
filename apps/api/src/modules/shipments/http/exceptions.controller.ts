@@ -3,16 +3,19 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   AccessPurposeSchema,
   CancelShipmentRequestSchema,
+  ChangePickupRequestSchema,
   ExceptionalDeliverRequestSchema,
   ExceptionalRequestSchema,
   ExceptionsQuerySchema,
   ReturnRequestSchema,
   type CancelShipmentRequest,
+  type ChangePickupRequest,
   type EvidenceTarget,
   type ExceptionalDeliverRequest,
   type ExceptionalDelivery,
   type ExceptionalRequest,
   type ExceptionsQuery,
+  type PickupOptions,
   type ReturnRequest,
   type Shipment,
   type ShipmentAuthorization,
@@ -24,12 +27,14 @@ import { z } from 'zod';
 import { Protected, RequiresModule } from '../../access/route-policy';
 import { ShipmentEvidenceService } from '../evidence.service';
 import { ExceptionsService } from '../exceptions.service';
+import { PickupService } from '../pickup.service';
 import { ShipmentsService } from '../shipments.service';
 
 class ExceptionalRequestDto extends createZodDto(ExceptionalRequestSchema) {}
 class ExceptionalDeliverRequestDto extends createZodDto(ExceptionalDeliverRequestSchema) {}
 class ReturnRequestDto extends createZodDto(ReturnRequestSchema) {}
 class CancelShipmentRequestDto extends createZodDto(CancelShipmentRequestSchema) {}
+class ChangePickupRequestDto extends createZodDto(ChangePickupRequestSchema) {}
 class ExceptionsQueryDto extends createZodDto(ExceptionsQuerySchema) {}
 class UncollectedQueryDto extends createZodDto(z.object({ branchId: z.uuid().optional() }).strict()) {}
 class EvidenceFileQueryDto extends createZodDto(
@@ -37,7 +42,8 @@ class EvidenceFileQueryDto extends createZodDto(
 ) {}
 
 /**
- * Excepciones de la entrega (Fase 9.4b; módulo PARCELS). Entregar y devolver es FULFILL, y anular la recepción,
+ * Excepciones de la entrega (Fase 9.4b; módulo PARCELS). Entregar y devolver es FULFILL, y anular la recepción o cambiar
+ * la sucursal de recojo (9.4c),
  * AFTER_SALES: también con la empresa suspendida (multitenancy §5).
  */
 @ApiTags('deliveries')
@@ -48,6 +54,7 @@ export class ExceptionsController {
     private readonly service: ExceptionsService,
     private readonly evidence: ShipmentEvidenceService,
     private readonly shipments: ShipmentsService,
+    private readonly pickup: PickupService,
   ) {}
 
   @Post('shipments/:id/exceptional-requests')
@@ -103,6 +110,21 @@ export class ExceptionsController {
   @Protected('shipments.cancel', 'AFTER_SALES')
   async cancel(@Param('id') id: string, @Body() body: CancelShipmentRequestDto): Promise<Shipment> {
     await this.service.cancel(id, body as CancelShipmentRequest);
+    return this.shipments.get(id);
+  }
+
+  /** Fase 9.4c: a qué sucursal del mismo distrito se puede cambiar el recojo. */
+  @Get('shipments/:id/pickup-branches')
+  @Protected('shipments.pickup.change', 'READ')
+  pickupOptions(@Param('id') id: string): Promise<PickupOptions> {
+    return this.pickup.options(id);
+  }
+
+  @Post('shipments/:id/pickup-branch')
+  @HttpCode(200)
+  @Protected('shipments.pickup.change', 'AFTER_SALES')
+  async changePickup(@Param('id') id: string, @Body() body: ChangePickupRequestDto): Promise<Shipment> {
+    await this.pickup.change(id, body as ChangePickupRequest);
     return this.shipments.get(id);
   }
 

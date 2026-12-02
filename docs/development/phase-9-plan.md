@@ -259,6 +259,30 @@ Autorizada el 2026-11-30 (P68). Solo API: la página pública y la consulta del 
 - **Regresión de integración:** 638 en verde (2026-12-01).
 - **E2E:** 108 (+3 opcionales), en verde (2026-12-01), ya con su migración en `yebo_dev`.
 
+## Etapa 9.4c · Cambiar la sucursal de recojo: aprobada
+
+Autorizada el 2026-12-01 (P86, «aprobado todo, continua»), con P87 (abajo). Solo API: el botón en la ficha llega con la 9.6d.
+
+| Tema | Decisión |
+|---|---|
+| A dónde (P87) | A otra sucursal **del mismo distrito** (ubigeo de 6 dígitos) o de la misma ubicación, activa, punto de recojo y con su agencia; nunca a la de origen. Si a alguna de las dos le falta el ubigeo, solo vale la misma ubicación |
+| Cuándo | Antes de entregar: recibida, en almacén, en camino o ya lista. No si está entregada, devuelta o anulada |
+| Precio (P87) | **No cambia**, ni lo cobrado ni lo que falta cobrar en destino. La clave y las autorizaciones siguen |
+| Estado | Se vuelve a calcular: lista solo si todos los bultos ya están en la sucursal nueva; si no, «en almacén» hasta trasladarlos. El seguimiento lo registra (y la página pública muestra la sucursal nueva) |
+| Quién (P87) | Permiso nuevo `shipments.pickup.change` (plantilla Administrador), con motivo. Con ámbito, quien trabaja en la sucursal de ahora o en la nueva. Empresa suspendida: se puede |
+| API | `GET shipments/{id}/pickup-branches` (a cuáles se puede, o por qué ya no) y `POST shipments/{id}/pickup-branch` (devuelve la ficha). La ficha suma `pickupChanges` (de, a, motivo y fecha) |
+| Etiquetas | Las impresas muestran la sucursal anterior: la pantalla de la 9.6d avisará que conviene reimprimirlas |
+| Base de datos | Migración `20261208010000_fase9_4c_pickup_branch` (reversión en su cabecera, comprobada con datos en una transacción revertida): 1 tabla con RLS forzado que solo se agrega; al insertar, la base revisa todo lo anterior y cambia el destino del envío; el destino no cambia de otra forma (ni repitiendo un cambio viejo). Aplicada a `yebo_dev` el 2026-12-02 con copia previa |
+
+**Pruebas:**
+- **Integración `pickup.int-spec` (6), con una empresa solo de encomiendas:** sucursales ofrecidas (mismo distrito, misma ubicación sin ubigeo, sin el origen); antes de salir, en camino, ya lista y entregada, con el seguimiento; rechazos; permisos y ámbito; reglas de la base y aislamiento.
+- **Encontrado por las pruebas:** sin ubigeo en la sucursal nueva, la base dejaba pasar el cambio (una comparación con NULL). Corregido.
+- **Mutaciones detectadas: 25 de 29** (13 de 16 de la API y 12 de 13 de la base). Las otras cuatro no cambian el comportamiento: archivar una sucursal archiva su agencia (dos en la API y una en la base, cada una cubierta por la otra), y el candado del envío también lo toma la base. Dos sobrevivieron al principio y se cubrieron; otra mostró una revisión que sobraba, y se quitó (quedó solo en la base).
+- **En verde:** lint, tipos, formato y unitarias (API 168, contratos 106, web 103 y plataforma 18).
+- **Regresión completa (2026-12-02):** integración 647 (52 archivos, uno por proceso) y E2E 136 (+3 opcionales), en verde. La primera pasada mostró dos listas versionadas sin la tabla y el permiso nuevos (tablas por empresa y migraciones que siembran permisos); se actualizaron y la segunda pasada, en el mismo orden, quedó en verde.
+
+**Nota (sin relación con la 9.4c):** `yebo_test` tiene una versión anterior de la migración 4.5 (dos índices de facturación con otro nombre); `yebo_dev` está bien. No afecta las pruebas.
+
 ## Etapa 9.6 · Pantallas: maqueta aprobada
 
 Autorizada el 2026-12-01 (P72): solo la maqueta, sin código. En el lienzo de la [maqueta 7.5](https://claude.ai/artifact/M9KUCDqKirchiFHpUs13C5) (privada), una fila nueva «9.6 · Encomiendas» con quince piezas, de una empresa solo de encomiendas:
@@ -399,6 +423,8 @@ Autorizada el 2026-12-01 (P82). **Una migración pequeña** (P83, aprobada) y si
 - 9.6b aprobada el 2026-12-01 («aprobado todo, haz el commit»): P80 (commit, sin migración) y P81 (la 9.6c sigue, como se recomendó). Antes de continuar, el responsable pidió un resumen de lo que falta para terminar la aplicación.
 - P82 resuelta el 2026-12-01 («continua con la 9.6c, sigamos»). P83 resuelta el mismo día: migración pequeña para marcar dañado lo ya recibido, como se recomendó.
 - 9.6c aprobada el 2026-12-01 («aprobado todo, continua»): P84 (commit, con la migración), P85 (migración a `yebo_dev` con copia previa y E2E) y P86 (la 9.4c sigue, antes de la 9.6d).
+- P87 resuelta el 2026-12-01: «misma ciudad» es el mismo distrito («en un mismo distrito puede haber otra sucursal») o la misma ubicación; el precio se mantiene; permiso nuevo, antes de entregar.
+- 9.4c aprobada el 2026-12-02 («aprobado todo»): P88 (commit, con la migración), P89 (migración a `yebo_dev` con copia previa y E2E) y P90 (la 9.6d sigue: primero se suma a su maqueta «Cambiar sucursal de recojo» en la ficha).
 
 **Pendientes de decisión:**
 
