@@ -55,9 +55,10 @@ test('el panel es de encomiendas: no ofrece vender, reservas ni embarque', async
     'Traslados',
     'Tarifario',
     'Almacenes',
+    'Salidas',
   ])
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
-  for (const name of ['Vender', 'Reservas y boletos', 'Embarque', 'Ajustes de venta'])
+  for (const name of ['Vender', 'Reservas y boletos', 'Embarque', 'Ajustes de venta', 'Tarifas'])
     await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
   // Por la dirección, lo de pasajes explica que no está.
   await page.goto(url('/panel/vender'));

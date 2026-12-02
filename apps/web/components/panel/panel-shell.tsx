@@ -26,6 +26,7 @@ type Section = {
     | 'sell'
     | 'booking'
     | 'boarding'
+    | 'departure'
     | 'settings'
     | 'rate'
     | 'warehouse'
@@ -77,6 +78,15 @@ export const SECTIONS: readonly Section[] = [
     icon: 'boarding',
     group: 'ops',
   },
+  // Salidas sin pasajes (Fase 9.8): la salida y la llegada de los viajes, y la carga que llevan.
+  {
+    href: '/panel/salidas',
+    label: 'Salidas',
+    permission: 'boarding.manage',
+    module: 'PARCELS',
+    icon: 'departure',
+    group: 'ops',
+  },
   { href: '/panel/viajes', label: 'Viajes', permission: 'trips.manage', icon: 'trip', group: 'ops' },
   {
     href: '/panel/programaciones',
@@ -86,7 +96,15 @@ export const SECTIONS: readonly Section[] = [
     group: 'ops',
   },
   { href: '/panel/rutas', label: 'Rutas', permission: 'routes.manage', icon: 'route', group: 'ops' },
-  { href: '/panel/tarifas', label: 'Tarifas', permission: 'fares.manage', icon: 'fare', group: 'ops' },
+  // Tarifas de pasajes: sin el módulo de pasajeros no aparece (P101).
+  {
+    href: '/panel/tarifas',
+    label: 'Tarifas',
+    permission: 'fares.manage',
+    module: 'PASSENGERS',
+    icon: 'fare',
+    group: 'ops',
+  },
   {
     href: '/panel/vender',
     label: 'Vender',
@@ -248,6 +266,13 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
     <>
       <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" />
       <path d="m8 12 3 3 5-6" />
+    </>
+  ),
+  departure: (
+    <>
+      <path d="M3 18c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0" />
+      <path d="m5 15 1.5-4h11L19 15" />
+      <path d="M12 11V4l5 2.5-5 2" />
     </>
   ),
   booking: (

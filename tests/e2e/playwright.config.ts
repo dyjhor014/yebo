@@ -182,6 +182,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {
+      // 9.8: salidas sin pasajeros, con la empresa solo de encomiendas (viajes simulados por red).
+      name: 'salidas',
+      testMatch: /25-.*\.spec\.ts/,
+      dependencies: ['criterio9'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
       name: 'capturas',
       testMatch: /0[45]-.*\.spec\.ts/,
       dependencies: ['recorrido'],

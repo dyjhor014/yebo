@@ -7,6 +7,7 @@ import { BoardingList } from '@/components/boarding/boarding-list';
 import { BoardingScan } from '@/components/boarding/boarding-scan';
 import { BoardingTripView } from '@/components/boarding/boarding-trip';
 import { ManifestView } from '@/components/boarding/manifest-view';
+import { DeparturesView } from '@/components/departures/departures-view';
 import { InspectionView } from '@/components/equipment/inspection-view';
 import { FaresView } from '@/components/fares/fares-view';
 import { FleetView } from '@/components/fleet/fleet-view';
@@ -307,6 +308,17 @@ export function ExceptionsSection() {
     <Guard permission="shipments.read">
       <ParcelsModule>
         <ExceptionsView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Salidas de los viajes y su carga (Fase 9.8), también sin el módulo de pasajeros. */
+export function DeparturesSection() {
+  return (
+    <Guard permission="boarding.manage">
+      <ParcelsModule>
+        <DeparturesView />
       </ParcelsModule>
     </Guard>
   );

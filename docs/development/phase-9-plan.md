@@ -432,6 +432,30 @@ Autorizada el 2026-12-02 (P90). Antes del código, la ficha de **Encomiendas** d
 - **Detector de Impeccable (14 capturas):** solo avisos ya conocidos: el carril, las pestañas sobre su línea y el recuadro de acción de la ficha (el mismo de la 9.6b).
 - **Corregido en la revisión:** buscar por código no hacía nada (el número de documento era obligatorio en el formulario); las flechas de las pestañas partían de la elegida y no de la que tenía el foco; al abrir la ficha en «Devolver» desde No recogidas, la ficha le quitaba el foco al recuadro; en el seguimiento público, el foco al resultado a veces llegaba antes de que se pintara (fallo intermitente de la regresión); «1 días».
 
+### Etapa 9.8 · Salidas sin pasajeros: aprobada
+
+Autorizada el 2026-12-02 (P100 y P101). En el lienzo de la maqueta, una fila nueva «9.8 · Salidas» con cinco estados, de una empresa solo de encomiendas y una persona del muelle:
+
+- **Carril:** «Salidas» en Operación, con `PARCELS` y el permiso `boarding.manage`, también si la empresa tiene pasajes (muestra la carga, que «Embarque» no muestra). Sin «Tarifas» cuando no hay `PASSENGERS` (P101); «Programaciones» se queda.
+- **Viajes del día** por fecha, con su estado y cuántas cargas llevan.
+- **El viaje:** paradas con la hora prevista y la real; «Registrar la salida de Pucallpa» con confirmación: dice qué cargas listas salen (bultos y kg) y avisa de las que todavía se cargan, que se quedan en el almacén.
+- **En viaje:** «Registrar la llegada a Contamana» y «Deshacer la última», con motivo obligatorio (`boarding.correct`). Si en destino ya se está recibiendo, no se deshace y lo explica.
+- **Carga del viaje:** sus traslados con tramo, bultos, peso y estado, la bodega por tramo y las horas registradas.
+
+Usa lo que la API ya da (`boarding/trips`, `trips/:id/boarding`, salida, llegada y reversión, `transfers?tripId` y los viajes de traslados con la bodega); sin migración. Revisión: el detector de Impeccable solo da el aviso conocido de la fuente de marca; sin desbordes a 1440 y 390 px; controles de 44 px; contraste mínimo de 5,7:1.
+
+Maqueta aprobada el 2026-12-02 (P104 y P105, «aprobado»). **Código** (sin migración ni cambios de la API):
+
+- `/panel/salidas` (`DeparturesView`): viajes del día con su estado y cuántas cargas llevan; el viaje elegido va en la dirección (`?viaje=`). Paradas con la hora prevista y la real, «Registrar la salida de…» con confirmación (cargas listas que salen y bultos; las que se cargan se quedan), «Registrar la llegada a…», «Deshacer la última» con motivo (`boarding.correct`; el porqué del rechazo lo da el servidor), carga del viaje con enlace a cada traslado, bodega por tramo en kg y horas registradas. Se pone al día cada 30 s.
+- Carril: «Salidas» en Operación con `PARCELS` y `boarding.manage`; «Tarifas» solo con `PASSENGERS`.
+- `lib/departure-format.ts` con sus pruebas unitarias; E2E `25-salidas` (proyecto `salidas`, viajes simulados por red, también a 390 px) y el criterio `24` comprueba el carril nuevo.
+
+**Diferencias con la maqueta:** la carga no muestra el peso de cada traslado (el resumen de la lista no lo trae y pedirlo uno por uno no compensa); la confirmación dice los bultos, sin kilos. La bodega por tramo sale de los viajes de traslados del día elegido.
+
+**Verificación:** E2E completa 155 ✅ y 3 opcionales; unitarias de la web 109 ✅; lint y formato ✅. Sin cambios de la API: la integración sigue en 653.
+
+- P106 a P109 resueltas el 2026-12-02 («aprobado todo, el video es solo fluvial»): commit de la 9.8 y push al PR #15, sin merge. Sigue la **9.9**: una prueba de integración del caso terrestre que planteó el responsable. Una empresa con un camión que recoge las encomiendas rotuladas de sus agencias y las lleva a la sede central, de donde un camión más grande hace el traslado final. Se espera que no haga falta código; si aparece un defecto, se reporta antes de tocar nada. Agrupar la recogida sin viaje (un «recorrido») queda para la Fase 10, si las empresas lo piden. El video es solo fluvial.
+
 ## Estado
 
 - Plan aprobado el 2026-11-30 (commit `50a080a`).
