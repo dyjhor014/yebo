@@ -9,7 +9,24 @@ type State = 'starting' | 'on' | 'denied' | 'missing';
  * Cámara trasera y lectura del QR (8.6c). La imagen se analiza en el equipo y no se envía. Sigue encendida mientras se
  * atiende a un pasajero (`paused`): volver a escanear es inmediato.
  */
-export function QrCamera({ paused, onText }: { paused: boolean; onText: (text: string) => void }) {
+export function QrCamera({
+  paused,
+  onText,
+  what = 'al QR del boleto',
+  fallback = 'busca al pasajero por su documento',
+  frame = 'el QR',
+  prompt,
+}: {
+  paused: boolean;
+  onText: (text: string) => void;
+  /** A qué se apunta («al QR del boleto») y qué hacer si no hay cámara. */
+  what?: string;
+  fallback?: string;
+  /** Lo que enmarca la vista («la etiqueta»). */
+  frame?: string;
+  /** La indicación completa, si no es «Apunta {what}. Se lee solo.». */
+  prompt?: string;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<State>('starting');
   const [attempt, setAttempt] = useState(0);
@@ -90,7 +107,7 @@ export function QrCamera({ paused, onText }: { paused: boolean; onText: (text: s
     <div hidden={paused} className="flex flex-col gap-3">
       <div
         role="img"
-        aria-label={state === 'on' ? 'Vista de la cámara con el marco para el QR' : 'Cámara apagada'}
+        aria-label={state === 'on' ? `Vista de la cámara con el marco para ${frame}` : 'Cámara apagada'}
         className="relative mx-auto aspect-square w-full max-w-[26rem] overflow-hidden rounded-2xl bg-rail-track"
       >
         <video
@@ -117,8 +134,8 @@ export function QrCamera({ paused, onText }: { paused: boolean; onText: (text: s
         >
           <p>
             {state === 'denied'
-              ? 'El navegador no tiene permiso para usar la cámara. Actívalo en los ajustes del sitio o busca al pasajero por su documento.'
-              : 'No se pudo abrir la cámara de este equipo. Busca al pasajero por su documento.'}
+              ? `El navegador no tiene permiso para usar la cámara. Actívalo en los ajustes del sitio o ${fallback}.`
+              : `No se pudo abrir la cámara de este equipo. ${fallback.charAt(0).toUpperCase()}${fallback.slice(1)}.`}
           </p>
           <button
             type="button"
@@ -130,7 +147,7 @@ export function QrCamera({ paused, onText }: { paused: boolean; onText: (text: s
         </div>
       ) : (
         <p role="status" className="text-center text-[0.9375rem]">
-          {state === 'on' ? 'Apunta al QR del boleto. Se lee solo.' : 'Encendiendo la cámara…'}
+          {state === 'on' ? (prompt ?? `Apunta ${what}. Se lee solo.`) : 'Encendiendo la cámara…'}
         </p>
       )}
     </div>

@@ -15,6 +15,7 @@ import { ADMIN_URL, API_ENV, E2E, ROOT } from './support/env';
  *  - mapa: el mapa propio en Ubicaciones y Rutas, sin peticiones a otros dominios (7.6).
  *  - embarque: embarque en el escritorio y en el celular, y manifiesto (8.6c).
  *  - venta: Vender pasaje y Ajustes de venta en el panel (8.6a).
+ *  - encomiendas: tarifario, almacenes y ajustes de una empresa solo de encomiendas (9.6a).
  *  - criterio8: el criterio de la Fase 8: mostrador, agencia y en línea compiten por el mismo lugar (8.7).
  *  - criterio7: el criterio de la Fase 7 con la ficha del viaje: capacidad por tramo de la lancha y el bus (7.7).
  */
@@ -147,6 +148,44 @@ export default defineConfig({
       name: 'criterio8',
       testMatch: /19-.*\.spec\.ts/,
       dependencies: ['recorrido'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'encomiendas',
+      testMatch: /20-.*\.spec\.ts/,
+      dependencies: ['recorrido'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'recibir',
+      testMatch: /21-.*\.spec\.ts/,
+      dependencies: ['encomiendas'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'traslados',
+      testMatch: /22-.*\.spec\.ts/,
+      dependencies: ['recibir'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'entregar',
+      testMatch: /23-.*\.spec\.ts/,
+      dependencies: ['traslados'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      // Criterio de la Fase 9, con la empresa solo de encomiendas, después de todo lo suyo.
+      name: 'criterio9',
+      testMatch: /24-.*\.spec\.ts/,
+      dependencies: ['entregar'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      // 9.8: salidas sin pasajeros, con la empresa solo de encomiendas (viajes simulados por red).
+      name: 'salidas',
+      testMatch: /25-.*\.spec\.ts/,
+      dependencies: ['criterio9'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {

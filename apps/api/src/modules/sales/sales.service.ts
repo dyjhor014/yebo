@@ -11,15 +11,15 @@ const invalid = (message: string) => new AppError('VALIDATION_FAILED', message, 
 /** Alfabeto de los códigos legibles: sin 0, O, 1 ni I. */
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
-/** Una línea de la venta con su origen tipado (hoy, un pasajero de una reserva). */
-export interface SaleLineInput {
-  concept: 'PASSENGER_FARE';
+/** Una línea de la venta con su origen tipado: un pasajero de una reserva o un envío (9.2). */
+export type SaleLineInput = {
   description: string;
   unitPrice: Prisma.Decimal;
   discount: Prisma.Decimal;
   discountReason: string | null;
-  bookingItemId: string;
-}
+} & (
+  { concept: 'PASSENGER_FARE'; bookingItemId: string } | { concept: 'PARCEL_FREIGHT'; shipmentId: string }
+);
 
 export interface RecordSaleInput {
   channelId: string;
@@ -81,7 +81,8 @@ export class SalesService {
         discount: l.discount,
         discountReason: l.discountReason,
         lineTotal: l.unitPrice.minus(l.discount),
-        bookingItemId: l.bookingItemId,
+        bookingItemId: l.concept === 'PASSENGER_FARE' ? l.bookingItemId : null,
+        shipmentId: l.concept === 'PARCEL_FREIGHT' ? l.shipmentId : null,
       })),
     });
     for (const p of input.payments) {
@@ -121,6 +122,23 @@ export class SalesService {
     if (count !== bookingItemIds.length) throw new Error('Un pasajero no tiene su línea de venta');
     if ((await tx.saleLine.count({ where: { saleId, status: 'ACTIVE' } })) === 0) {
       await tx.sale.update({ where: { id: saleId }, data: { status: 'CANCELLED' }, select: { id: true } });
+    }
+  }
+
+  /** Anula la línea activa de un envío (9.4b), si la tiene, y su venta si se queda sin líneas. Los pagos no cambian. */
+  async cancelShipmentLineIn(tx: Tx, shipmentId: string): Promise<void> {
+    const line = await tx.saleLine.findFirst({
+      where: { shipmentId, status: 'ACTIVE' },
+      select: { id: true, saleId: true },
+    });
+    if (!line) return;
+    await tx.saleLine.updateMany({ where: { id: line.id }, data: { status: 'CANCELLED' } });
+    if ((await tx.saleLine.count({ where: { saleId: line.saleId, status: 'ACTIVE' } })) === 0) {
+      await tx.sale.update({
+        where: { id: line.saleId },
+        data: { status: 'CANCELLED' },
+        select: { id: true },
+      });
     }
   }
 

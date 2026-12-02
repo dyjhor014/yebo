@@ -23,6 +23,12 @@ export const ErrorCode = z.enum([
   'CAPACITY_EXCEEDED',
   /** Fase 8.2: la misma `Idempotency-Key` ya se usó con otros datos (422). */
   'IDEMPOTENCY_KEY_REUSED',
+  /** Fase 9.2: la empresa exige el PIN de entrega y no vino, o no lo exige y vino (422; shipments.md §1.1). */
+  'DELIVERY_PIN_REQUIRED',
+  'DELIVERY_PIN_NOT_ALLOWED',
+  /** Fase 9.4: clave errónea (422) o bloqueada por intentos (423). */
+  'DELIVERY_PIN_INVALID',
+  'DELIVERY_PIN_LOCKED',
   'PAYLOAD_TOO_LARGE',
   'RATE_LIMITED',
   'SERVICE_UNAVAILABLE',

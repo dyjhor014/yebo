@@ -49,16 +49,18 @@ export const Protected = (code: PermissionCode, category: TenantOperationCategor
 
 /**
  * Exige que el tenant tenga habilitado el módulo (multitenancy §6; Fase 4.2): plan contratado + excepciones vigentes
- * de YEBO. Solo en rutas de empresa protegidas; se comprueba después del permiso y antes del estado del tenant.
+ * de YEBO; con varios, basta uno (F9-Q12). Solo en rutas de empresa protegidas; se comprueba después del permiso y antes del estado del tenant.
  */
-export const RequiresModule = (code: ModuleCode): MethodDecorator & ClassDecorator =>
-  SetMetadata(MODULE, code);
+export const RequiresModule = (...codes: [ModuleCode, ...ModuleCode[]]): MethodDecorator & ClassDecorator =>
+  SetMetadata(MODULE, codes);
 
-/** Módulo exigido por la ruta (o `null`). */
-export function requiredModuleOf(reflector: Reflector, context: ExecutionContext): ModuleCode | null {
+/** Módulos que abren la ruta, basta uno (o `null`). */
+export function requiredModulesOf(reflector: Reflector, context: ExecutionContext): ModuleCode[] | null {
   return (
-    reflector.getAllAndOverride<ModuleCode | undefined>(MODULE, [context.getHandler(), context.getClass()]) ??
-    null
+    reflector.getAllAndOverride<ModuleCode[] | undefined>(MODULE, [
+      context.getHandler(),
+      context.getClass(),
+    ]) ?? null
   );
 }
 

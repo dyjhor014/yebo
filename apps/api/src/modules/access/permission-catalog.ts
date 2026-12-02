@@ -163,6 +163,77 @@ export const PERMISSION_CATALOG = {
     sensitive: true,
     description: 'Revertir la última llegada o salida de un viaje registrada por error, con su motivo',
   },
+  // Fase 9.1: tarifario de encomiendas (F9-Q1); las rutas exigen además el módulo PARCELS.
+  'rates.manage': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Gestionar los tarifarios de encomiendas y las categorías de mercancía',
+  },
+  // Fase 9.2: recepción de encomiendas (módulo PARCELS).
+  'shipments.receive': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Cotizar y recibir encomiendas, con su cobro y su clave de entrega',
+  },
+  'shipments.read': { module: 'PARCELS', sensitive: false, description: 'Buscar y ver las encomiendas' },
+  'shipments.configure': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Configurar la clave de entrega y el pago en destino de las encomiendas',
+  },
+  // Fase 9.3: almacenes y traslados (módulo PARCELS); ver, con shipments.read.
+  'warehouses.manage': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Agregar, renombrar y archivar almacenes',
+  },
+  'transfers.manage': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Cargar, cerrar, despachar y anular traslados de bultos',
+  },
+  'transfers.receive': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Recibir traslados y registrar lo dañado, lo faltante y lo de más',
+  },
+  'transfers.incidents': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Confirmar la pérdida de un bulto que faltó en un traslado',
+  },
+  // Fase 9.4a: entrega (módulo PARCELS).
+  'shipments.deliver': {
+    module: 'PARCELS',
+    sensitive: false,
+    description: 'Entregar encomiendas, cobrar el pago en destino y registrar a quién autoriza el remitente',
+  },
+  'shipments.pin.reset': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Reemplazar la clave de entrega a pedido del remitente, o aprobar su reemplazo',
+  },
+  // Fase 9.4b: excepciones de la entrega (módulo PARCELS).
+  'shipments.deliver.exceptional.approve': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Aprobar la entrega excepcional de una encomienda sin su clave',
+  },
+  'shipments.return': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Devolver una encomienda a su remitente',
+  },
+  'shipments.cancel': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Anular la recepción de una encomienda que no ha salido de su sucursal',
+  },
+  'shipments.pickup.change': {
+    module: 'PARCELS',
+    sensitive: true,
+    description: 'Cambiar la sucursal de recojo de una encomienda a otra del mismo distrito',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

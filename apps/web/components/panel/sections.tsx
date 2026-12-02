@@ -7,6 +7,7 @@ import { BoardingList } from '@/components/boarding/boarding-list';
 import { BoardingScan } from '@/components/boarding/boarding-scan';
 import { BoardingTripView } from '@/components/boarding/boarding-trip';
 import { ManifestView } from '@/components/boarding/manifest-view';
+import { DeparturesView } from '@/components/departures/departures-view';
 import { InspectionView } from '@/components/equipment/inspection-view';
 import { FaresView } from '@/components/fares/fares-view';
 import { FleetView } from '@/components/fleet/fleet-view';
@@ -21,6 +22,16 @@ import { RoutesView } from '@/components/routes/routes-view';
 import { SchedulesView } from '@/components/trips/schedules-view';
 import { TripDetail } from '@/components/trips/trip-detail';
 import { TripsView } from '@/components/trips/trips-view';
+import { ParcelPrintView } from '@/components/parcels/parcel-print-view';
+import { ParcelSettingsView } from '@/components/parcels/parcel-settings-view';
+import { ReceiveView } from '@/components/parcels/receive-view';
+import { ShipmentsView } from '@/components/parcels/shipments-view';
+import { TransferReceive } from '@/components/parcels/transfer-receive';
+import { DeliverView } from '@/components/parcels/deliver-view';
+import { ExceptionsView } from '@/components/parcels/exceptions-view';
+import { TransfersView } from '@/components/parcels/transfers-view';
+import { RatesView } from '@/components/parcels/rates-view';
+import { WarehousesView } from '@/components/parcels/warehouses-view';
 import { usePanel } from './panel-session';
 
 /** Sin el permiso de la sección: lo explica (la API también lo rechaza). */
@@ -231,6 +242,140 @@ export function BookingSettingsSection() {
       <PassengersModule>
         <BookingSettingsView />
       </PassengersModule>
+    </Guard>
+  );
+}
+
+/** Encomiendas (Fase 9.6a): además del permiso, la empresa necesita el módulo PARCELS, que activa YEBO. */
+function ParcelsModule({ children }: { children: ReactNode }) {
+  const { hasModule } = usePanel();
+  if (hasModule('PARCELS')) return <>{children}</>;
+  return (
+    <p className="px-4 py-10 text-ink-muted sm:px-8 lg:px-10">
+      Tu empresa aún no tiene el módulo de encomiendas. Si quieres recibir encomiendas, pídelo a YEBO.
+    </p>
+  );
+}
+
+export function RatesSection() {
+  return (
+    <Guard permission="rates.manage">
+      <ParcelsModule>
+        <RatesView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Recibir encomiendas en el mostrador (Fase 9.6b). */
+export function ReceiveSection() {
+  return (
+    <Guard permission="shipments.receive">
+      <ParcelsModule>
+        <ReceiveView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Buscar encomiendas y su ficha (Fase 9.6b). */
+export function ShipmentsSection() {
+  return (
+    <Guard permission="shipments.read">
+      <ParcelsModule>
+        <ShipmentsView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Entregar en el mostrador (Fase 9.6d). */
+export function DeliverSection() {
+  return (
+    <Guard permission="shipments.deliver">
+      <Guard permission="shipments.read">
+        <ParcelsModule>
+          <DeliverView />
+        </ParcelsModule>
+      </Guard>
+    </Guard>
+  );
+}
+
+/** Lo que necesita una decisión: pedidos por aprobar, no recogidas y el reporte (Fase 9.6d). */
+export function ExceptionsSection() {
+  return (
+    <Guard permission="shipments.read">
+      <ParcelsModule>
+        <ExceptionsView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Salidas de los viajes y su carga (Fase 9.8), también sin el módulo de pasajeros. */
+export function DeparturesSection() {
+  return (
+    <Guard permission="boarding.manage">
+      <ParcelsModule>
+        <DeparturesView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Traslados entre almacenes (Fase 9.6c). */
+export function TransfersSection() {
+  return (
+    <Guard permission="shipments.read">
+      <ParcelsModule>
+        <TransfersView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Recibir un traslado en el celular, a pantalla completa (Fase 9.6c). */
+export function TransferReceiveSection() {
+  return (
+    <Guard permission="transfers.receive">
+      <Guard permission="shipments.read">
+        <ParcelsModule>
+          <TransferReceive />
+        </ParcelsModule>
+      </Guard>
+    </Guard>
+  );
+}
+
+/** Etiquetas y constancia (Fase 9.6b). */
+export function ParcelPrintSection() {
+  return (
+    <Guard permission="shipments.read">
+      <ParcelsModule>
+        <ParcelPrintView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+export function WarehousesSection() {
+  const { can } = usePanel();
+  return (
+    <Guard permission="shipments.read">
+      <ParcelsModule>
+        <WarehousesView canManage={can('warehouses.manage')} />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+export function ParcelSettingsSection() {
+  return (
+    <Guard permission="shipments.configure">
+      <ParcelsModule>
+        <ParcelSettingsView />
+      </ParcelsModule>
     </Guard>
   );
 }

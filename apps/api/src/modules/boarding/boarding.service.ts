@@ -21,6 +21,7 @@ import { TenantDbService } from '../../infrastructure/database/tenant-db.service
 import { CustomersService } from '../customers/customers.service';
 import { FleetContext } from '../fleet/fleet-context';
 import { UserDirectoryService } from '../identity/user-directory.service';
+import { TransfersService } from '../shipments/transfers.service';
 import { TicketsService } from '../tickets/tickets.service';
 import { localToInstant } from '../trips/local-time';
 import { actorNames } from './actor-names';
@@ -90,6 +91,7 @@ export class BoardingService {
     private readonly customers: CustomersService,
     private readonly crypto: FieldEncryption,
     private readonly directory: UserDirectoryService,
+    private readonly transfers: TransfersService,
   ) {}
 
   /** Viajes a la venta, en viaje o que ya llegaron, con alguna parada ese día. */
@@ -272,7 +274,7 @@ export class BoardingService {
 
   /**
    * Salida real de una parada: cierra su venta y su embarque y marca no presentado a quien no embarcó (a quien se denegó,
-   * no). La primera pone el viaje en viaje (DEPARTED).
+   * no). Despacha los traslados listos que suben ahí (9.3). La primera pone el viaje en viaje (DEPARTED).
    */
   async depart(tripId: string, seq: number): Promise<BoardingView> {
     await this.db.transaction(async (tx) => {
@@ -299,6 +301,7 @@ export class BoardingService {
       }
       await tx.tripStop.updateMany({ where: { tripId, seq }, data: { actualDepartureAt: this.ctx.now() } });
       await this.logTime(tx, tripId, seq, 'DEPARTED', null);
+      await this.transfers.departIn(tx, tripId, seq);
       if (seq === 0) {
         await this.setTripStatus(tx, trip.id, 'DEPARTED');
       }
@@ -321,6 +324,7 @@ export class BoardingService {
       if (stop.actualDepartureAt) {
         await this.logTime(tx, tripId, seq, 'DEPARTURE_REVERTED', reason);
         await tx.tripStop.updateMany({ where: { tripId, seq }, data: { actualDepartureAt: null } });
+        await this.transfers.revertDepartureIn(tx, tripId, seq);
         if (seq === 0) await this.setTripStatus(tx, trip.id, 'OPEN_FOR_SALE');
         const absent = await tx.$queryRaw<{ id: string }[]>`
           SELECT t.id::text FROM tickets t

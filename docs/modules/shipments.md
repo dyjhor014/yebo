@@ -1,6 +1,6 @@
 # Encomiendas
 
-> Este documento crecerá en la Fase 9. Por ahora solo contiene la especificación del **PIN de entrega**, una regla de negocio obligatoria que se cierra en el diseño (ADR-017). El flujo completo está en [main-flows.md → F3](../architecture/main-flows.md#f3-recepción-y-entrega-de-encomienda-con-pin-regla-obligatoria).
+> Este documento crece en la Fase 9 (recepción implementada en la 9.2: ver [el plan](../development/phase-9-plan.md)). Contiene la especificación del **PIN de entrega**, una regla de negocio obligatoria que se cierra en el diseño (ADR-017). El flujo completo está en [main-flows.md → F3](../architecture/main-flows.md#f3-recepción-y-entrega-de-encomienda-con-pin-regla-obligatoria).
 
 ## 1. PIN de entrega
 
@@ -30,6 +30,7 @@ pin_hash = Argon2id( password = HMAC-SHA256( pepper[v], tenant_id ‖ shipment_i
 - **Versionado**: `shipment_delivery_secrets.pepper_version`. Para rotar, se añade `pepper[v+1]` para las nuevas encomiendas y se conservan las versiones anteriores mientras queden encomiendas pendientes con ellas. Rehashear no es posible, porque no se conoce el PIN.
 - `tenant_id ‖ shipment_id` dentro del HMAC liga el hash a esa encomienda: copiar un hash a otra fila no sirve.
 - Argon2id se mantiene sobre el HMAC: si el pepper se filtrara, sigue encareciendo el ataque.
+- **Idempotencia (9.2):** la huella de la petición, que lleva el PIN, también es un HMAC con el *pepper*; nunca un SHA-256.
 - La verificación usa `argon2.verify`, que compara en tiempo constante.
 
 ### 1.3 El PIN nunca se expone
@@ -84,7 +85,7 @@ Flujo: el operador solicita, el supervisor (o los supervisores) aprueba desde su
 
 ### 1.6 Evidencia de entrega
 
-`delivery_confirmations`: método (`PIN`, `STANDARD`, `EXCEPTIONAL`), *snapshot* de quien recibe (nombre y documento, cifrados), relación con el destinatario, fotos y firma (opcionales según la empresa), operador, sucursal y fecha y hora del servidor. Una sola confirmación por encomienda (`UNIQUE`).
+`delivery_confirmations`: método (`PIN`, `STANDARD`, `EXCEPTIONAL`), *snapshot* de quien recibe (nombre y documento, cifrados), relación con el destinatario, fotos y firma (opcionales según la empresa), operador, sucursal y fecha y hora del servidor. Desde la 9.4a puede haber más de una (un bulto perdido que aparece después); la devolución al remitente es otra (`RETURN`, 9.4b).
 
 ### 1.7 Requiere conexión (confirmado el 2026-11-05)
 

@@ -26,14 +26,23 @@ type Section = {
     | 'sell'
     | 'booking'
     | 'boarding'
-    | 'settings';
-  /** Grupo del carril (maquetas 7.5 y 8.6): la venta, la operación diaria y la configuración de la empresa. */
-  group: 'sales' | 'ops' | 'config';
+    | 'departure'
+    | 'settings'
+    | 'rate'
+    | 'warehouse'
+    | 'receive'
+    | 'search'
+    | 'transfer'
+    | 'deliver'
+    | 'exception';
+  /** Grupo del carril (maquetas 7.5, 8.6 y 9.6): la venta, las encomiendas, la operación diaria y la configuración de la empresa. */
+  group: 'sales' | 'parcels' | 'ops' | 'config';
 };
 
 /** Grupos del carril, en el orden en que se muestran. */
 const GROUPS: readonly { id: Section['group']; label: string }[] = [
   { id: 'sales', label: 'Venta' },
+  { id: 'parcels', label: 'Encomiendas' },
   { id: 'ops', label: 'Operación' },
   { id: 'config', label: 'Configuración' },
 ];
@@ -69,6 +78,15 @@ export const SECTIONS: readonly Section[] = [
     icon: 'boarding',
     group: 'ops',
   },
+  // Salidas sin pasajes (Fase 9.8): la salida y la llegada de los viajes, y la carga que llevan.
+  {
+    href: '/panel/salidas',
+    label: 'Salidas',
+    permission: 'boarding.manage',
+    module: 'PARCELS',
+    icon: 'departure',
+    group: 'ops',
+  },
   { href: '/panel/viajes', label: 'Viajes', permission: 'trips.manage', icon: 'trip', group: 'ops' },
   {
     href: '/panel/programaciones',
@@ -78,7 +96,15 @@ export const SECTIONS: readonly Section[] = [
     group: 'ops',
   },
   { href: '/panel/rutas', label: 'Rutas', permission: 'routes.manage', icon: 'route', group: 'ops' },
-  { href: '/panel/tarifas', label: 'Tarifas', permission: 'fares.manage', icon: 'fare', group: 'ops' },
+  // Tarifas de pasajes: sin el módulo de pasajeros no aparece (P101).
+  {
+    href: '/panel/tarifas',
+    label: 'Tarifas',
+    permission: 'fares.manage',
+    module: 'PASSENGERS',
+    icon: 'fare',
+    group: 'ops',
+  },
   {
     href: '/panel/vender',
     label: 'Vender',
@@ -100,6 +126,71 @@ export const SECTIONS: readonly Section[] = [
     label: 'Ajustes de venta',
     permission: 'bookings.configure',
     module: 'PASSENGERS',
+    icon: 'settings',
+    group: 'config',
+  },
+  // Encomiendas (Fase 9.6, maqueta aprobada)
+  {
+    href: '/panel/recibir',
+    label: 'Recibir',
+    permission: 'shipments.receive',
+    module: 'PARCELS',
+    icon: 'receive',
+    group: 'parcels',
+  },
+  {
+    href: '/panel/encomiendas',
+    label: 'Encomiendas',
+    permission: 'shipments.read',
+    module: 'PARCELS',
+    icon: 'search',
+    group: 'parcels',
+  },
+  {
+    href: '/panel/entregar',
+    label: 'Entregar',
+    permission: 'shipments.deliver',
+    module: 'PARCELS',
+    icon: 'deliver',
+    group: 'parcels',
+  },
+  {
+    href: '/panel/excepciones',
+    label: 'Excepciones',
+    permission: 'shipments.read',
+    module: 'PARCELS',
+    icon: 'exception',
+    group: 'parcels',
+  },
+  {
+    href: '/panel/traslados',
+    label: 'Traslados',
+    permission: 'shipments.read',
+    module: 'PARCELS',
+    icon: 'transfer',
+    group: 'parcels',
+  },
+  {
+    href: '/panel/tarifario',
+    label: 'Tarifario',
+    permission: 'rates.manage',
+    module: 'PARCELS',
+    icon: 'rate',
+    group: 'config',
+  },
+  {
+    href: '/panel/almacenes',
+    label: 'Almacenes',
+    permission: 'shipments.read',
+    module: 'PARCELS',
+    icon: 'warehouse',
+    group: 'config',
+  },
+  {
+    href: '/panel/ajustes-encomiendas',
+    label: 'Ajustes de encomiendas',
+    permission: 'shipments.configure',
+    module: 'PARCELS',
     icon: 'settings',
     group: 'config',
   },
@@ -177,6 +268,13 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
       <path d="m8 12 3 3 5-6" />
     </>
   ),
+  departure: (
+    <>
+      <path d="M3 18c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0" />
+      <path d="m5 15 1.5-4h11L19 15" />
+      <path d="M12 11V4l5 2.5-5 2" />
+    </>
+  ),
   booking: (
     <>
       <path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z" />
@@ -188,6 +286,53 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
       <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
       <circle cx="16" cy="7" r="2" />
       <circle cx="8" cy="17" r="2" />
+    </>
+  ),
+  // Tarifario: una etiqueta de precio (la caja es de Recibir).
+  rate: (
+    <>
+      <path d="M20 12l-8 8-9-9V3h8z" />
+      <circle cx="7.5" cy="7.5" r="1.5" />
+    </>
+  ),
+  receive: (
+    <>
+      <path d="M3 8l9-5 9 5v8l-9 5-9-5z" />
+      <path d="M3 8l9 5 9-5M12 13v8" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-4-4" />
+    </>
+  ),
+  transfer: (
+    <>
+      <path d="M2 6h11v10H2zM13 10h4l3 3v3h-7" />
+      <circle cx="6" cy="18" r="2" />
+      <circle cx="17" cy="18" r="2" />
+    </>
+  ),
+  // Entregar: el paquete pasa a una mano.
+  deliver: (
+    <>
+      <path d="M3 8l6-3.5L15 8v6l-6 3.5L3 14z" />
+      <path d="M3 8l6 3.5L15 8M9 11.5V17.5" />
+      <path d="M15 17h3l3-3" />
+    </>
+  ),
+  // Excepciones: una alerta.
+  exception: (
+    <>
+      <path d="M12 3l9.5 17h-19z" />
+      <path d="M12 10v4M12 17.5v.01" />
+    </>
+  ),
+  warehouse: (
+    <>
+      <path d="M3 21V9l9-6 9 6v12" />
+      <path d="M8 21v-8h8v8M8 17h8" />
     </>
   ),
   fare: (
@@ -242,8 +387,8 @@ function Frame({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [path]);
-  // Escanear boletos usa toda la pantalla del celular (maqueta 8.6): sin carril.
-  if (/^\/panel\/embarque\/[^/]+\/escanear$/.test(path)) {
+  // Escanear boletos (maqueta 8.6) y recibir un traslado (maqueta 9.6) usan toda la pantalla del celular: sin carril.
+  if (/^\/panel\/(embarque\/[^/]+|traslados)\/escanear$/.test(path)) {
     return <div className="min-h-dvh bg-canvas text-ink">{children}</div>;
   }
   return (
@@ -317,7 +462,7 @@ function Frame({ children }: { children: ReactNode }) {
                         href={s.href}
                         aria-current={active ? 'page' : undefined}
                         onClick={() => setOpen(false)}
-                        className={`flex min-h-11 items-center gap-3 rounded-[var(--radius-control)] px-3 text-[0.9375rem] whitespace-nowrap ${
+                        className={`flex min-h-11 items-center gap-3 rounded-[var(--radius-control)] px-3 text-[0.9375rem] leading-5 ${
                           active
                             ? 'bg-rail-track font-semibold text-on-rail'
                             : 'font-medium text-on-rail-muted hover:text-on-rail'

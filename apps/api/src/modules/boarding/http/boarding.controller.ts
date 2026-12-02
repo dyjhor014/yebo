@@ -31,7 +31,8 @@ const StopQuery = z.object({ stopSeq: z.coerce.number().int().min(0).max(49).opt
 
 /**
  * Embarque en línea (Fase 8.5; módulo PASSENGERS), todo con `boarding.manage`. Categoría FULFILL: también con la empresa
- * suspendida (cumplir lo vendido). Consultar, READ.
+ * suspendida (cumplir lo vendido). Consultar, READ. Los viajes del día y las horas reales valen también con solo PARCELS
+ * (F9-Q12): la salida despacha sus traslados.
  */
 @ApiTags('trips/:tripId/boarding')
 @Controller({ version: '1' })
@@ -41,6 +42,7 @@ export class BoardingController {
 
   /** Viajes que embarcan ese día (8.6c), para quien embarca sin gestionar viajes. */
   @Get('boarding/trips')
+  @RequiresModule('PASSENGERS', 'PARCELS')
   @Protected('boarding.manage', 'READ')
   async trips(@Query() query: Record<string, unknown>): Promise<BoardingTripsResponse> {
     const parsed = BoardingTripsQuerySchema.safeParse(query);
@@ -50,6 +52,7 @@ export class BoardingController {
 
   /** `?stopSeq=0`: solo los pasajeros que suben en esa parada. */
   @Get('trips/:tripId/boarding')
+  @RequiresModule('PASSENGERS', 'PARCELS')
   @Protected('boarding.manage', 'READ')
   view(@Param('tripId') tripId: string, @Query() query: Record<string, unknown>): Promise<BoardingView> {
     const parsed = StopQuery.safeParse(query);
@@ -104,6 +107,7 @@ export class BoardingController {
   }
 
   @Post('trips/:tripId/stops/:seq/arrive')
+  @RequiresModule('PASSENGERS', 'PARCELS')
   @HttpCode(200)
   @Protected('boarding.manage', 'FULFILL')
   arrive(@Param('tripId') tripId: string, @Param('seq', ParseIntPipe) seq: number): Promise<BoardingView> {
@@ -111,6 +115,7 @@ export class BoardingController {
   }
 
   @Post('trips/:tripId/stops/:seq/depart')
+  @RequiresModule('PASSENGERS', 'PARCELS')
   @HttpCode(200)
   @Protected('boarding.manage', 'FULFILL')
   depart(@Param('tripId') tripId: string, @Param('seq', ParseIntPipe) seq: number): Promise<BoardingView> {
@@ -119,6 +124,7 @@ export class BoardingController {
 
   /** Revierte la última llegada o salida registrada por error (P19; `boarding.correct`). */
   @Post('trips/:tripId/stops/revert-last')
+  @RequiresModule('PASSENGERS', 'PARCELS')
   @HttpCode(200)
   @Protected('boarding.correct', 'FULFILL')
   revert(@Param('tripId') tripId: string, @Body() body: RevertTimeRequestDto): Promise<BoardingView> {

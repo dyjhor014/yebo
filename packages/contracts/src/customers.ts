@@ -63,7 +63,7 @@ export const SEXES = ['FEMALE', 'MALE'] as const;
 export const SexSchema = z.enum(SEXES);
 export type Sex = z.infer<typeof SexSchema>;
 
-const Name = z
+export const PersonNameSchema = z
   .string()
   .trim()
   .min(1)
@@ -72,7 +72,7 @@ const Name = z
 const OptionalText = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), schema.nullable());
 
-const PhoneSchema = z
+export const PhoneSchema = z
   .string()
   .trim()
   .transform(normalizePhone)
@@ -87,8 +87,8 @@ export const NationalitySchema = z
   .regex(/^[A-Z]{2}$/, 'Nacionalidad: código de país de 2 letras (PE, VE, CO…)');
 
 const customerFields = {
-  givenNames: Name,
-  lastNames: Name,
+  givenNames: PersonNameSchema,
+  lastNames: PersonNameSchema,
   docType: DocTypeSchema,
   docNumber: z.string().trim().min(1).max(40).transform(normalizeDocNumber),
   nationality: NationalitySchema,

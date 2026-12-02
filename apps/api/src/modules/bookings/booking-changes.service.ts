@@ -4,6 +4,7 @@ import { ADULT_AGE, INFANT_MAX_AGE, ageOn, type Booking, type ExchangeBookingReq
 import { z } from 'zod';
 import { FieldEncryption } from '../../common/crypto/field-encryption';
 import { AppError } from '../../common/errors/app-error';
+import { stableJson } from '../../common/stable-json';
 import { Prisma } from '../../generated/prisma/client';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
 import { PermissionService } from '../access/permission.service';
@@ -13,7 +14,7 @@ import { SalesService } from '../sales/sales.service';
 import { TicketsService } from '../tickets/tickets.service';
 import { BookingExpiryService } from './booking-expiry.service';
 import { BookingPlanner, saleClosed, type PlannedPlace } from './booking-planner.service';
-import { BookingsService, bookingCode, stableJson, type CreateBookingResult } from './bookings.service';
+import { BookingsService, bookingCode, type CreateBookingResult } from './bookings.service';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
 const UUID = z.uuid();

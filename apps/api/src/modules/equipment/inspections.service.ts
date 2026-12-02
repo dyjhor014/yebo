@@ -10,9 +10,9 @@ import {
   type TripInspectionsResponse,
   type UpdateInspectionItemRequest,
 } from '@yebo/contracts';
-import sharp from 'sharp';
 import { z } from 'zod';
 import { AppError } from '../../common/errors/app-error';
+import { checkPhotoBody, jpegPhoto } from '../../common/images/jpeg-photo';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
 import { ObjectStorage } from '../../infrastructure/storage/object-storage';
 import { FleetContext } from '../fleet/fleet-context';
@@ -25,9 +25,6 @@ const invalid = (message: string) => new AppError('VALIDATION_FAILED', message, 
 const conflict = (message: string) => new AppError('CONFLICT', message, 409);
 const isoDate = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const COMPLETED_MSG = 'La inspección ya está completada: para corregirla, crea una rectificación';
-/** Lado mayor de una foto guardada y píxeles máximos de entrada. */
-const PHOTO_MAX_SIDE = 2000;
-const PHOTO_MAX_PIXELS = 50_000_000;
 
 const SUMMARY_INCLUDE = {
   trip: { select: { id: true, code: true } },
@@ -284,15 +281,10 @@ export class InspectionsService {
     }
     if (itemId !== null && !UUID.safeParse(itemId).success)
       throw invalid('El elemento no es de esta inspección');
-    if (!Buffer.isBuffer(body) || body.length === 0) {
-      throw invalid('Envía la foto como JPEG, PNG o WebP en el cuerpo');
-    }
-    if (body.length > EQUIPMENT_LIMITS.photoMaxBytes) {
-      throw new AppError('PAYLOAD_TOO_LARGE', 'La foto pesa más de 5 MB', 413);
-    }
+    checkPhotoBody(body);
     // Revisa antes de procesar: borrador, elemento de la inspección y cupo de fotos.
     await this.db.transaction(async (tx) => this.checkPhotoSlot(tx, id, itemId));
-    const photo = await jpeg(body);
+    const photo = await jpegPhoto(body);
     const fileId = randomUUID();
     const storageKey = `tenants/${this.ctx.tenantId()}/inspections/${id}/${fileId}.jpg`;
     const actor = this.ctx.actor();
@@ -468,26 +460,4 @@ export class InspectionsService {
       rectifiedBy: r.rectifiedBy.map((x) => x.id),
     }));
   }
-}
-
-/** Foto recodificada a JPEG, orientada y sin metadatos (EXIF, ubicación), con el lado mayor acotado. */
-async function jpeg(input: Buffer): Promise<{ data: Buffer; width: number; height: number }> {
-  const bad = () => invalid('La foto debe ser un JPEG, PNG o WebP válido');
-  const meta = await sharp(input, { failOn: 'error', limitInputPixels: false })
-    .metadata()
-    .catch(() => {
-      throw bad();
-    });
-  if (!['jpeg', 'png', 'webp'].includes(meta.format ?? '') || !meta.width || !meta.height) throw bad();
-  if (meta.width * meta.height > PHOTO_MAX_PIXELS)
-    throw invalid('La foto tiene demasiados píxeles (máximo 50 millones)');
-  const { data, info } = await sharp(input, { failOn: 'error', limitInputPixels: PHOTO_MAX_PIXELS })
-    .rotate()
-    .resize({ width: PHOTO_MAX_SIDE, height: PHOTO_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
-    .jpeg({ quality: 82 })
-    .toBuffer({ resolveWithObject: true })
-    .catch(() => {
-      throw invalid('La foto está dañada o no se puede leer');
-    });
-  return { data, width: info.width, height: info.height };
 }

@@ -141,7 +141,7 @@ export class LocationsService {
     return rows.map(toBranch);
   }
 
-  /** La sucursal y su mostrador, en una transacción. */
+  /** La sucursal, su mostrador y su almacén, en una transacción. */
   async createBranch(input: CreateBranchRequest): Promise<Branch> {
     const tenantId = this.tenantId();
     try {
@@ -158,6 +158,17 @@ export class LocationsService {
             // El nombre del canal tiene 80 caracteres como máximo, como el de la sucursal: se recorta.
             name: `Mostrador ${row.name}`.slice(0, 80),
             kind: 'COUNTER',
+            branchId: row.id,
+          },
+          select: { id: true },
+        });
+        // Fase 9.3 (F9-Q7): y su almacén.
+        await tx.warehouse.create({
+          data: {
+            tenantId,
+            code: `ALM-${row.code}`,
+            name: `Almacén ${row.name}`,
+            kind: 'AGENCY',
             branchId: row.id,
           },
           select: { id: true },
@@ -191,6 +202,7 @@ export class LocationsService {
     return this.db.transaction(async (tx) => {
       const current = await this.findBranch(tx, id);
       if (!archived) await this.activeLocation(tx, current.locationId);
+      if (archived) await this.assertNoParcels(tx, id);
       const row = await tx.branch.update({
         where: { id },
         data: { archivedAt: archived ? this.clock.now() : null },
@@ -199,6 +211,10 @@ export class LocationsService {
       await tx.salesChannel.updateMany({
         where: { branchId: id, kind: 'COUNTER' },
         data: { isActive: !archived },
+      });
+      await tx.warehouse.updateMany({
+        where: { branchId: id, kind: 'AGENCY' },
+        data: { archivedAt: archived ? this.clock.now() : null },
       });
       return toBranch(row);
     });
@@ -300,6 +316,29 @@ export class LocationsService {
       SELECT archived_at IS NOT NULL AS archived FROM locations WHERE id = ${id}::uuid FOR SHARE`;
     if (!row) throw new AppError('VALIDATION_FAILED', 'La ubicación no existe', 400);
     if (row.archived) throw new AppError('VALIDATION_FAILED', 'La ubicación está archivada', 400);
+  }
+
+  /** Fase 9.3: con bultos, traslados abiertos o encomiendas por llegar, no se archiva. */
+  private async assertNoParcels(tx: Tx, branchId: string): Promise<void> {
+    // Bloqueado: una recepción o un traslado simultáneos lo ven archivado o se ven aquí.
+    await tx.$queryRaw`SELECT 1 FROM warehouses WHERE branch_id = ${branchId}::uuid ORDER BY id FOR UPDATE`;
+    const held = await tx.shipmentPackage.count({ where: { warehouse: { branchId } } });
+    const open = await tx.shipmentTransfer.count({
+      where: {
+        status: { in: ['DRAFT', 'READY', 'IN_TRANSIT', 'PARTIALLY_RECEIVED'] },
+        OR: [{ origin: { branchId } }, { destination: { branchId } }],
+      },
+    });
+    const coming = await tx.shipment.count({
+      where: { destinationBranchId: branchId, status: { notIn: ['DELIVERED', 'RETURNED', 'CANCELLED'] } },
+    });
+    if (held + open + coming > 0) {
+      throw new AppError(
+        'CONFLICT',
+        'La sucursal tiene encomiendas o traslados pendientes: termínalos antes de archivarla',
+        409,
+      );
+    }
   }
 
   private async findBranch(tx: Tx, id: string) {

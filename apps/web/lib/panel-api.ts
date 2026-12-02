@@ -1,6 +1,62 @@
 'use client';
 
 import {
+  DeliveryDeskSchema,
+  ExceptionalDeliveriesResponseSchema,
+  PickupOptionsSchema,
+  UncollectedResponseSchema,
+  type ChangePickupRequest,
+  type CollectRequest,
+  type DeliverRequest,
+  type EvidenceKind,
+  type ExceptionalDeliverRequest,
+  type ExceptionalRequest,
+  type ExceptionsQuery,
+  DeliverySettingsSchema,
+  GoodsCategoriesResponseSchema,
+  GoodsCategorySchema,
+  RatePlacesResponseSchema,
+  RateQuoteSchema,
+  RateTableSchema,
+  RateTablesResponseSchema,
+  RateVersionSchema,
+  RevealPartyResponseSchema,
+  ShipmentAuthorizationSchema,
+  ShipmentAuthorizationsResponseSchema,
+  ShipmentDeskSchema,
+  ShipmentOptionsSchema,
+  ShipmentSchema,
+  ShipmentSettingsSchema,
+  ShipmentsResponseSchema,
+  TrackingResponseSchema,
+  type AuthorizePickupRequest,
+  type CreateShipmentRequest,
+  type PartyDocument,
+  type PartyRole,
+  type ResetPinRequest,
+  type ReturnRequest,
+  type RevealPartyRequest,
+  type ShipmentQuoteRequest,
+  type ShipmentsQuery,
+  StoredPackagesResponseSchema,
+  WarehousePlacesResponseSchema,
+  TransferDeskTripsResponseSchema,
+  TransferSchema,
+  TransfersResponseSchema,
+  type MeasurePackageRequest,
+  type ReceivePackageRequest,
+  type TransferRequest,
+  type TransfersQuery,
+  WarehouseSchema,
+  WarehousesResponseSchema,
+  type CreateGoodsCategoryRequest,
+  type CreateWarehouseRequest,
+  type DeliverySettings,
+  type PublishRateDraftRequest,
+  type RateQuoteRequest,
+  type SaveRateDraftRequest,
+  type ShipmentSettings,
+  type UpdateGoodsCategoryRequest,
   BoardingPassengerSchema,
   BoardingSearchResponseSchema,
   BoardingTripsResponseSchema,
@@ -428,4 +484,181 @@ export const manifestsApi = {
   get: (id: string) => get(ManifestSchema, `/api/v1/manifests/${id}`),
   issue: (tripId: string, input: IssueManifestRequest) =>
     send(ManifestSchema, `/api/v1/trips/${tripId}/manifests`, input),
+};
+
+// Tarifario de encomiendas (9.1; pantallas de la 9.6a)
+export const ratesApi = {
+  places: () => get(RatePlacesResponseSchema, '/api/v1/rate-places'),
+  list: () => get(RateTablesResponseSchema, '/api/v1/rate-tables'),
+  create: (name: string) => send(RateTableSchema, '/api/v1/rate-tables', { name }),
+  rename: (id: string, name: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}`, { name }, 'PUT'),
+  archive: (id: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}/archive`),
+  restore: (id: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}/restore`),
+  version: (id: string, version: number) =>
+    get(RateVersionSchema, `/api/v1/rate-tables/${id}/versions/${version}`),
+  saveDraft: (id: string, input: SaveRateDraftRequest) =>
+    send(RateVersionSchema, `/api/v1/rate-tables/${id}/draft`, input, 'PUT'),
+  publish: (id: string, input: PublishRateDraftRequest) =>
+    send(RateVersionSchema, `/api/v1/rate-tables/${id}/draft/publish`, input),
+  cancel: (id: string, version: number) =>
+    send(RateVersionSchema, `/api/v1/rate-tables/${id}/versions/${version}/cancel`),
+  quote: (id: string, input: RateQuoteRequest) =>
+    send(RateQuoteSchema, `/api/v1/rate-tables/${id}/quote`, input),
+  categories: () => get(GoodsCategoriesResponseSchema, '/api/v1/goods-categories'),
+  createCategory: (input: CreateGoodsCategoryRequest) =>
+    send(GoodsCategorySchema, '/api/v1/goods-categories', input),
+  updateCategory: (id: string, input: UpdateGoodsCategoryRequest) =>
+    send(GoodsCategorySchema, `/api/v1/goods-categories/${id}`, input, 'PUT'),
+  archiveCategory: (id: string) => send(GoodsCategorySchema, `/api/v1/goods-categories/${id}/archive`),
+  restoreCategory: (id: string) => send(GoodsCategorySchema, `/api/v1/goods-categories/${id}/restore`),
+};
+
+// Almacenes (9.3; pantalla de la 9.6a)
+export const warehousesApi = {
+  places: () => get(WarehousePlacesResponseSchema, '/api/v1/warehouse-places'),
+  list: () => get(WarehousesResponseSchema, '/api/v1/warehouses'),
+  create: (input: CreateWarehouseRequest) => send(WarehouseSchema, '/api/v1/warehouses', input),
+  rename: (id: string, name: string) => send(WarehouseSchema, `/api/v1/warehouses/${id}`, { name }, 'PUT'),
+  archive: (id: string) => send(WarehouseSchema, `/api/v1/warehouses/${id}/archive`),
+  restore: (id: string) => send(WarehouseSchema, `/api/v1/warehouses/${id}/restore`),
+  packages: (id: string) => get(StoredPackagesResponseSchema, `/api/v1/warehouses/${id}/packages`),
+};
+
+// Ajustes de encomiendas (9.2 y 9.4; pantalla de la 9.6a)
+export const parcelSettingsApi = {
+  shipment: () => get(ShipmentSettingsSchema, '/api/v1/shipment-settings'),
+  saveShipment: (input: ShipmentSettings) =>
+    send(ShipmentSettingsSchema, '/api/v1/shipment-settings', input, 'PUT'),
+  delivery: () => get(DeliverySettingsSchema, '/api/v1/delivery-settings'),
+  saveDelivery: (input: DeliverySettings) =>
+    send(DeliverySettingsSchema, '/api/v1/delivery-settings', input, 'PUT'),
+};
+
+// Encomiendas (9.2 a 9.5; pantallas de la 9.6b)
+export const shipmentsApi = {
+  desk: () => get(ShipmentDeskSchema, '/api/v1/shipment-desk'),
+  quote: (input: ShipmentQuoteRequest) => send(RateQuoteSchema, '/api/v1/shipment-desk/quote', input),
+  create: (key: string, input: CreateShipmentRequest) =>
+    send(ShipmentSchema, '/api/v1/shipments', input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
+  options: () => get(ShipmentOptionsSchema, '/api/v1/shipment-options'),
+  list: (q: ShipmentsQuery) =>
+    get(
+      ShipmentsResponseSchema,
+      `/api/v1/shipments?${new URLSearchParams(
+        Object.entries(q).flatMap(([k, v]) => (v ? [[k, v]] : [])),
+      ).toString()}`,
+    ),
+  get: (id: string) => get(ShipmentSchema, `/api/v1/shipments/${id}`),
+  tracking: (id: string) => get(TrackingResponseSchema, `/api/v1/shipments/${id}/tracking`),
+  reveal: (id: string, role: PartyRole, input: RevealPartyRequest) =>
+    send(RevealPartyResponseSchema, `/api/v1/shipments/${id}/parties/${role.toLowerCase()}/reveal`, input),
+  authorizePickup: (id: string, input: AuthorizePickupRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/pickup-authorizations`, input),
+  revokePickup: (id: string, authorizationId: string, sender: PartyDocument) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/pickup-authorizations/${authorizationId}/revoke`, sender),
+  authorizations: () => get(ShipmentAuthorizationsResponseSchema, '/api/v1/shipment-authorizations'),
+  requestPinReset: (id: string, reason: string) =>
+    send(ShipmentAuthorizationSchema, `/api/v1/shipments/${id}/pin-reset-requests`, { reason }),
+  resetPin: (id: string, input: ResetPinRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/pin-reset`, input),
+  returnToSender: (id: string, input: ReturnRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/return`, input),
+  cancel: (id: string, reason: string) => send(ShipmentSchema, `/api/v1/shipments/${id}/cancel`, { reason }),
+};
+
+// Traslados (API de la 9.3; pantallas de la 9.6c)
+const transferAction = (id: string, action: string, body: unknown = {}) =>
+  send(TransferSchema, `/api/v1/transfers/${id}/${action}`, body);
+export const transfersApi = {
+  list: (q: TransfersQuery) =>
+    get(
+      TransfersResponseSchema,
+      `/api/v1/transfers?${new URLSearchParams(
+        Object.entries(q).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])),
+      ).toString()}`,
+    ),
+  get: (id: string) => get(TransferSchema, `/api/v1/transfers/${id}`),
+  deskTrips: (date: string) =>
+    get(TransferDeskTripsResponseSchema, `/api/v1/transfer-desk/trips?date=${date}`),
+  stored: (warehouseId: string) =>
+    get(StoredPackagesResponseSchema, `/api/v1/warehouses/${warehouseId}/packages`),
+  create: (input: TransferRequest) => send(TransferSchema, '/api/v1/transfers', input),
+  load: (id: string, code: string) => transferAction(id, 'packages', { code }),
+  unload: (id: string, packageId: string) => transferAction(id, 'packages/remove', { packageId }),
+  ready: (id: string) => transferAction(id, 'ready'),
+  reopen: (id: string) => transferAction(id, 'reopen'),
+  cancel: (id: string, reason: string) => transferAction(id, 'cancel', { reason }),
+  dispatch: (id: string) => transferAction(id, 'dispatch'),
+  receive: (id: string, input: ReceivePackageRequest) => transferAction(id, 'receive', input),
+  close: (id: string) => transferAction(id, 'close'),
+  confirmLoss: (id: string, packageId: string, reason: string) =>
+    transferAction(id, `packages/${packageId}/lost`, { reason }),
+  measure: async (packageId: string, size: MeasurePackageRequest) => {
+    await apiFetch(`/api/v1/shipment-packages/${packageId}/measure`, {
+      method: 'POST',
+      csrf: readCsrfCookie(),
+      body: JSON.stringify(size),
+    });
+  },
+  /** Una foto del daño (JPEG), ya reducida en el equipo. */
+  incidentPhoto: async (incidentId: string, photo: Blob) =>
+    ShipmentSchema.parse(
+      await (
+        await apiFetch(`/api/v1/shipment-incidents/${incidentId}/evidence?kind=PHOTO`, {
+          method: 'POST',
+          csrf: readCsrfCookie(),
+          body: photo,
+          headers: { 'Content-Type': 'image/jpeg' },
+        })
+      ).json(),
+    ),
+  photoUrl: (shipmentId: string, evidenceId: string) =>
+    `/api/v1/shipments/${shipmentId}/evidence/${evidenceId}`,
+};
+
+// Entregar y excepciones (API de las 9.4a–9.4c; pantallas de la 9.6d)
+const evidenceUpload = async (path: string, kind: EvidenceKind, photo: Blob) =>
+  ShipmentSchema.parse(
+    await (
+      await apiFetch(`/api/v1/${path}/evidence?kind=${kind}`, {
+        method: 'POST',
+        csrf: readCsrfCookie(),
+        body: photo,
+        headers: { 'Content-Type': 'image/jpeg' },
+      })
+    ).json(),
+  );
+export const deliveriesApi = {
+  desk: () => get(DeliveryDeskSchema, '/api/v1/delivery-desk'),
+  deliver: (id: string, input: DeliverRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/deliver`, input),
+  collect: (key: string, id: string, input: CollectRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/collect`, input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
+  askExceptional: (id: string, input: ExceptionalRequest) =>
+    send(ShipmentAuthorizationSchema, `/api/v1/shipments/${id}/exceptional-requests`, input),
+  deliverExceptional: (id: string, input: ExceptionalDeliverRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/deliver-exceptional`, input),
+  approveExceptional: (authorizationId: string) =>
+    send(ShipmentAuthorizationSchema, `/api/v1/exceptional-requests/${authorizationId}/approve`, {}),
+  approvePinReset: (authorizationId: string) =>
+    send(ShipmentAuthorizationSchema, `/api/v1/shipment-authorizations/${authorizationId}/approve`, {}),
+  /** Evidencia de un pedido de entrega excepcional, o de una entrega ya hecha (JPEG, ya reducida). */
+  requestEvidence: (authorizationId: string, kind: EvidenceKind, photo: Blob) =>
+    evidenceUpload(`exceptional-requests/${authorizationId}`, kind, photo),
+  deliveryEvidence: (deliveryId: string, kind: EvidenceKind, photo: Blob) =>
+    evidenceUpload(`deliveries/${deliveryId}`, kind, photo),
+  /** El documento y la firma se ven con un motivo, que queda registrado. */
+  evidenceUrl: (shipmentId: string, evidenceId: string, personal: boolean) =>
+    `/api/v1/shipments/${shipmentId}/evidence/${evidenceId}${personal ? '?purpose=CUSTOMER_SERVICE' : ''}`,
+  report: (q: ExceptionsQuery) =>
+    get(
+      ExceptionalDeliveriesResponseSchema,
+      `/api/v1/exceptional-deliveries?${new URLSearchParams(
+        Object.entries(q).flatMap(([k, v]) => (v ? [[k, v]] : [])),
+      ).toString()}`,
+    ),
+  uncollected: () => get(UncollectedResponseSchema, '/api/v1/uncollected-shipments'),
+  pickupOptions: (id: string) => get(PickupOptionsSchema, `/api/v1/shipments/${id}/pickup-branches`),
+  changePickup: (id: string, input: ChangePickupRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/pickup-branch`, input),
 };
