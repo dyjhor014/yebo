@@ -175,6 +175,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {
+      // Criterio de la Fase 9, con la empresa solo de encomiendas, después de todo lo suyo.
+      name: 'criterio9',
+      testMatch: /24-.*\.spec\.ts/,
+      dependencies: ['entregar'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
       name: 'capturas',
       testMatch: /0[45]-.*\.spec\.ts/,
       dependencies: ['recorrido'],

@@ -454,4 +454,17 @@ Autorizada el 2026-12-02 (P90). Antes del código, la ficha de **Encomiendas** d
 
 - P98 y P99 resueltas el 2026-12-02 («haz el commit y continúa con lo demás»): la 9.6d va en commit, sin migración; sigue el criterio de cierre de la Fase 9 (E2E de punta a punta con una empresa solo de encomiendas) y después el guion de grabación del video.
 
-**Pendientes de decisión:** ninguna por ahora.
+### Etapa 9.7 · Cierre: aprobada
+
+Solo pruebas y documentación, sin migración. Criterio por la API (`phase9-criterion.int-spec`, 5 pruebas, 10 de 10 mutantes detectados, 10 ejecuciones estables) y con las pantallas (`24-criterio-fase9`, 5 pruebas). Detalle en [phase-9-results.md](phase-9-results.md).
+
+**Pendientes de decisión:**
+
+| # | Tema | Recomendación | Alternativa |
+|---|---|---|---|
+| P100 | Una empresa solo de encomiendas no puede registrar desde el panel la salida del viaje que despacha sus traslados: está en «Embarque», que pide `PASSENGERS` (la API ya lo permite) | Una etapa corta antes de la Fase 10 (que también la necesita): «Salidas» en el carril con `PARCELS`, con los viajes del día, salida, llegada y reversión, y sus traslados; sin pasajeros. Maqueta e Impeccable antes del código; sin migración | Dejarlo para la Fase 10 y, mientras, trasladar «en otro vehículo» |
+| P101 | El carril de una empresa solo de encomiendas muestra «Tarifas» (de pasajes) y «Programaciones» | Ocultar «Tarifas» sin `PASSENGERS`; dejar «Programaciones», que crea los viajes donde van los traslados. Va con P100 | Dejarlo igual |
+| P102 | Cierre de la Fase 9 y commit de la 9.7 (solo pruebas y documentos) | Sí | Ajustar algo antes |
+| P103 | Push de `fase-9/plan` y PR apilado sobre #14, sin merge | Sí, como en la Fase 8 | Seguir en local |
+
+- P100 a P103 resueltas el 2026-12-02 («aprobado todo»): la Fase 9 se cierra con la 9.7 en commit, push y PR apilado sobre #14, sin merge. Antes de la Fase 10 va una etapa corta, **9.8 · Salidas sin pasajeros** (P100 y P101): primero la maqueta y la revisión de Impeccable, sin migración.
