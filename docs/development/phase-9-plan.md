@@ -456,6 +456,22 @@ Maqueta aprobada el 2026-12-02 (P104 y P105, «aprobado»). **Código** (sin mig
 
 - P106 a P109 resueltas el 2026-12-02 («aprobado todo, el video es solo fluvial»): commit de la 9.8 y push al PR #15, sin merge. Sigue la **9.9**: una prueba de integración del caso terrestre que planteó el responsable. Una empresa con un camión que recoge las encomiendas rotuladas de sus agencias y las lleva a la sede central, de donde un camión más grande hace el traslado final. Se espera que no haga falta código; si aparece un defecto, se reporta antes de tocar nada. Agrupar la recogida sin viaje (un «recorrido») queda para la Fase 10, si las empresas lo piden. El video es solo fluvial.
 
+### Etapa 9.9 · Recogida terrestre en dos camiones: por aprobar
+
+Aprobada el 2026-12-02 (P108). Es el caso que planteó el responsable: un camión recoge de las agencias las encomiendas ya rotuladas y las lleva a la sede central, y de ahí un camión más grande hace el traslado final. **Solo una prueba**, sin código de la aplicación ni migración: [`parcels-land-pickup.int-spec.ts`](../../apps/api/test/integration/parcels-land-pickup.int-spec.ts), con 3 pruebas y una empresa terrestre solo con `PARCELS`.
+
+- **En un viaje de recojo** (Los Olivos → Ate → sede central):
+  - cada agencia carga lo suyo en su parada y lo despacha al registrar la salida de esa parada. Ate carga después de que el camión salió de Los Olivos;
+  - la caja del camión cuenta por tramo: 10 kg y luego 15 kg;
+  - la sede central recibe las dos cargas. Las encomiendas quedan «en almacén», no listas para recoger, y no se pueden entregar ahí;
+  - el almacén de la sede muestra los 6 bultos con su destino;
+  - el camión grande (sede → Huancayo) se lleva todo; en destino quedan listas y se entregan con la clave;
+  - el seguimiento público muestra las dos etapas, con la sede como almacén en el camino, sin nombres.
+- **Sin viaje:** cada agencia despacha «en otro vehículo» (una agencia no puede despachar lo de otra: 403). La sede las junta en un traslado al camión grande.
+- **Personal:** cada persona trabaja solo en su sucursal. La agencia registra la salida de su parada y el destino, la llegada.
+
+**Resultado:** el caso queda cubierto sin código nuevo y no apareció ningún defecto. Los ajustes fueron de la prueba misma: el plano terrestre es más angosto que el fluvial, y quien registra la llegada necesita `boarding.manage`. Pasó 3 ejecuciones seguidas. Integración completa: 54 archivos y 656 pruebas ✅.
+
 ## Estado
 
 - Plan aprobado el 2026-11-30 (commit `50a080a`).
