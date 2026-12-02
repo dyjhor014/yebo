@@ -1,6 +1,17 @@
 'use client';
 
 import {
+  DeliveryDeskSchema,
+  ExceptionalDeliveriesResponseSchema,
+  PickupOptionsSchema,
+  UncollectedResponseSchema,
+  type ChangePickupRequest,
+  type CollectRequest,
+  type DeliverRequest,
+  type EvidenceKind,
+  type ExceptionalDeliverRequest,
+  type ExceptionalRequest,
+  type ExceptionsQuery,
   DeliverySettingsSchema,
   GoodsCategoriesResponseSchema,
   GoodsCategorySchema,
@@ -603,4 +614,51 @@ export const transfersApi = {
     ),
   photoUrl: (shipmentId: string, evidenceId: string) =>
     `/api/v1/shipments/${shipmentId}/evidence/${evidenceId}`,
+};
+
+// Entregar y excepciones (API de las 9.4a–9.4c; pantallas de la 9.6d)
+const evidenceUpload = async (path: string, kind: EvidenceKind, photo: Blob) =>
+  ShipmentSchema.parse(
+    await (
+      await apiFetch(`/api/v1/${path}/evidence?kind=${kind}`, {
+        method: 'POST',
+        csrf: readCsrfCookie(),
+        body: photo,
+        headers: { 'Content-Type': 'image/jpeg' },
+      })
+    ).json(),
+  );
+export const deliveriesApi = {
+  desk: () => get(DeliveryDeskSchema, '/api/v1/delivery-desk'),
+  deliver: (id: string, input: DeliverRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/deliver`, input),
+  collect: (key: string, id: string, input: CollectRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/collect`, input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
+  askExceptional: (id: string, input: ExceptionalRequest) =>
+    send(ShipmentAuthorizationSchema, `/api/v1/shipments/${id}/exceptional-requests`, input),
+  deliverExceptional: (id: string, input: ExceptionalDeliverRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/deliver-exceptional`, input),
+  approveExceptional: (authorizationId: string) =>
+    send(ShipmentAuthorizationSchema, `/api/v1/exceptional-requests/${authorizationId}/approve`, {}),
+  approvePinReset: (authorizationId: string) =>
+    send(ShipmentAuthorizationSchema, `/api/v1/shipment-authorizations/${authorizationId}/approve`, {}),
+  /** Evidencia de un pedido de entrega excepcional, o de una entrega ya hecha (JPEG, ya reducida). */
+  requestEvidence: (authorizationId: string, kind: EvidenceKind, photo: Blob) =>
+    evidenceUpload(`exceptional-requests/${authorizationId}`, kind, photo),
+  deliveryEvidence: (deliveryId: string, kind: EvidenceKind, photo: Blob) =>
+    evidenceUpload(`deliveries/${deliveryId}`, kind, photo),
+  /** El documento y la firma se ven con un motivo, que queda registrado. */
+  evidenceUrl: (shipmentId: string, evidenceId: string, personal: boolean) =>
+    `/api/v1/shipments/${shipmentId}/evidence/${evidenceId}${personal ? '?purpose=CUSTOMER_SERVICE' : ''}`,
+  report: (q: ExceptionsQuery) =>
+    get(
+      ExceptionalDeliveriesResponseSchema,
+      `/api/v1/exceptional-deliveries?${new URLSearchParams(
+        Object.entries(q).flatMap(([k, v]) => (v ? [[k, v]] : [])),
+      ).toString()}`,
+    ),
+  uncollected: () => get(UncollectedResponseSchema, '/api/v1/uncollected-shipments'),
+  pickupOptions: (id: string) => get(PickupOptionsSchema, `/api/v1/shipments/${id}/pickup-branches`),
+  changePickup: (id: string, input: ChangePickupRequest) =>
+    send(ShipmentSchema, `/api/v1/shipments/${id}/pickup-branch`, input),
 };

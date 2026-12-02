@@ -1,7 +1,8 @@
 'use client';
 
 import type { Shipment, ShipmentParty, TrackingResponse } from '@yebo/contracts';
-import { Alert, DANGER_LINK, SECONDARY, Success } from '@yebo/ui/form';
+import { Alert, DANGER_LINK, PRIMARY, SECONDARY, Success } from '@yebo/ui/form';
+import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CARD, CARD_TITLE, Chip, DANGER_BUTTON, Loading, ROW_ACTION } from '@/components/panel/kit';
 import { usePanel } from '@/components/panel/panel-session';
@@ -29,13 +30,14 @@ import {
   AuthorizePanel,
   CancelPanel,
   KeyPanel,
+  PickupPanel,
   ReturnPanel,
   RevealPanel,
   RevokePanel,
 } from './shipment-actions';
 
 type Action =
-  | { kind: 'reveal' | 'authorize' | 'key' | 'return' | 'cancel' }
+  | { kind: 'reveal' | 'authorize' | 'key' | 'pickup' | 'return' | 'cancel' }
   | { kind: 'revoke'; authorizationId: string }
   | null;
 
@@ -43,9 +45,12 @@ type Action =
 export function ShipmentDetail({
   id,
   fourEyes,
+  returning = false,
   onChanged,
 }: {
   id: string;
+  /** Se abre en «Devolver al remitente» (desde No recogidas). */
+  returning?: boolean;
   /** El cambio de clave lo aprueba otra persona. */
   fourEyes: boolean;
   onChanged: () => void;
@@ -53,7 +58,7 @@ export function ShipmentDetail({
   const [data, setData] = useState<{ shipment: Shipment; tracking: TrackingResponse } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [action, setAction] = useState<Action>(null);
+  const [action, setAction] = useState<Action>(returning ? { kind: 'return' } : null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -67,7 +72,8 @@ export function ShipmentDetail({
   }, [id]);
   const ready = data !== null;
   useEffect(() => {
-    if (ready) heading.current?.focus();
+    // Si se abrió en una acción, el foco queda en ella.
+    if (ready && (!returning || notice !== null)) heading.current?.focus();
   }, [ready, notice]);
 
   const finish = async (shipment: Shipment, message: string) => {
@@ -137,6 +143,8 @@ export function ShipmentDetail({
             />
           ) : action.kind === 'key' ? (
             <KeyPanel s={data.shipment} fourEyes={fourEyes} onBack={back} onDone={finish} />
+          ) : action.kind === 'pickup' ? (
+            <PickupPanel s={data.shipment} onBack={back} onDone={finish} />
           ) : action.kind === 'return' ? (
             <ReturnPanel s={data.shipment} onBack={back} onDone={finish} />
           ) : (
@@ -271,7 +279,9 @@ function Sheet({
         <p key={d.id} className="text-sm">
           {d.method === 'RETURN' ? 'Devuelta' : 'Entregada'} a {fullName(d.receiver)},{' '}
           {docName(d.receiver.docType)} {d.receiver.docNumberMasked}, en {d.branchName}, {when(d.deliveredAt)}
-          {d.packages < s.packages.length && ` (${bultos(d.packages)})`}.{d.notes && ` ${d.notes}`}
+          {d.packages < s.packages.length && ` (${bultos(d.packages)})`}.
+          {d.deliveredBy && ` La ${d.method === 'RETURN' ? 'devolvió' : 'entregó'} ${d.deliveredBy}.`}
+          {d.notes && ` ${d.notes}`}
         </p>
       ))}
       {s.incidents.length > 0 && (
@@ -289,6 +299,11 @@ function Sheet({
         </>
       )}
       <div className="flex flex-wrap gap-2.5">
+        {s.status === 'READY_FOR_PICKUP' && can('shipments.deliver') && (
+          <Link href={`/panel/entregar?encomienda=${s.id}`} className={PRIMARY}>
+            Entregar
+          </Link>
+        )}
         {can('customers.pii.read') && (
           <button type="button" className={SECONDARY} onClick={() => onStart({ kind: 'reveal' })}>
             Ver documento o teléfono
@@ -304,7 +319,28 @@ function Sheet({
             Cambiar la clave
           </button>
         )}
+        {open && can('shipments.pickup.change') && (
+          <button type="button" className={SECONDARY} onClick={() => onStart({ kind: 'pickup' })}>
+            Cambiar sucursal de recojo
+          </button>
+        )}
       </div>
+      {s.pickupChanges.length > 0 && (
+        <>
+          <h3 className={H3}>Cambios de la sucursal de recojo</h3>
+          <ul aria-label="Cambios de la sucursal de recojo" className="flex flex-col gap-1.5 text-sm">
+            {s.pickupChanges.map((c) => (
+              <li key={c.changedAt}>
+                <strong>
+                  {c.from} → {c.to}
+                </strong>
+                , {when(c.changedAt)}
+                <span className="block text-ink-muted">«{c.reason}»</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <Tracking t={tracking} />
       <div className="flex flex-wrap gap-2.5">
         <PrintLink id={s.id} kind="etiquetas" className={SECONDARY}>

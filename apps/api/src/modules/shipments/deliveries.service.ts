@@ -5,6 +5,7 @@ import {
   type AuthorizePickupRequest,
   type CollectRequest,
   type DeliverRequest,
+  type DeliveryDesk,
   type DeliverySettings,
   type PartyDocument,
   type Receiver,
@@ -21,6 +22,7 @@ import { FleetContext } from '../fleet/fleet-context';
 import { SalesChannelAccess } from '../sales/sales-channel-access.service';
 import { SalesService } from '../sales/sales.service';
 import { DeliveryPinHasher } from './delivery-pin-hasher';
+import { BRANCH_SELECT, toBranch } from './shipment-branch';
 import { ShipmentPeople } from './shipment-people';
 import {
   SHIPMENT_NOT_FOUND as NOT_FOUND,
@@ -63,6 +65,49 @@ export class DeliveriesService {
 
   async settings(): Promise<DeliverySettings> {
     return this.db.transaction((tx) => this.settingsIn(tx));
+  }
+
+  /** El mostrador de entrega (9.6d): reglas, mostradores para cobrar y sucursales donde entrega. */
+  async desk(): Promise<DeliveryDesk> {
+    return this.db.transaction(async (tx) => {
+      const settings = await this.settingsIn(tx);
+      const { deliveryPinMaxAttempts } = await tx.tenantSetting.findUniqueOrThrow({
+        where: { tenantId: this.ctx.tenantId() },
+        select: { deliveryPinMaxAttempts: true },
+      });
+      const rows = await tx.salesChannel.findMany({
+        where: { isActive: true, kind: 'COUNTER' },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        select: { id: true, name: true },
+      });
+      const channels: DeliveryDesk['channels'] = [];
+      for (const row of rows) {
+        try {
+          const c = await this.channels.load(tx, row.id);
+          channels.push({ id: row.id, name: row.name, branchId: c.branchId });
+        } catch (e) {
+          if (!(e instanceof AppError)) throw e; // Un mostrador que esta persona no usa no se ofrece.
+        }
+      }
+      const scopes = await this.records.scopes(tx);
+      const branches = await tx.branch.findMany({
+        where: { archivedAt: null, isPickupPoint: true, ...(scopes && { id: { in: scopes } }) },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        select: BRANCH_SELECT,
+      });
+      return {
+        rules: {
+          requireRecipientIdOnDelivery: settings.requireRecipientIdOnDelivery,
+          pinResetFourEyes: settings.pinResetFourEyes,
+          exceptionalDeliveryEnabled: settings.exceptionalDeliveryEnabled,
+          exceptionalDeliverySecondApprovalThreshold: settings.exceptionalDeliverySecondApprovalThreshold,
+          exceptionalDeliveryRequiredEvidence: settings.exceptionalDeliveryRequiredEvidence,
+          deliveryPinMaxAttempts,
+        },
+        channels,
+        branches: branches.map(toBranch),
+      };
+    });
   }
 
   async updateSettings(input: DeliverySettings): Promise<DeliverySettings> {

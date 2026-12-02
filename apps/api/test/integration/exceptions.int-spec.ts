@@ -703,6 +703,105 @@ describe('Fase 9.4b · excepciones de la entrega', () => {
     okBody(await settings());
   });
 
+  it('9.6d: pedidos por aprobar con lo que necesita quien decide, el mostrador de entrega y quién entregó', async () => {
+    const { clerk, boss2 } = person1;
+    okBody(
+      await settings({ exceptionalDeliveryEnabled: true, exceptionalDeliverySecondApprovalThreshold: '500' }),
+    );
+    const p = await withPin({ declaredValue: '800' });
+    const id = okBody(await ask(p, {}, clerk)).id as string;
+    const reset = await withPin();
+    const resetId = okBody(
+      await post(`shipments/${reset.id}/pin-reset-requests`, { reason: 'No la recuerda' }, clerk),
+    ).id as string;
+    const list = async (userId: string) =>
+      okBody(await as(a, 'get', '/api/v1/shipment-authorizations', undefined, userId)).authorizations as {
+        id: string;
+      }[];
+    const mineView = (await list(clerk)).find((x) => x.id === id);
+    expect(mineView).toMatchObject({
+      kind: 'EXCEPTIONAL_DELIVERY',
+      requiredApprovals: 2,
+      requestedBy: 'Persona',
+      mine: true,
+      approvedByMe: false,
+      branchName: 'Agencia IQT',
+      declaredValue: '800.00',
+      recipient: { name: 'Luis Vela', docType: 'DNI', docNumberMasked: '****2222' },
+      evidence: [],
+    });
+    const plainImage = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#777777' } })
+      .png()
+      .toBuffer();
+    okBody(await photo(`exceptional-requests/${id}/evidence?kind=DOCUMENT`, plainImage, 'image/png', clerk));
+    expect((await list(a.adminUserId)).find((x) => x.id === id)).toMatchObject({
+      evidence: [{ id: expect.any(String), kind: 'DOCUMENT' }],
+    });
+    expect((await list(clerk)).find((x) => x.id === resetId)).toMatchObject({
+      kind: 'PIN_RESET',
+      mine: true,
+      declaredValue: null,
+      recipient: null,
+    });
+    okBody(await approve(id, a.adminUserId));
+    expect((await list(a.adminUserId)).find((x) => x.id === id)).toMatchObject({
+      mine: false,
+      approvedByMe: true,
+      approvals: [expect.objectContaining({ level: 1 })],
+    });
+    expect((await list(clerk)).find((x) => x.id === id)).toMatchObject({ mine: true, approvedByMe: false });
+    // Ningún documento ni teléfono completo en la respuesta.
+    expect(JSON.stringify(await list(clerk))).not.toMatch(/11112222|965000111|45678912/);
+
+    // Quién entregó, en la ficha.
+    okBody(await approve(id, boss2));
+    const done = okBody(await exceptional(p, id, {}, clerk));
+    expect(done.deliveries[0]).toMatchObject({ method: 'EXCEPTIONAL', deliveredBy: 'Persona' });
+    const plain = await arrived();
+    expect(okBody(await deliver(plain)).deliveries[0].deliveredBy).toBe('Gerencia General');
+
+    // El mostrador de entrega: las reglas sin leer los ajustes, los mostradores donde cobra y sus sucursales.
+    const desk = okBody(await as(a, 'get', '/api/v1/delivery-desk'));
+    expect(desk).toEqual({
+      rules: {
+        requireRecipientIdOnDelivery: true,
+        pinResetFourEyes: false,
+        exceptionalDeliveryEnabled: true,
+        exceptionalDeliverySecondApprovalThreshold: '500.00',
+        exceptionalDeliveryRequiredEvidence: [],
+        deliveryPinMaxAttempts: 5,
+      },
+      channels: expect.arrayContaining([
+        expect.objectContaining({ id: counter.pcl, branchId: branch.pcl }),
+        expect.objectContaining({ id: counter.iqt, branchId: branch.iqt }),
+      ]),
+      branches: [
+        expect.objectContaining({ id: branch.iqt, name: 'Agencia IQT' }),
+        expect.objectContaining({ id: branch.pcl, name: 'Agencia PCL' }),
+      ],
+    });
+    // Solo las sucursales donde se recoge, y el máximo de intentos que fijó la empresa.
+    await seed.query('UPDATE branches SET is_pickup_point = false WHERE id = $1', [branch.pcl]);
+    await seed.query('UPDATE tenant_settings SET delivery_pin_max_attempts = 7 WHERE tenant_id = $1', [a.id]);
+    const narrow = okBody(await as(a, 'get', '/api/v1/delivery-desk'));
+    expect([narrow.branches.map((x: { id: string }) => x.id), narrow.rules.deliveryPinMaxAttempts]).toEqual([
+      [branch.iqt],
+      7,
+    ]);
+    await seed.query('UPDATE branches SET is_pickup_point = true WHERE id = $1', [branch.pcl]);
+    await seed.query('UPDATE tenant_settings SET delivery_pin_max_attempts = 5 WHERE tenant_id = $1', [a.id]);
+    const there = await member('mostrador@exc-a.pe', ['shipments.deliver'], [branch.iqt]);
+    const scoped = okBody(await as(a, 'get', '/api/v1/delivery-desk', undefined, there));
+    expect([
+      scoped.branches.map((x: { id: string }) => x.id),
+      scoped.channels.map((x: { id: string }) => x.id),
+    ]).toEqual([[branch.iqt], [counter.iqt]]);
+    expectError(await as(a, 'get', '/api/v1/delivery-settings', undefined, there), 403, 'FORBIDDEN');
+    const reader = await member('solo-lee@exc-a.pe', ['shipments.read']);
+    expectError(await as(a, 'get', '/api/v1/delivery-desk', undefined, reader), 403, 'FORBIDDEN');
+    okBody(await settings());
+  });
+
   it('evidencia: fotos privadas sin metadatos; la exigida, antes de entregar; el documento se ve con permiso y queda registrado', async () => {
     const { clerk, boss } = person1;
     image = await sharp({ create: { width: 40, height: 30, channels: 3, background: '#888888' } })

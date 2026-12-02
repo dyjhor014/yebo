@@ -408,6 +408,30 @@ Autorizada el 2026-12-01 (P82). **Una migración pequeña** (P83, aprobada) y si
 - **Corregido en la revisión:** el aviso de medidas salía dos veces (ahora el botón lleva el foco al aviso), el botón bloqueado se veía activo, el viaje se cortaba en su selector, los almacenes se cortaban, el diálogo de bultos del almacén se cerraba al cargar uno, una tabla ensanchaba la página en el celular (el texto oculto de su cabecera) y la misma etiqueta escrita dos veces se ignoraba.
 - **Regresión completa (2026-12-01):** integración 641 (51 archivos, uno por proceso) y E2E 136 (+3 opcionales), en verde; unitarias API 168, contratos 106, web 103 y plataforma 18; lint, tipos y formato en verde (el aviso de siempre en `identidad/`, fuera de git).
 
+### Etapa 9.6d · Entregar, excepciones y seguimiento público: en curso
+
+Autorizada el 2026-12-02 (P90). Antes del código, la ficha de **Encomiendas** de la maqueta suma «Cambiar sucursal de recojo» (9.4c), con dos estados más: el formulario (sucursales del mismo distrito, motivo, aviso de que el precio y la clave no cambian, y de reimprimir las etiquetas) y la ficha ya cambiada (aviso, «Reimprimir etiquetas» e historial de cambios). Revisión: detector de Impeccable solo con el aviso conocido de la fuente de marca; sin desbordes a 1440 y 390 px, controles de 44 px y contraste mínimo de 5,7:1. El resto de la 9.6d (entregar, excepciones y seguimiento público) ya estaba en la maqueta aprobada. Maqueta ampliada aprobada el 2026-12-02 (P97, «aprobado, continúa con la 9.6d»): empieza el código.
+
+**Lo hecho (sin migración):**
+
+| Parte | Qué |
+|---|---|
+| API (lecturas, P75) | `GET delivery-desk` (`shipments.deliver`): las reglas que aplica quien entrega sin leer los ajustes, los mostradores donde cobra y las sucursales de recojo de su ámbito. Los pedidos por aprobar suman quién lo pidió, si lo pidió o aprobó quien consulta, la sucursal, el valor declarado, la destinataria enmascarada (solo en la entrega sin clave) y su evidencia. Cada entrega de la ficha dice quién la hizo. El reporte y las no recogidas pasan a esquemas validados |
+| Entregar (`/panel/entregar`) | Buscar por código, etiqueta (también con la cámara) o documento; las listas para recoger de la sucursal; cobrar el pago en destino; quién recoge y la clave; clave incorrecta con los intentos que quedan; bloqueada, con «Cambiar la clave con el remitente»; sin clave (motivo, la destinataria, la evidencia que pide la empresa con la cámara, pedir y comprobar la aprobación, entregar); entregada, con foto de la entrega y «Entregar otra» |
+| Excepciones (`/panel/excepciones`) | Pestañas Por aprobar (aprobar la entrega sin clave o el cambio de clave; nadie aprueba lo que pidió; ver el documento o la firma con permiso), No recogidas (con «Devolver al remitente», que abre la ficha en esa acción) y Entregas excepcionales (rango de hasta 92 días y sucursal) |
+| Ficha | «Entregar» cuando está lista; «Cambiar sucursal de recojo» (9.4c) con su historial; quién entregó |
+| Seguimiento público (`/seguimiento`, en el dominio de la empresa) | Solo con el código, en el cuerpo de la consulta; estado, ciudades, fechas, si lleva clave y la sucursal cuando está lista; sin nombres ni contenido; avisos de código inexistente y de muchas consultas |
+| Carril | Entregar (`shipments.deliver`) y Excepciones (`shipments.read`), con sus iconos |
+
+**Diferencias con la maqueta:** la lista de Entregar no muestra «Espera» (los días desde que llegó): el resumen de la búsqueda no lo trae y agregarlo pedía otra consulta por fila; los días de espera están en «No recogidas». La ficha cambiada muestra el aviso y deja «Reimprimir etiquetas» en su lugar de siempre.
+
+**Verificación:**
+- **Integración:** `exceptions.int-spec` suma la prueba de la 9.6d (pedidos con sus datos y sin documentos completos, quién entregó, el mostrador con y sin ámbito, solo sucursales de recojo y el máximo de intentos de la empresa). Regresión completa (2026-12-02): 648 en verde (52 archivos, uno por proceso); E2E completa 147 (+3 opcionales); unitarias API 168, contratos 106, web 103 y plataforma 18; lint, tipos y formato en verde (el aviso de siempre en `identidad/`).
+- **Mutaciones de la API:** 11 de 11 detectadas (dos sobrevivían al principio: se agregó una sucursal que no es de recojo y un máximo de intentos distinto del de fábrica).
+- **E2E `23-entregar` (10), sobre la empresa de la 20:** otra sucursal en Iquitos y una supervisora registrada desde su invitación; cambiar la sucursal de recojo con su historial; entregar con clave (incorrecta y correcta) y la foto; cobrar el pago en destino y buscar por código; clave bloqueada y cambiarla con el remitente; sin clave con la foto del documento, aprobada por la supervisora en su propia sesión, entregada y en el reporte; no recogidas (sin ajuste y simuladas por red) con teclado en las pestañas; seguimiento público a 1280 y 390 px (sin nombres, no existe, muchas consultas); modo oscuro y 390 px; sin permisos. axe sin hallazgos.
+- **Detector de Impeccable (14 capturas):** solo avisos ya conocidos: el carril, las pestañas sobre su línea y el recuadro de acción de la ficha (el mismo de la 9.6b).
+- **Corregido en la revisión:** buscar por código no hacía nada (el número de documento era obligatorio en el formulario); las flechas de las pestañas partían de la elegida y no de la que tenía el foco; al abrir la ficha en «Devolver» desde No recogidas, la ficha le quitaba el foco al recuadro; en el seguimiento público, el foco al resultado a veces llegaba antes de que se pintara (fallo intermitente de la regresión); «1 días».
+
 ## Estado
 
 - Plan aprobado el 2026-11-30 (commit `50a080a`).
@@ -426,8 +450,8 @@ Autorizada el 2026-12-01 (P82). **Una migración pequeña** (P83, aprobada) y si
 - P87 resuelta el 2026-12-01: «misma ciudad» es el mismo distrito («en un mismo distrito puede haber otra sucursal») o la misma ubicación; el precio se mantiene; permiso nuevo, antes de entregar.
 - 9.4c aprobada el 2026-12-02 («aprobado todo»): P88 (commit, con la migración), P89 (migración a `yebo_dev` con copia previa y E2E) y P90 (la 9.6d sigue: primero se suma a su maqueta «Cambiar sucursal de recojo» en la ficha).
 
-**Pendientes de decisión:**
+- P97 resuelta el 2026-12-02 («aprobado, continúa con la 9.6d»): la maqueta ampliada queda aprobada y empieza el código de la 9.6d.
 
-| # | Tema | Recomendación | Alternativa |
-|---|---|---|---|
-| — | Ninguna por ahora | — | — |
+- P98 y P99 resueltas el 2026-12-02 («haz el commit y continúa con lo demás»): la 9.6d va en commit, sin migración; sigue el criterio de cierre de la Fase 9 (E2E de punta a punta con una empresa solo de encomiendas) y después el guion de grabación del video.
+
+**Pendientes de decisión:** ninguna por ahora.

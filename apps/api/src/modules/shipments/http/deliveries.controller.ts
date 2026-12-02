@@ -13,6 +13,7 @@ import {
   type AuthorizePickupRequest,
   type CollectRequest,
   type DeliverRequest,
+  type DeliveryDesk,
   type DeliverySettings,
   type PartyDocument,
   type ResetPinRequest,
@@ -46,6 +47,13 @@ export class DeliveriesController {
     private readonly service: DeliveriesService,
     private readonly shipments: ShipmentsService,
   ) {}
+
+  /** 9.6d: lo que necesita quien entrega, sin leer los ajustes. */
+  @Get('delivery-desk')
+  @Protected('shipments.deliver', 'READ')
+  desk(): Promise<DeliveryDesk> {
+    return this.service.desk();
+  }
 
   @Get('delivery-settings')
   @Protected('shipments.configure', 'READ')

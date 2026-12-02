@@ -3,12 +3,14 @@
 import {
   AuthorizePickupRequestSchema,
   CancelShipmentRequestSchema,
+  ChangePickupRequestSchema,
   PARTY_PII_FIELDS,
   PICKUP_MAX_PEOPLE,
   PartyDocumentSchema,
   ResetPinRequestSchema,
   ReturnRequestSchema,
   type PartyRole,
+  type PickupOptions,
   type RevealPartyRequest,
   type RevealPartyResponse,
   type Shipment,
@@ -18,7 +20,7 @@ import { Alert, Input, PRIMARY, SECONDARY, Select, Warning } from '@yebo/ui/form
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, DANGER_BUTTON } from '@/components/panel/kit';
 import { usePanel } from '@/components/panel/panel-session';
-import { shipmentsApi } from '@/lib/panel-api';
+import { deliveriesApi, shipmentsApi } from '@/lib/panel-api';
 import { pinProblem } from '@/lib/shipment-draft';
 import { bultos, fullName } from '@/lib/shipment-format';
 import { errorMessage } from '@/lib/site-api';
@@ -516,6 +518,99 @@ export function CancelPanel({ s, onBack, onDone }: { s: Shipment; onBack: () => 
           : `No se cobró nada.${s.keyStatus ? ' Su clave queda sin efecto.' : ''}`}
       </Warning>
       <Reason value={reason} onChange={setReason} />
+    </Panel>
+  );
+}
+
+/** Una nota informativa (turquesa), sin urgencia. */
+export function Info({ children }: { children: ReactNode }) {
+  return (
+    <p role="note" className="rounded-[var(--radius-control)] bg-action/15 px-3.5 py-3 text-sm leading-5">
+      {children}
+    </p>
+  );
+}
+
+/**
+ * Cambiar la sucursal de recojo (9.4c; maqueta 9.6d): a otra del mismo distrito que reciba encomiendas. El precio, la
+ * clave y quién puede recoger no cambian; las etiquetas impresas dicen la sucursal de antes.
+ */
+export function PickupPanel({ s, onBack, onDone }: { s: Shipment; onBack: () => void; onDone: Done }) {
+  const [options, setOptions] = useState<PickupOptions | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [branchId, setBranchId] = useState('');
+  const [reason, setReason] = useState('');
+  useEffect(() => {
+    let active = true;
+    deliveriesApi
+      .pickupOptions(s.id)
+      .then((o) => {
+        if (!active) return;
+        setOptions(o);
+        setBranchId(o.branches[0]?.id ?? '');
+      })
+      .catch((e: unknown) => active && setLoadError(errorMessage(e)));
+    return () => {
+      active = false;
+    };
+  }, [s.id]);
+  const labels =
+    s.packages.length === 1
+      ? 'La etiqueta impresa dice'
+      : `Las ${s.packages.length} etiquetas impresas dicen`;
+  const none = options !== null && (options.closedReason !== null || options.branches.length === 0);
+  return (
+    <Panel
+      title="Cambiar la sucursal de recojo"
+      onBack={onBack}
+      submitLabel="Cambiar sucursal"
+      canSubmit={options !== null && !none}
+      onSubmit={async () => {
+        const parsed = ChangePickupRequestSchema.safeParse({ branchId, reason });
+        if (!parsed.success) return problem(parsed.error.issues[0]);
+        const next = await deliveriesApi.changePickup(s.id, parsed.data);
+        await onDone(
+          next,
+          `Ahora se recoge en ${next.destination.name}, ${next.destination.locationName}. Reimprime ${s.packages.length === 1 ? 'la etiqueta' : `las ${s.packages.length} etiquetas`}.`,
+        );
+        return null;
+      }}
+    >
+      {loadError && <Alert>{loadError}</Alert>}
+      {!options && !loadError && <p className="text-sm text-ink-muted">Buscando sucursales…</p>}
+      {options?.closedReason && <p className="text-sm">{options.closedReason}: ya no se cambia.</p>}
+      {options && !options.closedReason && (
+        <>
+          <p className="text-sm">
+            Hoy se recoge en {s.destination.name}, {s.destination.locationName}. Solo a otra sucursal del
+            mismo distrito que reciba encomiendas.
+          </p>
+          {options.branches.length === 0 ? (
+            <p className="text-sm font-semibold">
+              No hay otra sucursal en {s.destination.locationName} que reciba encomiendas.
+            </p>
+          ) : (
+            <>
+              <Select label="Nueva sucursal" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+                {options.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} · {b.locationName}
+                  </option>
+                ))}
+              </Select>
+              <Reason value={reason} onChange={setReason} />
+              <Info>
+                El precio, la clave y quién puede recoger no cambian. Al llegar a {s.destination.locationName}
+                , los bultos se trasladan a la sucursal nueva antes de entregarse.
+              </Info>
+              <Warning>
+                {labels} «{s.destination.name}»: {s.packages.length === 1 ? 'reimprímela' : 'reimprímelas'} al
+                cambiarla.
+              </Warning>
+            </>
+          )}
+        </>
+      )}
     </Panel>
   );
 }

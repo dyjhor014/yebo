@@ -37,6 +37,7 @@ import { GoodsCategoriesService } from '../rates/goods-categories.service';
 import { RatesService } from '../rates/rates.service';
 import { SalesChannelAccess } from '../sales/sales-channel-access.service';
 import { SalesService } from '../sales/sales.service';
+import { UserDirectoryService } from '../identity/user-directory.service';
 import { TenantDirectoryService } from '../tenancy/tenant-directory.service';
 import { DeliveryPinHasher } from './delivery-pin-hasher';
 import { BRANCH_SELECT, toBranch } from './shipment-branch';
@@ -130,6 +131,7 @@ export class ShipmentsService {
     private readonly channels: SalesChannelAccess,
     private readonly pins: DeliveryPinHasher,
     private readonly directory: TenantDirectoryService,
+    private readonly users: UserDirectoryService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -263,7 +265,7 @@ export class ShipmentsService {
 
   async get(id: string): Promise<Shipment> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
-    return this.db.transaction(async (tx) => {
+    const { row, sale, cancelledCode, members } = await this.db.transaction(async (tx) => {
       const row = await tx.shipment.findUnique({ where: { id }, include: FULL });
       if (!row) throw NOT_FOUND();
       const saleId = row.saleLines[0]?.saleId;
@@ -274,8 +276,20 @@ export class ShipmentsService {
             select: { sale: { select: { code: true } } },
           })
         : null;
-      return this.toShipment(row, sale, cancelled?.sale.code ?? null);
+      const members = await tx.tenantMembership.findMany({
+        where: {
+          id: {
+            in: row.deliveries.filter((d) => d.deliveredByKind === 'MEMBERSHIP').map((d) => d.deliveredById),
+          },
+        },
+        select: { id: true, userId: true },
+      });
+      return { row, sale, cancelledCode: cancelled?.sale.code ?? null, members };
     });
+    // Quién entregó (9.6d): el nombre está en la identidad, fuera de la transacción de la empresa.
+    const people = await this.users.describe(members.map((m) => m.userId));
+    const names = new Map(members.map((m) => [m.id, people.get(m.userId)?.fullName ?? null]));
+    return this.toShipment(row, sale, cancelledCode, names);
   }
 
   async list(q: ShipmentsQuery): Promise<ShipmentSummary[]> {
@@ -578,7 +592,12 @@ export class ShipmentsService {
     };
   }
 
-  private toShipment(r: FullRow, sale: SaleView | null, cancelledSaleCode: string | null): Shipment {
+  private toShipment(
+    r: FullRow,
+    sale: SaleView | null,
+    cancelledSaleCode: string | null,
+    deliveredBy: Map<string, string | null>,
+  ): Shipment {
     const party = (role: PartyRole): ShipmentParty => {
       const p = r.parties.find((x) => x.role === role);
       if (!p) throw new Error('El envío no tiene sus partes');
@@ -657,6 +676,7 @@ export class ShipmentsService {
           lastNames: d.lastNames,
         },
         branchName: d.branch.name,
+        deliveredBy: deliveredBy.get(d.deliveredById) ?? null,
         packages: d._count.packages,
         notes: d.notes,
         deliveredAt: d.deliveredAt.toISOString(),

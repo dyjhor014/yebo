@@ -8,13 +8,16 @@ import {
   type ExceptionalDelivery,
   type ExceptionalRequest,
   type ExceptionsQuery,
+  type PendingAuthorization,
   type Receiver,
   type ReturnRequest,
   type ShipmentAuthorization,
   type UncollectedShipment,
 } from '@yebo/contracts';
+import { ClsService } from 'nestjs-cls';
 import { z } from 'zod';
 import { AppError } from '../../common/errors/app-error';
+import type { RequestContextStore } from '../../infrastructure/context/request-context';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
 import { FleetContext } from '../fleet/fleet-context';
 import { UserDirectoryService } from '../identity/user-directory.service';
@@ -50,6 +53,7 @@ export class ExceptionsService {
     private readonly sales: SalesService,
     private readonly warehouses: WarehousesService,
     private readonly directory: UserDirectoryService,
+    private readonly cls: ClsService<RequestContextStore>,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -117,14 +121,68 @@ export class ExceptionsService {
     });
   }
 
-  /** Pedidos sin usar de las últimas 24 horas (de la clave y excepcionales). */
-  async pendingAuthorizations(): Promise<ShipmentAuthorization[]> {
-    return this.db.transaction((tx) =>
-      this.records.authorizationViews(tx, {
+  /**
+   * Pedidos sin usar de las últimas 24 horas (de la clave y excepcionales), con quién lo pidió, si lo pidió o aprobó
+   * quien consulta, la sucursal de recojo, el valor declarado y la destinataria de una entrega excepcional (9.6d).
+   */
+  async pendingAuthorizations(): Promise<PendingAuthorization[]> {
+    const me = this.cls.get('principal')?.userId ?? null;
+    const { views, rows } = await this.db.transaction(async (tx) => {
+      const found = await this.records.authorizationViews(tx, {
         consumedAt: null,
         requestedAt: { gt: new Date(this.ctx.now().getTime() - DAY) },
-      }),
-    );
+      });
+      const extra = await tx.shipmentAuthorization.findMany({
+        where: { id: { in: found.map((v) => v.id) } },
+        select: {
+          id: true,
+          requestedByUserId: true,
+          approvals: { select: { approverUserId: true } },
+          evidence: { select: { id: true, kind: true }, orderBy: { createdAt: 'asc' } },
+          shipment: {
+            select: {
+              declaredValue: true,
+              destination: { select: { name: true } },
+              parties: {
+                where: { role: 'RECIPIENT' },
+                select: {
+                  id: true,
+                  docType: true,
+                  docNumberCiphertext: true,
+                  keyVersion: true,
+                  givenNames: true,
+                  lastNames: true,
+                },
+              },
+            },
+          },
+        },
+      });
+      return { views: found, rows: new Map(extra.map((r) => [r.id, r])) };
+    });
+    const people = await this.directory.describe([...rows.values()].map((r) => r.requestedByUserId));
+    return views.map((v) => {
+      const r = rows.get(v.id);
+      if (!r) throw new Error('Pedido sin sus datos');
+      const p = r.shipment.parties[0];
+      return {
+        ...v,
+        requestedBy: people.get(r.requestedByUserId)?.fullName ?? null,
+        mine: r.requestedByUserId === me,
+        approvedByMe: me !== null && r.approvals.some((a) => a.approverUserId === me),
+        branchName: r.shipment.destination.name,
+        declaredValue: r.shipment.declaredValue?.toFixed(2) ?? null,
+        evidence: r.evidence,
+        recipient:
+          v.kind === 'EXCEPTIONAL_DELIVERY' && p
+            ? {
+                name: [p.givenNames, p.lastNames].filter(Boolean).join(' '),
+                docType: p.docType,
+                docNumberMasked: this.people.maskedDoc('shipment_parties', p),
+              }
+            : null,
+      };
+    });
   }
 
   async deliver(id: string, input: ExceptionalDeliverRequest): Promise<void> {

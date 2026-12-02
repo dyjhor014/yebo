@@ -102,7 +102,7 @@ export function PinFields({
   );
 }
 
-function PinInput({
+export function PinInput({
   label,
   value,
   onChange,

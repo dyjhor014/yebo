@@ -31,7 +31,9 @@ type Section = {
     | 'warehouse'
     | 'receive'
     | 'search'
-    | 'transfer';
+    | 'transfer'
+    | 'deliver'
+    | 'exception';
   /** Grupo del carril (maquetas 7.5, 8.6 y 9.6): la venta, las encomiendas, la operación diaria y la configuración de la empresa. */
   group: 'sales' | 'parcels' | 'ops' | 'config';
 };
@@ -124,6 +126,22 @@ export const SECTIONS: readonly Section[] = [
     permission: 'shipments.read',
     module: 'PARCELS',
     icon: 'search',
+    group: 'parcels',
+  },
+  {
+    href: '/panel/entregar',
+    label: 'Entregar',
+    permission: 'shipments.deliver',
+    module: 'PARCELS',
+    icon: 'deliver',
+    group: 'parcels',
+  },
+  {
+    href: '/panel/excepciones',
+    label: 'Excepciones',
+    permission: 'shipments.read',
+    module: 'PARCELS',
+    icon: 'exception',
     group: 'parcels',
   },
   {
@@ -269,6 +287,21 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
       <path d="M2 6h11v10H2zM13 10h4l3 3v3h-7" />
       <circle cx="6" cy="18" r="2" />
       <circle cx="17" cy="18" r="2" />
+    </>
+  ),
+  // Entregar: el paquete pasa a una mano.
+  deliver: (
+    <>
+      <path d="M3 8l6-3.5L15 8v6l-6 3.5L3 14z" />
+      <path d="M3 8l6 3.5L15 8M9 11.5V17.5" />
+      <path d="M15 17h3l3-3" />
+    </>
+  ),
+  // Excepciones: una alerta.
+  exception: (
+    <>
+      <path d="M12 3l9.5 17h-19z" />
+      <path d="M12 10v4M12 17.5v.01" />
     </>
   ),
   warehouse: (

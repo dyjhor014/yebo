@@ -60,7 +60,9 @@ function queryOf(f: Filters): { query: ShipmentsQuery } | { problem: string } {
 
 /** Encomiendas (Fase 9.6b, maqueta aprobada): buscar, la ficha y lo que pide el remitente. */
 export function ShipmentsView() {
-  const asked = useSearchParams().get('encomienda');
+  const params = useSearchParams();
+  const asked = params.get('encomienda');
+  const returning = params.get('accion') === 'devolver';
   const { can } = usePanel();
   const { data: options, error: optionsError } = useLoad(shipmentsApi.options);
   const [f, setF] = useState(NONE);
@@ -218,6 +220,7 @@ export function ShipmentsView() {
             <ShipmentDetail
               key={selected}
               id={selected}
+              returning={returning && selected === asked}
               fourEyes={options?.pinResetFourEyes ?? false}
               onChanged={() => void search(last.current)}
             />
@@ -239,7 +242,7 @@ export function ShipmentsView() {
   );
 }
 
-function ScanDialog({ onClose, onCode }: { onClose: () => void; onCode: (code: string) => void }) {
+export function ScanDialog({ onClose, onCode }: { onClose: () => void; onCode: (code: string) => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <Dialog

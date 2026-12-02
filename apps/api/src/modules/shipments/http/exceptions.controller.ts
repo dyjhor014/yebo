@@ -15,6 +15,7 @@ import {
   type ExceptionalDelivery,
   type ExceptionalRequest,
   type ExceptionsQuery,
+  type PendingAuthorization,
   type PickupOptions,
   type ReturnRequest,
   type Shipment,
@@ -79,7 +80,7 @@ export class ExceptionsController {
 
   @Get('shipment-authorizations')
   @Protected('shipments.read', 'READ')
-  async pending(): Promise<{ authorizations: ShipmentAuthorization[] }> {
+  async pending(): Promise<{ authorizations: PendingAuthorization[] }> {
     return { authorizations: await this.service.pendingAuthorizations() };
   }
 

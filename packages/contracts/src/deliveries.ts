@@ -47,6 +47,24 @@ export const DeliverySettingsSchema = z
   .strict();
 export type DeliverySettings = z.infer<typeof DeliverySettingsSchema>;
 
+/**
+ * 9.6d · El mostrador de entrega (`shipments.deliver`): las reglas que aplica quien entrega, sin leer los ajustes
+ * (`shipments.configure`); los mostradores donde cobra el pago en destino; y las sucursales donde entrega (las de su
+ * ámbito, o todas las de recojo).
+ */
+export const DeliveryDeskSchema = z.object({
+  rules: DeliverySettingsSchema.pick({
+    requireRecipientIdOnDelivery: true,
+    pinResetFourEyes: true,
+    exceptionalDeliveryEnabled: true,
+    exceptionalDeliverySecondApprovalThreshold: true,
+    exceptionalDeliveryRequiredEvidence: true,
+  }).extend({ deliveryPinMaxAttempts: z.number().int() }),
+  channels: z.array(z.object({ id: z.string(), name: z.string(), branchId: z.string().nullable() })),
+  branches: z.array(ShipmentBranchSchema),
+});
+export type DeliveryDesk = z.infer<typeof DeliveryDeskSchema>;
+
 /** Documento con el que se identifica el remitente (también su RUC). */
 export const PartyDocumentSchema = z
   .object({
@@ -151,26 +169,38 @@ export const ExceptionsQuerySchema = z
   });
 export type ExceptionsQuery = z.infer<typeof ExceptionsQuerySchema>;
 
-export interface ExceptionalDelivery {
-  deliveryId: string;
-  shipmentId: string;
-  shipmentLabel: string;
-  branchName: string;
-  declaredValue: string | null;
-  reasonCode: ExceptionalReason;
-  reason: string;
-  operatorName: string | null;
-  approvers: { level: number; name: string | null; approvedAt: string }[];
-  deliveredAt: string;
-}
-export interface UncollectedShipment {
-  shipmentId: string;
-  label: string;
-  branchId: string;
-  branchName: string;
-  arrivedAt: string;
-  daysWaiting: number;
-}
+export const ExceptionalDeliverySchema = z.object({
+  deliveryId: z.string(),
+  shipmentId: z.string(),
+  shipmentLabel: z.string(),
+  branchName: z.string(),
+  declaredValue: z.string().nullable(),
+  reasonCode: ExceptionalReasonSchema,
+  reason: z.string(),
+  operatorName: z.string().nullable(),
+  approvers: z.array(
+    z.object({ level: z.number().int(), name: z.string().nullable(), approvedAt: z.string() }),
+  ),
+  deliveredAt: z.string(),
+});
+export type ExceptionalDelivery = z.infer<typeof ExceptionalDeliverySchema>;
+export const ExceptionalDeliveriesResponseSchema = z.object({
+  deliveries: z.array(ExceptionalDeliverySchema),
+});
+export const UncollectedShipmentSchema = z.object({
+  shipmentId: z.string(),
+  label: z.string(),
+  branchId: z.string(),
+  branchName: z.string(),
+  arrivedAt: z.string(),
+  daysWaiting: z.number().int(),
+});
+export type UncollectedShipment = z.infer<typeof UncollectedShipmentSchema>;
+/** Sin el ajuste de la empresa (`days` nulo), ninguna. */
+export const UncollectedResponseSchema = z.object({
+  days: z.number().int().nullable(),
+  shipments: z.array(UncollectedShipmentSchema),
+});
 export const ShipmentEvidenceSchema = z.object({
   id: z.string(),
   kind: EvidenceKindSchema,
@@ -222,8 +252,25 @@ export const ShipmentAuthorizationSchema = z.object({
   consumedAt: z.string().nullable(),
 });
 export type ShipmentAuthorization = z.infer<typeof ShipmentAuthorizationSchema>;
+/**
+ * 9.6d · Un pedido por aprobar, con lo que necesita quien decide: quién lo pidió (y si fue quien consulta), si ya lo
+ * aprobó, la sucursal de recojo, el valor declarado y, en una entrega excepcional, la destinataria (siempre recoge ella).
+ */
+export const PendingAuthorizationSchema = ShipmentAuthorizationSchema.extend({
+  requestedBy: z.string().nullable(),
+  mine: z.boolean(),
+  approvedByMe: z.boolean(),
+  branchName: z.string(),
+  declaredValue: z.string().nullable(),
+  recipient: z
+    .object({ name: z.string(), docType: PartyDocTypeSchema, docNumberMasked: z.string() })
+    .nullable(),
+  /** La evidencia que se subió con el pedido (el documento y la firma se ven con permiso y queda registrado). */
+  evidence: z.array(z.object({ id: z.string(), kind: EvidenceKindSchema })),
+});
+export type PendingAuthorization = z.infer<typeof PendingAuthorizationSchema>;
 export const ShipmentAuthorizationsResponseSchema = z.object({
-  authorizations: z.array(ShipmentAuthorizationSchema),
+  authorizations: z.array(PendingAuthorizationSchema),
 });
 export type ShipmentAuthorizationsResponse = z.infer<typeof ShipmentAuthorizationsResponseSchema>;
 export const PickupAuthorizationSchema = z.object({
@@ -251,6 +298,8 @@ export const DeliverySchema = z.object({
     lastNames: z.string(),
   }),
   branchName: z.string(),
+  /** 9.6d: quién entregó (null si fue el soporte de YEBO o no se conoce su nombre). */
+  deliveredBy: z.string().nullable(),
   packages: z.number().int(),
   notes: z.string().nullable(),
   deliveredAt: z.string(),

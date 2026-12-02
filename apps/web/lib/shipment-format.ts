@@ -1,5 +1,6 @@
 import {
   PARTY_DOC_TYPE_NAME,
+  type ExceptionalReason,
   parsePackageLabel,
   type PackageStatus,
   type PartyDocType,
@@ -61,6 +62,12 @@ export const KEY_STATUS = {
 } as const;
 
 /** «CE» y «CPP» en las listas: los nombres largos no caben. */
+/** Motivos de una entrega sin clave (9.4b). */
+export const EXCEPTIONAL_REASON = {
+  SENDER_UNREACHABLE: 'No se ubica al remitente',
+  SENDER_CANNOT_ATTEND: 'El remitente no puede venir',
+  OTHER: 'Otro',
+} as const satisfies Record<ExceptionalReason, string>;
 export const docName = (type: PartyDocType) =>
   type === 'CE' || type === 'CPP' ? type : PARTY_DOC_TYPE_NAME[type];
 export const fullName = (p: { givenNames: string; lastNames: string | null }) =>

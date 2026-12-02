@@ -122,6 +122,17 @@ export class ShipmentRecords {
     return principal;
   }
 
+  /** Las sucursales donde trabaja quien actúa; null si no tiene ámbito (todas) o es el soporte de YEBO. */
+  async scopes(tx: Tx): Promise<string[] | null> {
+    const principal = this.cls.get('principal');
+    if (!principal) return null;
+    const rows = await tx.membershipBranchScope.findMany({
+      where: { membershipId: principal.membershipId },
+      select: { branchId: true },
+    });
+    return rows.length > 0 ? rows.map((r) => r.branchId) : null;
+  }
+
   async lockAuthorization(tx: Tx, id: string) {
     await tx.$queryRaw`SELECT 1 FROM shipment_authorizations WHERE id = ${id}::uuid FOR UPDATE`;
     const row = await tx.shipmentAuthorization.findUnique({ where: { id } });

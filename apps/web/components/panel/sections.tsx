@@ -26,6 +26,8 @@ import { ParcelSettingsView } from '@/components/parcels/parcel-settings-view';
 import { ReceiveView } from '@/components/parcels/receive-view';
 import { ShipmentsView } from '@/components/parcels/shipments-view';
 import { TransferReceive } from '@/components/parcels/transfer-receive';
+import { DeliverView } from '@/components/parcels/deliver-view';
+import { ExceptionsView } from '@/components/parcels/exceptions-view';
 import { TransfersView } from '@/components/parcels/transfers-view';
 import { RatesView } from '@/components/parcels/rates-view';
 import { WarehousesView } from '@/components/parcels/warehouses-view';
@@ -281,6 +283,30 @@ export function ShipmentsSection() {
     <Guard permission="shipments.read">
       <ParcelsModule>
         <ShipmentsView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Entregar en el mostrador (Fase 9.6d). */
+export function DeliverSection() {
+  return (
+    <Guard permission="shipments.deliver">
+      <Guard permission="shipments.read">
+        <ParcelsModule>
+          <DeliverView />
+        </ParcelsModule>
+      </Guard>
+    </Guard>
+  );
+}
+
+/** Lo que necesita una decisión: pedidos por aprobar, no recogidas y el reporte (Fase 9.6d). */
+export function ExceptionsSection() {
+  return (
+    <Guard permission="shipments.read">
+      <ParcelsModule>
+        <ExceptionsView />
       </ParcelsModule>
     </Guard>
   );
