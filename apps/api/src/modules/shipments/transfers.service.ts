@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import {
   TRANSFERS_LIMIT,
   TRANSFER_MAX_PACKAGES,
+  TRANSFER_OPEN_STATUSES,
   packageLabel,
   parsePackageLabel,
   transferLabel,
@@ -16,6 +17,7 @@ import {
   type TransferSummary,
   type TransferStatus,
   type TransfersQuery,
+  type TransferHold,
 } from '@yebo/contracts';
 import { z } from 'zod';
 import { AppError } from '../../common/errors/app-error';
@@ -42,7 +44,8 @@ const SUMMARY = {
     select: {
       id: true,
       code: true,
-      stops: { select: { seq: true, location: { select: { name: true } } } },
+      vehicle: { select: { code: true } },
+      stops: { select: { seq: true, plannedDepartureAt: true, location: { select: { name: true } } } },
     },
   },
   _count: { select: { items: true } },
@@ -92,9 +95,20 @@ export class TransfersService {
   ) {}
 
   async list(q: TransfersQuery): Promise<TransferSummary[]> {
+    const { state, warehouseId, ...rest } = q;
+    const where: Prisma.ShipmentTransferWhereInput = {
+      ...rest,
+      ...(state && {
+        status:
+          state === 'OPEN' ? { in: [...TRANSFER_OPEN_STATUSES] } : { notIn: [...TRANSFER_OPEN_STATUSES] },
+      }),
+      ...(warehouseId && {
+        OR: [{ originWarehouseId: warehouseId }, { destinationWarehouseId: warehouseId }],
+      }),
+    };
     const rows = await this.db.transaction((tx) =>
       tx.shipmentTransfer.findMany({
-        where: q,
+        where,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: TRANSFERS_LIMIT,
         include: SUMMARY,
@@ -129,7 +143,12 @@ export class TransfersService {
           version: { select: { zones: { where: { kind: 'HOLD' }, select: { code: true, name: true } } } },
           stops: {
             orderBy: { seq: 'asc' },
-            select: { seq: true, actualDepartureAt: true, location: { select: { name: true } } },
+            select: {
+              seq: true,
+              actualDepartureAt: true,
+              plannedDepartureAt: true,
+              location: { select: { name: true } },
+            },
           },
         },
       }),
@@ -146,6 +165,7 @@ export class TransfersService {
           seq: s.seq,
           name: s.location.name,
           departedAt: s.actualDepartureAt?.toISOString() ?? null,
+          plannedDepartureAt: s.plannedDepartureAt?.toISOString() ?? null,
         })),
         holds: (t.version?.zones ?? []).map((z) => ({
           zoneCode: z.code,
@@ -385,7 +405,27 @@ export class TransfersService {
           throw conflict('Ese bulto apareció en otro traslado');
         }
         if (input.condition === 'OK') return this.view(tx, id); // Ya recibido: escanear dos veces no es un error.
-        throw conflict('Ese bulto ya está recibido');
+        // 9.6c: lo recibido bien (o de más) se marca dañado mientras se recibe; lo demás ya se cerró.
+        const fine = items.filter((i) => (i.status === 'RECEIVED' || i.status === 'EXTRA') && !i.damaged);
+        if (label.seq === null) throw conflict('Escanea el bulto dañado, no el envío');
+        if (fine.length === 0 || t.status === 'INCIDENT') throw conflict('Ese bulto ya está recibido');
+        const ids = fine.map((i) => i.packageId);
+        await this.lockShipments(tx, ids);
+        for (const i of fine) {
+          await tx.shipmentTransferItem.update({
+            where: { id: i.id },
+            data: { status: i.status === 'EXTRA' ? 'EXTRA' : 'DAMAGED', damaged: true, notes: input.notes },
+            select: { id: true },
+          });
+        }
+        await this.incident(
+          tx,
+          t,
+          found.filter((p) => ids.includes(p.id)),
+          'DAMAGED',
+          input.notes,
+        );
+        return this.view(tx, id);
       }
       if (t.status === 'INCIDENT') throw conflict('El traslado ya se cerró');
       if (label.seq === null) throw conflict('Ese envío no viene en la carga: escanea el bulto');
@@ -790,7 +830,61 @@ export class TransfersService {
   private async view(tx: Tx, id: string): Promise<Transfer> {
     const row = await tx.shipmentTransfer.findFirst({ where: { id }, include: FULL });
     if (!row) throw NOT_FOUND();
-    return toTransfer(row);
+    // El daño (o lo que llegó de más) de cada bulto en este traslado, con sus fotos (9.6c).
+    const incidents = await tx.shipmentIncident.findMany({
+      where: { transferId: id, kind: { in: ['DAMAGED', 'EXTRA'] } },
+      orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        kind: true,
+        packageId: true,
+        evidence: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } },
+      },
+    });
+    const byPackage = new Map<string, { id: string; photos: string[] }>();
+    for (const i of incidents) {
+      if (i.kind === 'EXTRA' && byPackage.has(i.packageId)) continue;
+      byPackage.set(i.packageId, { id: i.id, photos: i.evidence.map((e) => e.id) });
+    }
+    return { ...toTransfer(row, byPackage), hold: await this.hold(tx, row) };
+  }
+
+  /** La bodega en el tramo del traslado: lo libre en el tramo más lleno y lo que ocupa él (9.6c). */
+  private async hold(tx: Tx, t: FullRow): Promise<TransferHold | null> {
+    const { tripId, fromSeq, toSeq, zoneCode } = t;
+    if (tripId === null || fromSeq === null || toSeq === null || zoneCode === null) return null;
+    const trip = await tx.trip.findFirst({
+      where: { id: tripId },
+      select: {
+        version: { select: { zones: { where: { kind: 'HOLD', code: zoneCode }, select: { name: true } } } },
+      },
+    });
+    const zone = trip?.version?.zones[0];
+    const now = this.ctx.now();
+    const pools = await tx.$queryRaw<{ dimension: string; capacity: string; used: string; mine: string }[]>`
+      SELECT p.dimension::text AS dimension, p.capacity::text,
+             (SELECT coalesce(max(x.u), 0) FROM (
+                SELECT coalesce(sum(a.quantity), 0) AS u
+                  FROM generate_series(${fromSeq}::int, ${toSeq}::int - 1) AS s(seq)
+                  LEFT JOIN pool_allocations a
+                         ON a.pool_id = p.id AND a.stop_range @> s.seq AND a.status <> 'RELEASED'
+                        AND NOT (a.status = 'HELD' AND a.hold_expires_at < ${now})
+                 GROUP BY s.seq) x)::text AS used,
+             (SELECT coalesce(sum(a.quantity), 0) FROM pool_allocations a
+               WHERE a.pool_id = p.id AND a.holder_id = ${t.id}::uuid AND a.status <> 'RELEASED')::text AS mine
+        FROM trip_capacity_pools p
+       WHERE p.trip_id = ${tripId}::uuid AND p.scope = 'ZONE' AND p.zone_code = ${zoneCode}
+         AND p.dimension::text = ANY(${HOLD_DIMENSIONS}::text[])
+       ORDER BY p.dimension`;
+    return {
+      name: zone?.name ?? zoneCode,
+      pools: pools.map((p) => ({
+        dimension: p.dimension,
+        capacity: Number(p.capacity),
+        free: Number(p.capacity) - Number(p.used),
+        mine: Number(p.mine),
+      })),
+    };
   }
 }
 
@@ -834,6 +928,9 @@ function toSummary(t: SummaryRow): TransferSummary {
             fromName: stop(t.fromSeq),
             toName: stop(t.toSeq),
             zoneCode: t.zoneCode,
+            vehicleCode: t.trip.vehicle?.code ?? null,
+            departureAt:
+              t.trip.stops.find((s) => s.seq === t.fromSeq)?.plannedDepartureAt?.toISOString() ?? null,
           }
         : null,
     carrier: t.carrier,
@@ -844,7 +941,10 @@ function toSummary(t: SummaryRow): TransferSummary {
   };
 }
 
-function toTransfer(t: FullRow): Transfer {
+function toTransfer(
+  t: FullRow,
+  incidents: Map<string, { id: string; photos: string[] }>,
+): Omit<Transfer, 'hold'> {
   const load = t.items.filter((i) => i.status !== 'EXTRA').map((i) => i.package);
   return {
     ...toSummary(t),
@@ -861,6 +961,7 @@ function toTransfer(t: FullRow): Transfer {
       damaged: i.damaged,
       notes: i.notes,
       receivedAt: i.receivedAt?.toISOString() ?? null,
+      incident: incidents.get(i.packageId) ?? null,
     })),
     weightKg: load.reduce((s, p) => s.plus(p.weightKg), new Prisma.Decimal(0)).toFixed(3),
     volumeM3: load.some((p) => p.lengthCm === null)

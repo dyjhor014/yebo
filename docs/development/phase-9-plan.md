@@ -353,6 +353,37 @@ Autorizada el 2026-12-01 (P79). **Sin migración** y sin librerías nuevas.
 - **Corregido en la revisión:** el campo de la clave perdía un dígito al pegar con letras; la etiqueta de 80 mm se desbordaba 3 px con textos largos; un monto partido en la constancia térmica; el estado de la lista quedaba fuera en el celular; el estado de un bulto saltaba de línea; el origen fijo se veía deshabilitado; y el texto de la cámara de embarque («Apunta a el QR…»), que el E2E de embarque detectó.
 - **Regresión completa (2026-12-01):** integración 640 y E2E 130 (+3 opcionales), en verde; unitarias API 168, contratos 106, web 85 y plataforma 18; lint, tipos y formato en verde. En una primera corrida, `transfers` y `trips` fallaron mientras se recompilaban los contratos en paralelo (causa probable, sin confirmar); solos pasaron tres veces seguidas.
 
+### Etapa 9.6c · Traslados en el escritorio y recibir en el celular: aprobada
+
+Autorizada el 2026-12-01 (P82). **Una migración pequeña** (P83, aprobada) y sin librerías nuevas.
+
+| Tema | Decisión |
+|---|---|
+| Carril | **Traslados** en el grupo Encomiendas (`shipments.read`, módulo `PARCELS`), con un icono nuevo (camión). Cada acción pide su permiso: cargar, cerrar, despachar y anular (`transfers.manage`); recibir (`transfers.receive`, y además `shipments.read`, porque la API lo pide para leer el traslado); confirmar perdido (`transfers.incidents`) |
+| Lecturas nuevas de la API (P75) | La **lista** filtra abiertos o cerrados (`state`) y por almacén, sea de salida o de llegada (`warehouseId`). El **traslado** suma la **bodega del tramo**: su nombre y, por dimensión, la capacidad, lo libre en el tramo más lleno y lo que ocupa él. Cada bulto suma **su incidencia de daño (o «de más») con sus fotos**. El viaje suma la unidad y la salida prevista. Los viajes del día suman la salida prevista de cada parada |
+| Contratos | Los traslados pasan de tipos a esquemas Zod (`TransferSchema`, `TransfersResponseSchema`, `TransferDeskTripsResponseSchema`): el panel valida lo que recibe |
+| Dañado después de recibido (P83, migración) | En el celular, escanear registra el bulto al instante; si luego se ve el daño, «Este bulto llegó dañado» lo marca. La base de la 9.3 no lo permitía. Ahora un bulto **recibido bien** (o llegado de más) **se marca dañado una sola vez**, mientras el traslado siga en camino o recibido en parte, sin cambiar su llegada ni su cierre; queda su incidencia de daño. Con el código del envío no: hay que escanear el bulto. Migración `20261207010000_fase9_6c_damaged_after_receipt` (reemplaza la función del trigger de los bultos del traslado; la reversión está en su cabecera) |
+| Escritorio | La lista (Estado: Abiertos, En borrador, Listos, En camino, Cerrados; y Almacén) y el traslado, según su estado. **Cargando:** el viaje con su tramo y bodega, las barras «quedan X de Y» (en turquesa, este traslado), cargar con el lector o escribiendo (etiqueta o código del envío), «Ver bultos del almacén (n)» para cargar sin escribir, medir y quitar. «Cerrar la carga» explica por qué no se puede (sin bultos, sin medidas o sin espacio). **Listo:** lo que ocupa, abrir la carga, despachar si no va en un viaje. **En camino:** cada bulto y «Recibir con el celular». **Recibido:** cómo llegó cada uno, notas, «Ver fotos (n)» y «Confirmar perdido». Anular, con el motivo |
+| Nuevo traslado | Sale de y llega a; en un viaje de la empresa (fecha, viaje, carga en, descarga en y bodega con lo que queda; se proponen las paradas de los almacenes) o en otro vehículo |
+| Celular | A pantalla completa, sin carril, como el embarque. Sin traslado elegido, los que están en camino. Escanear con la cámara o escribir la etiqueta: **recibido** (con «Es 1 de 2 de su encomienda»), **ya estaba recibido** (escanear dos veces no es un error), **no está en este traslado** (con su destino; se registra de más solo si se confirma), **dañado** (describir y hasta 5 fotos, que se reducen a 1600 px y se pasan a JPEG en el equipo, sin metadatos; si falla una foto, el daño ya quedó y se reintentan solo las fotos) y **cerrar** (los que faltan quedan faltantes). La misma etiqueta leída por la cámara en 4 segundos se ignora; escrita, no |
+
+**Diferencias con la maqueta:**
+- El filtro de almacén empieza en «Todos»: el panel no sabe cuál es el almacén de cada persona.
+- En el celular no se muestra el contenido («Ropa»): el traslado no lo trae. Se dice «de su encomienda en este traslado».
+- Un bulto sin medidas ofrece «Medir» y también «Quitar».
+- Lo que la maqueta no dibuja y la API ya tenía: «Despachar» (sin viaje), el estado «En camino» del traslado, la lista para elegir el traslado en el celular y las vistas previas de las fotos con «Quitar».
+- El viaje se nombra «07:00 · PCL-IQT · LANCHA-01», como en la maqueta, aunque su código lleve la fecha.
+- «Sale de» y «Llega a» van uno bajo el otro: con nombres de almacén largos, en dos columnas se cortaban.
+
+**Pruebas:**
+- **Unitarias web:** `transfer-format.spec` (18): textos, barras de la bodega (cargando, listo, no cabe, el volumen que sube al milésimo), qué se escaneó, paradas para cargar y descargar, lo libre del tramo más lleno, el nombre del viaje y el tamaño de la foto.
+- **Integración `transfers.int-spec`:** la lista por estado abierto o cerrado y por almacén; la bodega del tramo mientras se carga, lista y con otro traslado en el tramo siguiente; la incidencia con sus fotos (y la de daño cuando además llegó de más); marcar dañado lo recibido bien y lo de más, una vez, no con el envío, ni ya cerrado; y en la base, que solo cambie eso y solo mientras se recibe. Las respuestas cumplen su contrato.
+- **E2E `22-traslados` (6), sobre la empresa de la 20 y lo recibido en la 21:** nuevo sin viaje con su error, cargar (etiqueta mal escrita, envío entero, bultos del almacén), quitar, cerrar sin bultos, cerrar y abrir la carga, despachar, la lista y sus filtros, anular (Esc vuelve); el celular entero a 390 px con la cámara sin permiso (recibido, dañado con foto subida y vista luego en el escritorio, de más tras confirmar, ya recibido, el código del envío, un código que no es, Último, cerrar con un faltante) y confirmar perdido; en un viaje simulado por red (elegir viaje, tramo y bodega y lo que se envía; barras; medir); axe, teclado, modo oscuro y 390 px; sin permisos.
+- **Mutaciones:** de la API, 5 de 6 en la lectura nueva (la sexta es equivalente: la incidencia «de más» siempre se crea antes que la de daño) y 3 de 3 en marcar dañado; del trigger, 5 de 5, aplicando cada mutante en la base de pruebas; de la pantalla, 15 de 15, tras cambiar el caso del volumen (con el anterior, redondear o no daba lo mismo).
+- **Detector de Impeccable (20 capturas):** solo los avisos ya conocidos (fuente de marca, márgenes, animaciones del acceso y del mapa).
+- **Corregido en la revisión:** el aviso de medidas salía dos veces (ahora el botón lleva el foco al aviso), el botón bloqueado se veía activo, el viaje se cortaba en su selector, los almacenes se cortaban, el diálogo de bultos del almacén se cerraba al cargar uno, una tabla ensanchaba la página en el celular (el texto oculto de su cabecera) y la misma etiqueta escrita dos veces se ignoraba.
+- **Regresión completa (2026-12-01):** integración 641 (51 archivos, uno por proceso) y E2E 136 (+3 opcionales), en verde; unitarias API 168, contratos 106, web 103 y plataforma 18; lint, tipos y formato en verde (el aviso de siempre en `identidad/`, fuera de git).
+
 ## Estado
 
 - Plan aprobado el 2026-11-30 (commit `50a080a`).
@@ -366,9 +397,11 @@ Autorizada el 2026-12-01 (P79). **Sin migración** y sin librerías nuevas.
 - 9.6a aprobada el 2026-12-01 («aprobado el commit, guarda el status. Dejemoslo ahi de momento»): P78 (commit, sin migración).
 - P79 resuelta el 2026-12-01: la 9.6b antes que la 9.4c.
 - 9.6b aprobada el 2026-12-01 («aprobado todo, haz el commit»): P80 (commit, sin migración) y P81 (la 9.6c sigue, como se recomendó). Antes de continuar, el responsable pidió un resumen de lo que falta para terminar la aplicación.
+- P82 resuelta el 2026-12-01 («continua con la 9.6c, sigamos»). P83 resuelta el mismo día: migración pequeña para marcar dañado lo ya recibido, como se recomendó.
+- 9.6c aprobada el 2026-12-01 («aprobado todo, continua»): P84 (commit, con la migración), P85 (migración a `yebo_dev` con copia previa y E2E) y P86 (la 9.4c sigue, antes de la 9.6d).
 
 **Pendientes de decisión:**
 
 | # | Tema | Recomendación | Alternativa |
 |---|---|---|---|
-| P82 | Empezar la 9.6c (traslados en escritorio y celular) | Cuando el responsable lo indique, tras el resumen de lo que falta | — |
+| — | Ninguna por ahora | — | — |

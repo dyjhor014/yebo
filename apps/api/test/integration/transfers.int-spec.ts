@@ -6,11 +6,19 @@
 import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { SENDER_DECLARATION, emptyLayout, pooledZone } from '@yebo/contracts';
+import {
+  SENDER_DECLARATION,
+  TransferDeskTripsResponseSchema,
+  TransferSchema,
+  TransfersResponseSchema,
+  emptyLayout,
+  pooledZone,
+} from '@yebo/contracts';
 import { ClsService } from 'nestjs-cls';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import request from 'supertest';
+import sharp from 'sharp';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/common/http/configure-app';
 import { parseEnv } from '../../src/config/env';
@@ -647,7 +655,30 @@ describe('Fase 9.3 · almacenes y traslados', () => {
     const [ok, bad, gone, late] = p.packages.map((x) => x.label) as [string, string, string, string];
     expectError(await scan(t.id, bad, 'DAMAGED'), 400, 'VALIDATION_FAILED');
     okBody(await scan(t.id, ok));
-    okBody(await scan(t.id, bad, 'DAMAGED', 'Caja abierta'));
+    const scanned = TransferSchema.parse(okBody(await scan(t.id, bad, 'DAMAGED', 'Caja abierta')));
+    // 9.6c: el daño de cada bulto, con sus fotos; lo que llegó bien no tiene incidencia.
+    const damage = scanned.items.find((i) => i.label === bad)?.incident;
+    expect([damage?.photos, scanned.items.find((i) => i.label === ok)?.incident]).toEqual([[], null]);
+    const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#777777' } })
+      .png()
+      .toBuffer();
+    const upload = await http()
+      .post(`/api/v1/shipment-incidents/${damage?.id}/evidence`)
+      .set('Host', a.host)
+      .set('Cookie', await cookie(a))
+      .set('X-CSRF-Token', CSRF)
+      .set('Content-Type', 'image/png')
+      .send(png);
+    const photoId = (okBody(upload).evidence as { id: string }[])[0]?.id;
+    expect(
+      (await get(`transfers/${t.id}`)).items.find((i: { label: string }) => i.label === bad).incident,
+    ).toEqual({ id: damage?.id, photos: [photoId] });
+    // 9.6c: lo recibido bien se marca dañado después, mientras se recibe.
+    const later = okBody(await scan(t.id, ok, 'DAMAGED', 'Golpeado'));
+    const okItem = later.items.find((i: { label: string }) => i.label === ok);
+    expect([okItem.status, okItem.damaged, okItem.notes, okItem.receivedAt, okItem.incident?.photos]).toEqual(
+      ['DAMAGED', true, 'Golpeado', scanned.items.find((i) => i.label === ok)?.receivedAt, []],
+    );
     expectError(await scan(t.id, ok, 'DAMAGED', 'Roto'), 409, 'CONFLICT', 'Ese bulto ya está recibido');
     // De más: estaba en Pucallpa sin traslado. Con el código del envío no: hay que escanear el bulto.
     expectError(
@@ -658,11 +689,29 @@ describe('Fase 9.3 · almacenes y traslados', () => {
     );
     const withExtra = okBody(await scan(t.id, extra.packages[0]?.label as string));
     expect(items(withExtra).filter((s) => s === 'EXTRA')).toHaveLength(1);
+    expect(withExtra.items.find((i: { status: string }) => i.status === 'EXTRA').incident).toEqual({
+      id: expect.any(String),
+      photos: [],
+    });
     expect([await status(extra), withExtra.weightKg]).toEqual(['READY_FOR_PICKUP', '4.000']);
+    // De más y dañado: sus fotos van con el daño.
+    const both = await parcel(['1']);
+    const bothLabel = both.packages[0]?.label as string;
+    const withBoth = okBody(await scan(t.id, bothLabel, 'DAMAGED', 'Mojado'));
+    const incidents = (await get(`shipments/${both.id}`)).incidents as { id: string; kind: string }[];
+    expect(withBoth.items.find((i: { label: string }) => i.label === bothLabel).incident.id).toBe(
+      incidents.find((i) => i.kind === 'DAMAGED')?.id,
+    );
+    expectError(
+      await scan(t.id, bothLabel, 'DAMAGED', 'Otra vez'),
+      409,
+      'CONFLICT',
+      'Ese bulto ya está recibido',
+    );
     const closed = okBody(await act(t.id, 'close'));
     expect([closed.status, items(closed).sort()]).toEqual([
       'PARTIALLY_RECEIVED',
-      ['DAMAGED', 'EXTRA', 'MISSING', 'MISSING', 'RECEIVED'],
+      ['DAMAGED', 'DAMAGED', 'EXTRA', 'EXTRA', 'MISSING', 'MISSING'],
     ]);
     expect(await status(p)).toBe('INCIDENT');
     // Un faltante no se carga en otro traslado.
@@ -686,9 +735,16 @@ describe('Fase 9.3 · almacenes y traslados', () => {
     const after = await get(`transfers/${t.id}`);
     expect([after.status, items(after).sort()]).toEqual([
       'INCIDENT',
-      ['DAMAGED', 'EXTRA', 'FOUND', 'LOST', 'RECEIVED'],
+      ['DAMAGED', 'DAMAGED', 'EXTRA', 'EXTRA', 'FOUND', 'LOST'],
     ]);
     expect((await stored(wh.con)).includes(late)).toBe(true);
+    // Cerrado con pérdida, ya no se marca dañado lo de más que llegó bien.
+    expectError(
+      await scan(t.id, extra.packages[0]?.label as string, 'DAMAGED', 'Tarde'),
+      409,
+      'CONFLICT',
+      'Ese bulto ya está recibido',
+    );
     // Uno que viaja en otro traslado se recibe allá.
     const moving = await parcel(['1']);
     const t3 = await sent([moving.label]);
@@ -707,6 +763,7 @@ describe('Fase 9.3 · almacenes y traslados', () => {
     ).map((i) => [i.kind, i.notes]);
     expect(kinds.sort()).toEqual([
       ['DAMAGED', 'Caja abierta'],
+      ['DAMAGED', 'Golpeado'],
       ['EXTRA', null],
       ['LOST', 'Se perdió en el puerto'],
       ['MISSING', null],
@@ -715,6 +772,27 @@ describe('Fase 9.3 · almacenes y traslados', () => {
     expect(((await get(`shipments/${extra.id}`)).incidents as { kind: string }[]).map((i) => i.kind)).toEqual(
       ['EXTRA'],
     );
+  });
+
+  it('9.6c · la lista: abiertos o cerrados, y por almacén (sale o llega); cumple su contrato', async () => {
+    const p = await parcel(['1']);
+    const open = await draft({ originWarehouseId: wh.con, destinationWarehouseId: wh.depot });
+    const done = await sent([p.label]);
+    okBody(await scan(done.id, p.packages[0]?.label as string));
+    okBody(await act(done.id, 'close'));
+    const ids = async (q: string) =>
+      TransfersResponseSchema.parse(await get(`transfers?${q}`)).transfers.map((t) => t.id);
+    expect(await ids('state=OPEN')).toContain(open.id);
+    expect(await ids('state=OPEN')).not.toContain(done.id);
+    expect(await ids('state=CLOSED')).toContain(done.id);
+    expect(await ids('state=CLOSED')).not.toContain(open.id);
+    // El depósito solo recibe el abierto; Contamana lo despacha.
+    expect(await ids(`warehouseId=${wh.depot}`)).toContain(open.id);
+    expect(await ids(`warehouseId=${wh.depot}`)).not.toContain(done.id);
+    expect(await ids(`warehouseId=${wh.con}&state=OPEN`)).toContain(open.id);
+    expect(await ids(`warehouseId=${wh.iqt}`)).toContain(done.id);
+    expectError(await as(a, 'get', '/api/v1/transfers?state=OPEN&status=DRAFT'), 400, 'VALIDATION_FAILED');
+    expectError(await as(a, 'get', '/api/v1/transfers?state=ALL'), 400, 'VALIDATION_FAILED');
   });
 
   it('un perdido que apareció como de más en otro lado no se recibe otra vez en su traslado', async () => {
@@ -768,10 +846,30 @@ describe('Fase 9.3 · almacenes y traslados', () => {
       fromName: 'Pucallpa',
       toName: 'Iquitos',
       zoneCode: 'BODEGA',
+      vehicleCode: expect.any(String),
+      departureAt: expect.any(String),
     });
+    // 9.6c: el viaje del día trae la salida prevista de cada parada, y cumple su contrato.
+    const deskRes = await get(`transfer-desk/trips?date=${day(5 * trips + 5)}`);
+    expect(TransferDeskTripsResponseSchema.parse(deskRes).trips[0]?.stops[0]?.plannedDepartureAt).toBe(
+      t.trip.departureAt,
+    );
     okBody(await load(t.id, p.label));
     expect(await hold(trip, 'WEIGHT_KG')).toEqual([0, 0]);
+    // 9.6c: la bodega en el tramo; mientras se carga, el traslado no ocupa nada.
+    expect(TransferSchema.parse(await get(`transfers/${t.id}`)).hold).toEqual({
+      name: 'Bodega',
+      pools: [
+        { dimension: 'WEIGHT_KG', capacity: 100, free: 100, mine: 0 },
+        { dimension: 'VOLUME_M3', capacity: 10, free: 10, mine: 0 },
+      ],
+    });
     okBody(await act(t.id, 'ready'));
+    expect((await get(`transfers/${t.id}`)).hold.pools).toEqual([
+      { dimension: 'WEIGHT_KG', capacity: 100, free: 39, mine: 61 },
+      { dimension: 'VOLUME_M3', capacity: 10, free: 8, mine: 2 },
+    ]);
+    expect((await draft()).hold).toBeNull();
     expect([await hold(trip, 'WEIGHT_KG'), await hold(trip, 'VOLUME_M3')]).toEqual([
       [61, 61],
       [2, 2],
@@ -797,6 +895,13 @@ describe('Fase 9.3 · almacenes y traslados', () => {
       [0, 40],
       [0, 1],
     ]);
+    // Del tramo más lleno: el que sube en Pucallpa ve los 40 kg que van de Contamana a Iquitos.
+    expect((await get(`transfers/${t.id}`)).hold.pools[0]).toEqual({
+      dimension: 'WEIGHT_KG',
+      capacity: 100,
+      free: 60,
+      mine: 0,
+    });
     // Con ocupación el viaje no se cancela; al anular el traslado, la suelta y los bultos quedan libres.
     expectError(await post(`trips/${trip.id}/cancel`, { reason: 'Prueba' }), 409, 'CONFLICT');
     expect(okBody(await act(t2.id, 'cancel', { reason: 'Se queda' })).status).toBe('CANCELLED');
@@ -1156,6 +1261,46 @@ describe('Fase 9.3 · almacenes y traslados', () => {
       [t.id],
       consistent,
     );
+    // 9.6c: recibido → dañado solo mientras se recibe, sin tocar su llegada; y una sola vez.
+    const p2 = await parcel(['1']);
+    const t2 = await sent([p2.label]);
+    okBody(await scan(t2.id, p2.packages[0]?.label as string));
+    expectError(
+      await scan(t2.id, p2.label, 'DAMAGED', 'Roto'),
+      409,
+      'CONFLICT',
+      'Escanea el bulto dañado, no el envío',
+    );
+    const damage = `UPDATE shipment_transfer_items SET status = 'DAMAGED', damaged = true, notes = 'Roto' WHERE transfer_id = $1`;
+    await fails(
+      `UPDATE shipment_transfer_items SET status = 'DAMAGED', damaged = true, notes = 'Roto', received_at = now() - interval '1 hour' WHERE transfer_id = $1`,
+      [t2.id],
+      /solo se marca dañado mientras se recibe/,
+    );
+    await inTenant(a, (c) => c.query(damage, [t2.id]), true);
+    // Lo de más que llegó bien también se marca dañado, una vez; y solo eso cambia.
+    const [x1, x2] = [await parcel(['1']), await parcel(['1'])];
+    const [l1, l2] = [x1.packages[0]?.label as string, x2.packages[0]?.label as string];
+    okBody(await scan(t2.id, l1));
+    okBody(await scan(t2.id, l2));
+    const marked = okBody(await scan(t2.id, l1, 'DAMAGED', 'Abierto'));
+    const x1Item = marked.items.find((i: { label: string }) => i.label === l1);
+    expect([x1Item.status, x1Item.damaged, x1Item.incident?.photos]).toEqual(['EXTRA', true, []]);
+    const extraNotes = `UPDATE shipment_transfer_items SET notes = 'Cambio' WHERE transfer_id = $1 AND package_id = $2`;
+    await fails(extraNotes, [t2.id, x1.packages[0]?.id], /solo se marca dañado mientras se recibe/);
+    await fails(extraNotes, [t2.id, x2.packages[0]?.id], /solo se marca dañado mientras se recibe/);
+    await fails(
+      `UPDATE shipment_transfer_items SET status = 'DAMAGED', notes = 'Otra vez' WHERE transfer_id = $1`,
+      [t2.id],
+      /Transición de bulto no permitida/,
+    );
+    okBody(await act(t2.id, 'close'));
+    const p3 = await parcel(['1']);
+    const t3 = await sent([p3.label]);
+    okBody(await scan(t3.id, p3.packages[0]?.label as string));
+    okBody(await act(t3.id, 'close'));
+    await fails(damage, [t3.id], /solo se marca dañado mientras se recibe/);
+    expectError(await scan(t3.id, p3.packages[0]?.label as string, 'DAMAGED', 'Tarde'), 409, 'CONFLICT');
     // Listo en un viaje sin ocupar su bodega, no; ni despachado sin que salga su parada.
     const trip = await openTrip();
     const td = await draft(onTrip(trip));

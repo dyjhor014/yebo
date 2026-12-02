@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PlaceSchema } from './rates';
-import { ShipmentBranchSchema, parseShipmentCode, type ShipmentBranch } from './shipments';
+import { ShipmentBranchSchema, parseShipmentCode } from './shipments';
 
 /**
  * Fase 9.3 · Almacenes y traslados (main-flows F4; F9-Q7, Q8, Q12 y Q13).
@@ -173,71 +173,111 @@ export const MeasurePackageRequestSchema = z
   .strict();
 export type MeasurePackageRequest = z.infer<typeof MeasurePackageRequestSchema>;
 
+/** «Abiertos»: los que todavía piden algo (cargar, salir, recibir o confirmar un faltante). */
+export const TRANSFER_OPEN_STATUSES: readonly TransferStatus[] = [
+  'DRAFT',
+  'READY',
+  'IN_TRANSIT',
+  'PARTIALLY_RECEIVED',
+];
 export const TransfersQuerySchema = z
   .object({
     status: TransferStatusSchema.optional(),
+    /** 9.6c: abiertos o cerrados; no va junto con `status`. */
+    state: z.enum(['OPEN', 'CLOSED']).optional(),
     originWarehouseId: z.uuid().optional(),
     destinationWarehouseId: z.uuid().optional(),
+    /** 9.6c: sale de él o llega a él. */
+    warehouseId: z.uuid().optional(),
     tripId: z.uuid().optional(),
   })
-  .strict();
+  .strict()
+  .refine((q) => !(q.status && q.state), {
+    message: 'Elige un estado o abiertos y cerrados',
+    path: ['state'],
+  });
 export type TransfersQuery = z.infer<typeof TransfersQuerySchema>;
 export const TRANSFERS_LIMIT = 100;
 export const TransferTripsQuerySchema = z.object({ date: z.iso.date() }).strict();
 
-export interface WarehouseRef {
-  id: string;
-  code: string;
-  name: string;
-  locationName: string;
-}
-export interface TransferTrip {
-  id: string;
-  code: string;
-  fromSeq: number;
-  toSeq: number;
-  fromName: string;
-  toName: string;
-  zoneCode: string;
-}
-export interface TransferSummary {
-  id: string;
-  code: string;
-  label: string;
-  status: TransferStatus;
-  origin: WarehouseRef;
-  destination: WarehouseRef;
-  trip: TransferTrip | null;
-  carrier: string | null;
-  packages: number;
-  createdAt: string;
-  dispatchedAt: string | null;
-  closedAt: string | null;
-}
-export interface TransferItem {
-  packageId: string;
-  label: string;
-  shipmentId: string;
-  destination: ShipmentBranch;
-  weightKg: string;
-  measured: boolean;
-  status: TransferItemStatus;
-  damaged: boolean;
-  notes: string | null;
-  receivedAt: string | null;
-}
-export interface Transfer extends TransferSummary {
-  observations: string | null;
-  cancelReason: string | null;
-  items: TransferItem[];
+export const WarehouseRefSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  name: z.string(),
+  locationName: z.string(),
+});
+export type WarehouseRef = z.infer<typeof WarehouseRefSchema>;
+export const TransferTripViewSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  fromSeq: z.number().int(),
+  toSeq: z.number().int(),
+  fromName: z.string(),
+  toName: z.string(),
+  zoneCode: z.string(),
+  /** 9.6c: la unidad y la salida prevista de la parada donde sube. */
+  vehicleCode: z.string().nullable(),
+  departureAt: z.string().nullable(),
+});
+export type TransferTrip = z.infer<typeof TransferTripViewSchema>;
+export const TransferSummarySchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  label: z.string(),
+  status: TransferStatusSchema,
+  origin: WarehouseRefSchema,
+  destination: WarehouseRefSchema,
+  trip: TransferTripViewSchema.nullable(),
+  carrier: z.string().nullable(),
+  packages: z.number().int(),
+  createdAt: z.string(),
+  dispatchedAt: z.string().nullable(),
+  closedAt: z.string().nullable(),
+});
+export type TransferSummary = z.infer<typeof TransferSummarySchema>;
+export const TransferItemSchema = z.object({
+  packageId: z.string(),
+  label: z.string(),
+  shipmentId: z.string(),
+  destination: ShipmentBranchSchema,
+  weightKg: z.string(),
+  measured: z.boolean(),
+  status: z.enum(TRANSFER_ITEM_STATUSES),
+  damaged: z.boolean(),
+  notes: z.string().nullable(),
+  receivedAt: z.string().nullable(),
+  /** 9.6c: la incidencia de daño (o «de más») de este traslado, para sus fotos (hasta EVIDENCE_PER_TARGET). */
+  incident: z.object({ id: z.string(), photos: z.array(z.string()) }).nullable(),
+});
+export type TransferItem = z.infer<typeof TransferItemSchema>;
+/** 9.6c: la bodega del viaje en el tramo: lo libre en el tramo más lleno y lo que ocupa este traslado. */
+export const TransferHoldSchema = z.object({
+  name: z.string(),
+  pools: z.array(
+    z.object({
+      dimension: z.string(),
+      capacity: z.number(),
+      /** Lo libre en el tramo más lleno del traslado (ya descontado lo suyo). */
+      free: z.number(),
+      /** Lo que ocupa este traslado (0 mientras se carga). */
+      mine: z.number(),
+    }),
+  ),
+});
+export type TransferHold = z.infer<typeof TransferHoldSchema>;
+export const TransferSchema = TransferSummarySchema.extend({
+  observations: z.string().nullable(),
+  cancelReason: z.string().nullable(),
+  items: z.array(TransferItemSchema),
   /** De los bultos de la carga (sin los que llegaron de más). */
-  weightKg: string;
+  weightKg: z.string(),
   /** Null si a alguno le faltan las medidas. */
-  volumeM3: string | null;
-}
-export interface TransfersResponse {
-  transfers: TransferSummary[];
-}
+  volumeM3: z.string().nullable(),
+  hold: TransferHoldSchema.nullable(),
+});
+export type Transfer = z.infer<typeof TransferSchema>;
+export const TransfersResponseSchema = z.object({ transfers: z.array(TransferSummarySchema) });
+export type TransfersResponse = z.infer<typeof TransfersResponseSchema>;
 
 /** Bultos de un almacén que se pueden cargar. */
 export const StoredPackageSchema = z.object({
@@ -253,21 +293,31 @@ export const StoredPackagesResponseSchema = z.object({ packages: z.array(StoredP
 export type StoredPackagesResponse = z.infer<typeof StoredPackagesResponseSchema>;
 
 /** Viajes que cargan ese día, con sus bodegas y lo libre por tramo. */
-export interface TransferDeskTrip {
-  id: string;
-  code: string;
-  routeName: string;
-  vehicle: { code: string; name: string | null } | null;
-  stops: { seq: number; name: string; departedAt: string | null }[];
-  holds: {
-    zoneCode: string;
-    name: string;
-    pools: { dimension: string; capacity: number; free: number[] }[];
-  }[];
-}
-export interface TransferDeskTripsResponse {
-  trips: TransferDeskTrip[];
-}
+export const TransferDeskTripSchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  routeName: z.string(),
+  vehicle: z.object({ code: z.string(), name: z.string().nullable() }).nullable(),
+  stops: z.array(
+    z.object({
+      seq: z.number().int(),
+      name: z.string(),
+      departedAt: z.string().nullable(),
+      /** 9.6c: la salida prevista, para elegir el viaje. */
+      plannedDepartureAt: z.string().nullable(),
+    }),
+  ),
+  holds: z.array(
+    z.object({
+      zoneCode: z.string(),
+      name: z.string(),
+      pools: z.array(z.object({ dimension: z.string(), capacity: z.number(), free: z.array(z.number()) })),
+    }),
+  ),
+});
+export type TransferDeskTrip = z.infer<typeof TransferDeskTripSchema>;
+export const TransferDeskTripsResponseSchema = z.object({ trips: z.array(TransferDeskTripSchema) });
+export type TransferDeskTripsResponse = z.infer<typeof TransferDeskTripsResponseSchema>;
 
 export const INCIDENT_KINDS = ['DAMAGED', 'MISSING', 'LOST', 'EXTRA'] as const;
 export const IncidentKindSchema = z.enum(INCIDENT_KINDS);

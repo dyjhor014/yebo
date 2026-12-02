@@ -31,7 +31,7 @@ type Parsed<T> =
   | { success: false; error: { issues: { message: string; path: PropertyKey[]; code: string }[] } };
 
 /** El motivo legible: los mensajes propios del contrato; para lo demás, qué falta. */
-function problem(issue: Issue | undefined): string {
+export function problem(issue: Issue | undefined): string {
   const field = String(issue?.path.at(-1) ?? '');
   const missing: Record<string, string> = {
     givenNames: 'Escribe los nombres',
@@ -43,7 +43,7 @@ function problem(issue: Issue | undefined): string {
 }
 
 /** Recuadro de una acción: el foco entra en su título, Esc vuelve y los errores se quedan dentro. */
-function Panel({
+export function Panel({
   title,
   onBack,
   onSubmit,
@@ -414,7 +414,7 @@ export function KeyPanel({
   );
 }
 
-function Reason({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function Reason({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <Input
       label="Motivo"

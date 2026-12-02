@@ -29,6 +29,13 @@ import {
   type ShipmentsQuery,
   StoredPackagesResponseSchema,
   WarehousePlacesResponseSchema,
+  TransferDeskTripsResponseSchema,
+  TransferSchema,
+  TransfersResponseSchema,
+  type MeasurePackageRequest,
+  type ReceivePackageRequest,
+  type TransferRequest,
+  type TransfersQuery,
   WarehouseSchema,
   WarehousesResponseSchema,
   type CreateGoodsCategoryRequest,
@@ -546,4 +553,54 @@ export const shipmentsApi = {
   returnToSender: (id: string, input: ReturnRequest) =>
     send(ShipmentSchema, `/api/v1/shipments/${id}/return`, input),
   cancel: (id: string, reason: string) => send(ShipmentSchema, `/api/v1/shipments/${id}/cancel`, { reason }),
+};
+
+// Traslados (API de la 9.3; pantallas de la 9.6c)
+const transferAction = (id: string, action: string, body: unknown = {}) =>
+  send(TransferSchema, `/api/v1/transfers/${id}/${action}`, body);
+export const transfersApi = {
+  list: (q: TransfersQuery) =>
+    get(
+      TransfersResponseSchema,
+      `/api/v1/transfers?${new URLSearchParams(
+        Object.entries(q).flatMap(([k, v]) => (v ? [[k, String(v)]] : [])),
+      ).toString()}`,
+    ),
+  get: (id: string) => get(TransferSchema, `/api/v1/transfers/${id}`),
+  deskTrips: (date: string) =>
+    get(TransferDeskTripsResponseSchema, `/api/v1/transfer-desk/trips?date=${date}`),
+  stored: (warehouseId: string) =>
+    get(StoredPackagesResponseSchema, `/api/v1/warehouses/${warehouseId}/packages`),
+  create: (input: TransferRequest) => send(TransferSchema, '/api/v1/transfers', input),
+  load: (id: string, code: string) => transferAction(id, 'packages', { code }),
+  unload: (id: string, packageId: string) => transferAction(id, 'packages/remove', { packageId }),
+  ready: (id: string) => transferAction(id, 'ready'),
+  reopen: (id: string) => transferAction(id, 'reopen'),
+  cancel: (id: string, reason: string) => transferAction(id, 'cancel', { reason }),
+  dispatch: (id: string) => transferAction(id, 'dispatch'),
+  receive: (id: string, input: ReceivePackageRequest) => transferAction(id, 'receive', input),
+  close: (id: string) => transferAction(id, 'close'),
+  confirmLoss: (id: string, packageId: string, reason: string) =>
+    transferAction(id, `packages/${packageId}/lost`, { reason }),
+  measure: async (packageId: string, size: MeasurePackageRequest) => {
+    await apiFetch(`/api/v1/shipment-packages/${packageId}/measure`, {
+      method: 'POST',
+      csrf: readCsrfCookie(),
+      body: JSON.stringify(size),
+    });
+  },
+  /** Una foto del daño (JPEG), ya reducida en el equipo. */
+  incidentPhoto: async (incidentId: string, photo: Blob) =>
+    ShipmentSchema.parse(
+      await (
+        await apiFetch(`/api/v1/shipment-incidents/${incidentId}/evidence?kind=PHOTO`, {
+          method: 'POST',
+          csrf: readCsrfCookie(),
+          body: photo,
+          headers: { 'Content-Type': 'image/jpeg' },
+        })
+      ).json(),
+    ),
+  photoUrl: (shipmentId: string, evidenceId: string) =>
+    `/api/v1/shipments/${shipmentId}/evidence/${evidenceId}`,
 };

@@ -25,6 +25,8 @@ import { ParcelPrintView } from '@/components/parcels/parcel-print-view';
 import { ParcelSettingsView } from '@/components/parcels/parcel-settings-view';
 import { ReceiveView } from '@/components/parcels/receive-view';
 import { ShipmentsView } from '@/components/parcels/shipments-view';
+import { TransferReceive } from '@/components/parcels/transfer-receive';
+import { TransfersView } from '@/components/parcels/transfers-view';
 import { RatesView } from '@/components/parcels/rates-view';
 import { WarehousesView } from '@/components/parcels/warehouses-view';
 import { usePanel } from './panel-session';
@@ -280,6 +282,30 @@ export function ShipmentsSection() {
       <ParcelsModule>
         <ShipmentsView />
       </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Traslados entre almacenes (Fase 9.6c). */
+export function TransfersSection() {
+  return (
+    <Guard permission="shipments.read">
+      <ParcelsModule>
+        <TransfersView />
+      </ParcelsModule>
+    </Guard>
+  );
+}
+
+/** Recibir un traslado en el celular, a pantalla completa (Fase 9.6c). */
+export function TransferReceiveSection() {
+  return (
+    <Guard permission="transfers.receive">
+      <Guard permission="shipments.read">
+        <ParcelsModule>
+          <TransferReceive />
+        </ParcelsModule>
+      </Guard>
     </Guard>
   );
 }

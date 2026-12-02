@@ -30,7 +30,8 @@ type Section = {
     | 'rate'
     | 'warehouse'
     | 'receive'
-    | 'search';
+    | 'search'
+    | 'transfer';
   /** Grupo del carril (maquetas 7.5, 8.6 y 9.6): la venta, las encomiendas, la operación diaria y la configuración de la empresa. */
   group: 'sales' | 'parcels' | 'ops' | 'config';
 };
@@ -123,6 +124,14 @@ export const SECTIONS: readonly Section[] = [
     permission: 'shipments.read',
     module: 'PARCELS',
     icon: 'search',
+    group: 'parcels',
+  },
+  {
+    href: '/panel/traslados',
+    label: 'Traslados',
+    permission: 'shipments.read',
+    module: 'PARCELS',
+    icon: 'transfer',
     group: 'parcels',
   },
   {
@@ -255,6 +264,13 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
       <path d="m20 20-4-4" />
     </>
   ),
+  transfer: (
+    <>
+      <path d="M2 6h11v10H2zM13 10h4l3 3v3h-7" />
+      <circle cx="6" cy="18" r="2" />
+      <circle cx="17" cy="18" r="2" />
+    </>
+  ),
   warehouse: (
     <>
       <path d="M3 21V9l9-6 9 6v12" />
@@ -313,8 +329,8 @@ function Frame({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [path]);
-  // Escanear boletos usa toda la pantalla del celular (maqueta 8.6): sin carril.
-  if (/^\/panel\/embarque\/[^/]+\/escanear$/.test(path)) {
+  // Escanear boletos (maqueta 8.6) y recibir un traslado (maqueta 9.6) usan toda la pantalla del celular: sin carril.
+  if (/^\/panel\/(embarque\/[^/]+|traslados)\/escanear$/.test(path)) {
     return <div className="min-h-dvh bg-canvas text-ink">{children}</div>;
   }
   return (

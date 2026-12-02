@@ -34,13 +34,14 @@ export function PageHeader({
   );
 }
 
-export type ChipTone = 'ok' | 'warn' | 'bad' | 'none';
+export type ChipTone = 'ok' | 'warn' | 'bad' | 'none' | 'dark';
 
 const CHIP: Record<ChipTone, string> = {
   ok: 'bg-action/20 text-ink',
   warn: 'bg-warning-surface text-warning',
   bad: 'bg-danger-surface text-danger',
   none: 'bg-ink/8 text-ink',
+  dark: 'bg-rail text-on-rail',
 };
 
 export function Chip({ tone, children }: { tone: ChipTone; children: ReactNode }) {
