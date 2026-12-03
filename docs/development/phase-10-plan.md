@@ -1,0 +1,102 @@
+# Fase 10 · Carga y transporte especial (plan)
+
+- **Estado:** ✅ Decisiones F10-Q1 a F10-Q15 **aprobadas** por el responsable el 2026-12-02, tal como se recomendaron («aprobado todo, continua»: P121 a P123). Etapa 10.1 autorizada el mismo día. Ninguna otra etapa empieza sin autorización.
+- **Rama:** `fase-10/plan`, desde el cierre de la Fase 9 (`5ad9195`, PR #15). Local, sin push.
+- **Criterio de aceptación** ([roadmap](roadmap.md)): «Vehículo y maquinaria pesada con cotización y validación de capacidad».
+- **Indicación del responsable (2026-11-19):** encomiendas y carga se cobran por peso, por volumen o por ambos; lo decide cada empresa.
+
+## Lo que ya está decidido en la arquitectura
+
+| Fuente | Decisión |
+|---|---|
+| main-flows F6 | Estados de la carga: `REQUESTED → QUOTED (versiones) → APPROVED → CONTRACTED → SCHEDULED → LOADED → IN_TRANSIT → UNLOADED → DELIVERED`, con `CANCELLED` hasta `CONTRACTED` (con reembolso según política) |
+| capacity-and-inventory, ejemplo G | Vehículo en cubierta: **compatibilidad física** (largo, ancho, alto, kg por unidad, rampa) guardada como *snapshot*; en **una** transacción, el espacio (`V3`, exclusión por tramo) y los cupos de peso y metros lineales; con aprobación manual queda `PLANNED` hasta que la apruebe un rol autorizado |
+| data-dictionary §10 | `cargo_orders`, `cargo_items` (tipo: general, moto, auto, camioneta, camión, tractor, maquinaria pesada, sobredimensionada), `cargo_quotes` versionadas, `cargo_quote_lines`, `cargo_assignments`, `loading_operations` |
+| system-overview §5 | La carga conserva sus entidades y reglas; comparte `sales`, `rate_tables` («también sirven para la carga»), `tracking_events` y `manifests` (tipos `CARGO` y `VEHICLE`) |
+| multitenancy §5 | Solicitar, cotizar y contratar: `NEW_COMMERCIAL`. Cargar, descargar y entregar lo contratado: `FULFILL` (también con la empresa suspendida). Devoluciones y saldos: `AFTER_SALES` |
+| Fase 6 | Los planos ya tienen `CARGO_DECK`, `VEHICLE_DECK`, espacios `VEHICLE_SLOT` y medidas máximas por zona (`ZoneConstraintsSchema`: largo, ancho, alto, kg por unidad y `manualApproval`). Dimensiones `WEIGHT_KG`, `VOLUME_M3`, `LINEAR_M` y `UNITS` |
+| Fase 7 | El motor ya ocupa cupos y recursos por tramo; `allocation_holder` ya tiene `CARGO_ASSIGNMENT` |
+
+**Fuera por el roadmap:** caja, crédito, guía de remisión y comprobantes (11), avisos (12), solicitud de cotización desde el portal (13) y operación sin conexión (14).
+
+## Qué encontré en el código
+
+| Hallazgo | Efecto |
+|---|---|
+| Las tarifas `fares` ya admiten `VEHICLE_TRANSPORT` (precio por unidad y clase: MOTO, AUTO, CAMIONETA…), pero **nada las vende**: la reserva rechaza las zonas que no son de pasajeros | El transporte de vehículos se vende en esta fase (F10-Q2) |
+| `rate_tables.service` ya admite `CARGO`; el cálculo (`computeRateQuote`) cubre peso, volumen, el mayor, la suma, por bulto y fijo | Se reutiliza; falta cobrar por **metro lineal** (F10-Q3) |
+| `ChargeBasis` y las categorías de mercancía (`goods_categories`) son de la Fase 9 | Las categorías no aceptadas sirven también para la carga |
+| Archivos privados (`FileAsset`, almacenamiento de objetos) ya se usan en la evidencia de entrega y las inspecciones | Fotos y documentos del vehículo sin infraestructura nueva |
+| «Salidas» (9.8) se muestra con `PASSENGERS` o `PARCELS` | Hay que sumar `CARGO` y `VEHICLE_TRANSPORT` |
+| La plantilla de motonave trae «Cubierta de carga» (12 000 kg y 20 m lineales) sin espacios de vehículo | La prueba del criterio necesita un plano con `VEHICLE_DECK` y espacios `V1…V6` |
+| La tolva de la pickup vende pasajeros, sin cupo compartido con la carga (P6, Fase 8) | F10-Q12 |
+
+## Etapas propuestas
+
+| Etapa | Contenido | Verificación |
+|---|---|---|
+| **10.1 · Pedidos y cotización** | `cargo_orders`, `cargo_items` (medidas, peso, vehículo con placa), cotizaciones versionadas con su desglose congelado, vigencia y aceptación; precio del tarifario o de la tarifa de vehículos, con ajuste autorizado | Unitarias del cálculo (incluido metro lineal) con cifras a mano; integración: versiones, vigencia, una sola aceptada, aislamiento |
+| **10.2 · Contratación y asignación** | Venta con el pago (como la Fase 8), asignación a un viaje y tramo con **compatibilidad física** y **capacidad** (espacio + cupos, todo o nada), aprobación manual de la maquinaria | Integración: el ejemplo G completo, 20 asignaciones a la vez por el último espacio y por el último cupo, aprobación con cuatro ojos |
+| **10.3 · Carga, descarga y entrega** | `loading_operations` (cargar y descargar en cada parada, con estado y fotos), entrega al consignatario, anulación y devolución, seguimiento (`tracking_events`) y manifiesto de carga y de vehículos | Integración: transiciones, entrega con documento, una sola entrega bajo concurrencia, manifiesto cifrado, seguimiento sin datos personales |
+| **10.4 · Tolva compartida** (si F10-Q12 se aprueba) | Zona con personas y peso a la vez; el pasaje suma una persona y el peso por persona que fija la empresa | Integración: el último kilo lo gana uno, pasaje o carga |
+| **10.5 · Pantallas** | **Maqueta y revisión con Impeccable antes del código.** Cotizar, contratar, asignar a viaje (con el plano de la cubierta), aprobar, cargar y descargar en el celular, entregar, imprimir cotización y manifiesto, seguimiento | E2E con axe, teclado, modo oscuro y celular |
+| **10.6 · Cierre** | Criterio: una empresa **solo con `CARGO` y `VEHICLE_TRANSPORT`** cotiza, contrata, asigna y entrega un camión de 18 t y una excavadora (con aprobación manual) en una motonave, y el sistema rechaza lo que no cabe; `phase-10-results.md` | Criterio en la CI y en el E2E |
+
+Cada etapa con migración documenta su reversión y se aplica a `yebo_dev` solo con aprobación y copia previa. Las etapas pueden partirse (a, b, c) como en las fases 8 y 9.
+
+## Decisiones (aprobadas el 2026-12-02)
+
+| Id | Pregunta | Recomendación | Alternativas |
+|---|---|---|---|
+| **F10-Q1** | Un flujo o dos | **Un solo pedido de carga** (`cargo_orders`) para la carga general y los vehículos. El módulo decide qué tipos admite: `CARGO` (general, sobredimensionada, maquinaria) y `VEHICLE_TRANSPORT` (moto, auto, camioneta, camión, tractor) | Vender los vehículos como un pasaje (reserva) y la carga aparte |
+| **F10-Q2** | Venta rápida de un vehículo | **Cotizar y contratar en un paso** en el mostrador cuando el precio sale de la tarifa (`fares`, `VEHICLE_TRANSPORT`, por clase) y el espacio cabe sin aprobación: la cotización se crea y se acepta en la misma operación, y queda registrada | Siempre con cotización enviada y aceptada después |
+| **F10-Q3** | Cómo se cobra la carga general | El tarifario de la Fase 9 con `service = CARGO`: peso, volumen, el mayor, la suma, por bulto o fijo, **más metro lineal** (lo usan las cubiertas). Cada empresa elige; sin factores impuestos | Solo precio manual en cada cotización |
+| **F10-Q4** | Maquinaria y sobredimensionada | El tarifario o la tarifa proponen un precio y la persona con el permiso nuevo **`cargo.quote.override`** puede cambiarlo, con motivo; queda el precio calculado y el final | Prohibir el ajuste |
+| **F10-Q5** | Cotización | Versiones (`DRAFT → SENT → ACCEPTED`, o `EXPIRED`, `SUPERSEDED`, `REJECTED`). Una nueva versión reemplaza a la anterior. **Vigencia en días que fija la empresa**, sin valor impuesto. La acepta el cliente en el mostrador o por teléfono: se registra quién la aceptó (nombre y documento) y quién lo anotó. Impresión A4 con los términos de la empresa | Aceptación solo presencial con firma |
+| **F10-Q6** | ¿La cotización aparta espacio? | **No.** La cotización solo consulta la disponibilidad del viaje propuesto y la muestra («hoy cabe»). El espacio se ocupa al asignar, después de contratar. Si al asignar ya no cabe, se ofrece otro viaje | Apartarlo mientras la cotización está vigente (retención que vence) |
+| **F10-Q7** | Pago | **Completo al contratar**, en origen; o en destino si la empresa lo permite (apagado por defecto, como F9-Q4): no se entrega sin cobrar. Sin crédito ni adelantos hasta la caja (Fase 11) | Adelanto y saldo |
+| **F10-Q8** | Datos del cliente | **Como la 9.2 (P52):** remitente y consignatario con documento (DNI, CE, pasaporte o RUC), nombres o razón social y teléfono, cifrados con índice ciego, copiados en el pedido sin crear clientes | Usar `customers` (exige sexo y nacionalidad) |
+| **F10-Q9** | Datos del vehículo | **Placa, tipo, marca, modelo y color** obligatorios; VIN y número de tarjeta de propiedad opcionales. Fotos del estado (4 lados) al cargar, opcionales por empresa. Dimensiones y peso **declarados**; la empresa puede pedir que se midan al recibir | Exigir VIN y fotos siempre |
+| **F10-Q10** | Compatibilidad | Medidas y peso **por unidad** contra los máximos de la zona; con espacio asignado (`VEHICLE_SLOT`), contra el del espacio. Sin medida máxima configurada, no se comprueba esa medida. El resultado se guarda. Ocupa: el espacio (si la zona los tiene), `WEIGHT_KG` y, si la zona los mide, `LINEAR_M` (el largo) y `VOLUME_M3`, **todo o nada** por tramo | Exigir todas las medidas en todas las zonas |
+| **F10-Q11** | Aprobación manual | Si la zona la exige (`manualApproval`) la asignación queda `PLANNED` y ocupa el espacio. La aprueba alguien con **`cargo.assignment.approve`** que **no** la pidió (cuatro ojos). Rechazada o sin aprobar al cerrar la venta del viaje, se libera | Sin cuatro ojos |
+| **F10-Q12** | Tolva con cupo compartido (P6) | **Incluirla (10.4):** la zona tiene `PERSONS` y `WEIGHT_KG`; cada pasajero suma una persona y el **peso por persona** que fija la empresa | Dejarla fuera hasta que una empresa la pida |
+| **F10-Q13** | Entrega | Al consignatario con su documento (comparado con el registrado) o a un tercero autorizado por el remitente antes, como F9-Q11. Vehículos: además la **placa**. Con evidencia (fotos, opcional). Sin PIN | Con PIN como las encomiendas |
+| **F10-Q14** | Anulación y devolución | Antes de cargar. Devuelve lo que decida quien tenga `cargo.refund`, con motivo, **sin calcular penalidades** (la política la escribe la empresa en sus términos) y libera el espacio. Cargada, solo por incidencia | Penalidad automática por días de anticipación |
+| **F10-Q15** | Seguimiento y manifiesto | Seguimiento público con el código del pedido (`YC-XXXXX-XXXXX`), en la misma página `/seguimiento`, sin datos personales ni placa. Manifiesto de carga y de vehículos por viaje o parada, cifrado y versionado como el de pasajeros (8.5) | Sin seguimiento público |
+
+### Pendientes que llegan a esta fase
+
+- **Recorridos de recojo sin viaje (P109):** quedan fuera salvo que una empresa los pida.
+- **Textos legales (P5):** los términos de la cotización y la declaración del remitente se dejan como texto de cada empresa, marcado provisional.
+- **Equipo real (P40):** la cámara del celular para las fotos al cargar y descargar.
+
+## Normativa: lo revisado y lo que falta confirmar
+
+> **No es asesoría legal.** Búsqueda del 2026-12-02. No se leyó el texto completo de las normas: no se usan como reglas del sistema hasta que un asesor las confirme.
+
+| Tema | Lo encontrado | Falta |
+|---|---|---|
+| **Transporte fluvial** | El [Reglamento de Transporte Fluvial (DS 014-2006-MTC)](https://cdn.www.gob.pe/uploads/document/file/1867643/Decreto%20Supremo%20N%C2%B0%20014-2006-MTC%2C%20Reglamento%20de%20transporte%20fluvial..pdf) define el transporte fluvial de carga; [modificado por el DS 014-2011-MTC](https://cdn.www.gob.pe/uploads/document/file/5373174/9997-decreto-supremo-n-014-2011-mtc.pdf). El MTC [publicó un proyecto de reglamento fluvial y lacustre](https://andina.pe/agencia/noticia-proyecto-reglamento-transporte-fluvial-y-lacustre-busca-impulsar-formalidad-874124.aspx) | Si el manifiesto de carga tiene un formato exigido; límites de carga en cubierta con pasajeros; estado del proyecto nuevo |
+| **Embarcaciones** | El MTC [exige permiso de operación y matrícula de DICAPI](https://andina.pe/agencia/noticia-viaje-seguro-estas-medidas-deben-cumplir-las-embarcaciones-fluviales-la-amazonia-860996.aspx) | El sistema no valida certificados: la capacidad la escribe la empresa en el plano (como en la Fase 6) |
+| **Mercancías peligrosas** | Existe un reglamento terrestre ([DS 021-2008-MTC](https://vlex.com.pe/vid/38708889)) | Qué se exige en el río. Mientras tanto, la empresa las marca como **no aceptadas** (categorías de la Fase 9) |
+| **Guía de remisión** | SUNAT cambió en 2026 las reglas de la guía del remitente y del transportista ([RS 108-2026](https://www.sunat.gob.pe/legislacion/superin/2026/000108-2026.pdf), [RS 124-2026](https://www.sunat.gob.pe/legislacion/superin/2026/000124-2026.pdf)) y fijó un periodo sin sanción para la del transportista hasta el 28/02/2027 ([RS 031-2026](https://www.sunat.gob.pe/legislacion/superAdjunta/rsnati/2026/rsnati-000031-2026.pdf)). Nada específico del río | Con el contador, en la Fase 11 |
+
+## Pruebas previstas
+
+- **Capacidad (criterio):** el ejemplo G completo; 20 asignaciones a la vez por el último espacio y por el último cupo de peso; un camión que cabe en metros pero no en peso se rechaza entero; tramos que no se tocan no compiten.
+- **Compatibilidad:** cada medida por encima, en el límite y sin máximo configurado; el *snapshot* no cambia si después cambia el plano.
+- **Aprobación:** quien pide no aprueba; la rechazada libera; dos aprobaciones a la vez.
+- **Cotización:** una sola aceptada bajo concurrencia, vencida no se acepta, el precio congelado no cambia con el tarifario.
+- **Privacidad:** documentos y teléfonos cifrados; seguimiento sin datos personales ni placa; aislamiento entre empresas.
+- **Criterio:** una empresa sin `PASSENGERS` ni `PARCELS`; pasajes y encomiendas en verde sin cambios.
+- **Regresión completa y mutaciones** en cada etapa.
+
+## Preguntas abiertas
+
+| Id | Pregunta | Recomendación |
+|---|---|---|
+| P121 | Aprobar F10-Q1 a F10-Q15 | Como se recomiendan |
+| P122 | Commit de este plan (y del roadmap con la Fase 9 cerrada) | Sí, en `fase-10/plan`, sin push |
+| P123 | Autorizar la 10.1 (pedidos y cotización, solo API) | Después de P121 |
+
+- P121 a P123 resueltas el 2026-12-02 («aprobado todo, continua»): decisiones aprobadas como se recomendaron, plan en commit y 10.1 autorizada.
