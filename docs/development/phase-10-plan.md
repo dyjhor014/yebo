@@ -100,3 +100,30 @@ Cada etapa con migración documenta su reversión y se aplica a `yebo_dev` solo 
 | P123 | Autorizar la 10.1 (pedidos y cotización, solo API) | Después de P121 |
 
 - P121 a P123 resueltas el 2026-12-02 («aprobado todo, continua»): decisiones aprobadas como se recomendaron, plan en commit y 10.1 autorizada.
+
+## Etapa 10.1 · Pedidos y cotización: en revisión
+
+Autorizada el 2026-12-02 (P123). Solo API: las pantallas llegan en la 10.5.
+
+| Tema | Decisión |
+|---|---|
+| Módulo | `cargo` (`CargoOrdersService`), con `@RequiresModule('CARGO', 'VEHICLE_TRANSPORT')`: basta uno. Cada renglón exige el suyo (F10-Q1): carga general, sobredimensionada y maquinaria, `CARGO`; moto, auto, camioneta, camión y tractor, `VEHICLE_TRANSPORT` (403 `MODULE_NOT_ENABLED` con el nombre del tipo). Contrato `cargo.ts` en `@yebo/contracts` |
+| Permisos nuevos (plantilla Administrador) | `cargo.read`, `cargo.quote` (registrar, cotizar, anotar la aceptación, rechazar y anular), **`cargo.quote.override`** (sensible, F10-Q4) y **`cargo.configure`** (sensible: vigencia y términos) |
+| Pedido | En un mostrador (de la sucursal de origen) o una agencia; origen que recibe y destino que entrega, en lugares distintos. Remitente y consignatario como en la 9.2 (F10-Q8): documento y teléfono cifrados, enmascarados al leer. Hasta 50 renglones; cada vehículo en el suyo, con placa, marca, modelo y color (VIN y tarjeta de propiedad opcionales, F10-Q9) y la clase de su tarifa. Peso por unidad; medidas obligatorias salvo en la carga general. Lo registrado no cambia. Código `YC-XXXXX-XXXXX`; búsqueda por código, documento y estado. **Idempotente** (`Idempotency-Key`, como la 8.2) |
+| Precio (F10-Q3) | Dos fuentes, sumadas en céntimos: la carga con el **tarifario de la Fase 9 con `service = CARGO`** (sus formas de cobro más el **metro lineal**: el largo de cada unidad por la cantidad, al paso de 1 cm, 10 cm, 50 cm o 1 m), y cada vehículo con la **tarifa por unidad de la ruta** (`fares`, `VEHICLE_TRANSPORT`, su clase, de la ubicación de origen a la de destino, vigente hoy). Sin tarifa para un vehículo: 409 con la clase, el tramo y la placa. El renglón lleva su **cantidad**: N unidades valen lo mismo que N bultos iguales |
+| Tarifarios | `rate_tables.service` PARCEL o CARGO; el metro lineal solo en los de carga (también en la base). Cada servicio con su módulo: sin `PARCELS` no se crean tarifarios de encomiendas, y los de un módulo apagado no se ven. Las encomiendas siguen idénticas: lo congelado no gana campos |
+| Cotización (F10-Q5) | `POST …/quotes/preview` calcula sin guardar. Emitir exige que la empresa haya fijado la vigencia (1 a 90 días, sin valor por defecto) y el total calculado que vio quien cotiza (si cambió, 409). Cada emisión es una **versión** nueva que reemplaza a la enviada; guarda el desglose congelado, la vigencia (hoy + días, en el calendario de la empresa) y una copia de los términos. `EXPIRED` se calcula: vencida no se acepta |
+| Ajuste (F10-Q4) | Otro total, solo con `cargo.quote.override` y su motivo; quedan el calculado y el final. Igual al calculado: 400 |
+| Aceptación | De la versión enviada y vigente, con el total que vio el cliente, por mostrador, teléfono o mensaje; con el documento (cifrado) y los nombres de quien acepta y quién lo anotó. El pedido pasa a `APPROVED`: ya no se cotiza. **Una sola aceptada** bajo concurrencia (bloqueo del pedido e índice único) |
+| Rechazo y anulación | Rechazar la enviada devuelve el pedido a `REQUESTED`. Anular (con motivo) vale en `REQUESTED`, `QUOTED` o `APPROVED` (aún sin venta) y anula la enviada |
+| F10-Q2 (cotizar y contratar en un paso) | Llega con la venta, en la 10.2 |
+| Base de datos | Migración `20261209010000_fase10_1_cargo_quotes` (reversión en su cabecera): 4 tablas con RLS forzado; CHECK por tipo de renglón; triggers (partes y renglones no cambian; transiciones del pedido y de la cotización; solo cambian el estado y sus datos; nada se borra); comprobación **diferida** al confirmar (dos partes, renglones completos, estado coherente con las cotizaciones); índices únicos de una enviada y una aceptada; privilegios por columna; el panel de YEBO no lee pedidos ni personas. Aplicada solo a `yebo_test` |
+| Diferencias con el diccionario | Ver la nota «Fase 10.1» en `data-dictionary.md` §10: sin `customer_id` ni `sale_id` (llega en la 10.2), vehículo en columnas, desglose en `pricing` en vez de `cargo_quote_lines`, sin `DRAFT` (la vista previa) y `EXPIRED` calculado |
+
+**Pruebas:**
+- **Unitarias:** `rates.spec` (15: metro lineal con cifras a mano, pasos, rangos en el borde y cantidad igual a N bultos en cuatro formas de cobro) y `cargo.spec` (9: código, renglones, montos, ajuste, aceptación y ajustes). Web: el editor de encomiendas no ofrece el metro lineal y lista solo los tarifarios de encomiendas.
+- **Integración `cargo-quotes.int-spec` (11), con empresas solo de carga y vehículos** (sin `PASSENGERS` ni `PARCELS`): preparación (tarifario de carga por metro lineal, tarifas de vehículos, y la base que rechaza el metro lineal en uno de encomiendas); pedido con camión, excavadora y 40 sacos (cifrado, enmascarado, idempotencia y búsquedas); validaciones; precio a mano (excavadora 9,80 m y sacos 32,00 m a S/ 120 = 5016; camión 1500; total **6516**); ajuste con y sin permiso; aceptación; **12 aceptaciones y 10 emisiones a la vez**; vencida, rechazada y anulada; reglas de la base (también con el dueño de las tablas); aislamiento; permisos, módulos por renglón y empresa suspendida.
+- **Mutaciones detectadas: 30 de 30** (12 del cálculo y del contrato, 13 de la API y 5 de la base). Dos sobrevivieron al principio (origen que no recibe y destino que no entrega): se agregaron sus casos y después se detectaron.
+- **Matrices actualizadas:** privilegios por tabla y columna, siembra de permisos y modelos de empresa.
+- **Regresión completa:** integración 667 (55 suites), E2E 155 (+3 opcionales), unitarias API 168, contratos 118, web 109 y plataforma 18; lint, tipos y formato en verde (el aviso de formato es de `identidad/`, fuera de git).
+

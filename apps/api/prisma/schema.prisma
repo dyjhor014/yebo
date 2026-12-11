@@ -104,6 +104,10 @@ model Tenant {
   shipmentPackages       ShipmentPackage[]
   shipmentQuotes         ShipmentQuote[]
   shipmentSecrets        ShipmentDeliverySecret[]
+  cargoOrders            CargoOrder[]
+  cargoOrderParties      CargoOrderParty[]
+  cargoItems             CargoItem[]
+  cargoQuotes            CargoQuote[]
   trips                  Trip[]
   tripStops              TripStop[]
   tripResources          TripResource[]
@@ -849,6 +853,9 @@ model TenantSetting {
   pinResetFourEyes                           Boolean  @default(false) @map("pin_reset_four_eyes")
   /// Fase 9.4b (F9-Q14): a los cuántos días se avisa de una encomienda no recogida.
   uncollectedDays                            Int?     @map("uncollected_days") @db.SmallInt
+  /// Fase 10.1 (F10-Q5): días que vale una cotización de carga (sin valor impuesto) y sus términos.
+  cargoQuoteValidDays                        Int?     @map("cargo_quote_valid_days") @db.SmallInt
+  cargoQuoteTerms                            String?  @map("cargo_quote_terms")
   settings                                   Json     @default("{}")
   createdAt                                  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                                  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1456,6 +1463,8 @@ model Branch {
 
   shipmentsFrom Shipment[]             @relation("ShipmentOrigin")
   shipmentsTo   Shipment[]             @relation("ShipmentDestination")
+  cargoFrom     CargoOrder[]           @relation("CargoOrigin")
+  cargoTo       CargoOrder[]           @relation("CargoDestination")
   pickupsFrom   ShipmentPickupChange[] @relation("PickupChangeFrom")
   pickupsTo     ShipmentPickupChange[] @relation("PickupChangeTo")
   warehouses    Warehouse[]
@@ -1491,12 +1500,13 @@ model SalesChannel {
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  branch    Branch?    @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  agency    Agency?    @relation(fields: [tenantId, agencyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  bookings  Booking[]
-  sales     Sale[]
-  shipments Shipment[]
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branch      Branch?      @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  agency      Agency?      @relation(fields: [tenantId, agencyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  bookings    Booking[]
+  sales       Sale[]
+  shipments   Shipment[]
+  cargoOrders CargoOrder[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1899,11 +1909,12 @@ model Route {
   createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  stops     RouteStop[]
-  fares     Fare[]
-  trips     Trip[]
-  schedules Schedule[]
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  stops       RouteStop[]
+  fares       Fare[]
+  cargoQuotes CargoQuote[]
+  trips       Trip[]
+  schedules   Schedule[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -3268,6 +3279,8 @@ enum ChargeBasis {
   SUM
   PER_PACKAGE
   FIXED
+  /// Fase 10.1: metro lineal (solo en los tarifarios de carga).
+  LINEAR
 
   @@map("charge_basis")
 }
@@ -3291,9 +3304,10 @@ model GoodsCategory {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  rules    RateRule[]
-  packages ShipmentPackage[]
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rules      RateRule[]
+  packages   ShipmentPackage[]
+  cargoItems CargoItem[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -3331,6 +3345,8 @@ model RateTableVersion {
   weightStep       Decimal           @map("weight_step") @db.Decimal(6, 3)
   volumeStep       Decimal           @map("volume_step") @db.Decimal(8, 6)
   amountStep       Decimal           @map("amount_step") @db.Decimal(4, 2)
+  /// Fase 10.1: paso de los metros lineales (LINEAR).
+  linearStep       Decimal           @default(0.01) @map("linear_step") @db.Decimal(4, 2)
   minCharge        Decimal?          @map("min_charge") @db.Decimal(7, 2)
   validFrom        DateTime?         @map("valid_from") @db.Date
   publishedAt      DateTime?         @map("published_at") @db.Timestamptz(6)
@@ -3338,10 +3354,11 @@ model RateTableVersion {
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  table  RateTable       @relation(fields: [tenantId, rateTableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  rules  RateRule[]
-  quotes ShipmentQuote[]
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  table       RateTable       @relation(fields: [tenantId, rateTableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  rules       RateRule[]
+  quotes      ShipmentQuote[]
+  cargoQuotes CargoQuote[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, rateTableId, version])
@@ -3362,6 +3379,8 @@ model RateRule {
   pricePerM3            Decimal? @map("price_per_m3") @db.Decimal(7, 2)
   pricePerPackage       Decimal? @map("price_per_package") @db.Decimal(7, 2)
   fixedPrice            Decimal? @map("fixed_price") @db.Decimal(7, 2)
+  /// Fase 10.1: precio por metro lineal (LINEAR).
+  pricePerLinearM       Decimal? @map("price_per_linear_m") @db.Decimal(7, 2)
   minCharge             Decimal? @map("min_charge") @db.Decimal(7, 2)
 
   tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -4080,4 +4099,197 @@ model TrackingEvent {
   @@index([tenantId, warehouseId])
   @@index([tenantId, locationId])
   @@map("tracking_events")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fase 10.1 · Pedidos de carga y cotización (main-flows F6; data-dictionary §10; F10-Q1 a F10-Q5, Q8 y Q9)
+// ---------------------------------------------------------------------------------------------------------------
+
+enum CargoItemKind {
+  GENERAL
+  OVERSIZED
+  HEAVY_MACHINERY
+  MOTORCYCLE
+  CAR
+  PICKUP
+  TRUCK
+  TRACTOR
+
+  @@map("cargo_item_kind")
+}
+
+/// Estados de F6. En la 10.1 se usan REQUESTED, QUOTED, APPROVED y CANCELLED; los demás llegan con la 10.2 y la 10.3.
+enum CargoOrderStatus {
+  REQUESTED
+  QUOTED
+  APPROVED
+  CONTRACTED
+  SCHEDULED
+  LOADED
+  IN_TRANSIT
+  UNLOADED
+  DELIVERED
+  CANCELLED
+
+  @@map("cargo_order_status")
+}
+
+enum CargoQuoteStatus {
+  SENT
+  ACCEPTED
+  SUPERSEDED
+  REJECTED
+  CANCELLED
+
+  @@map("cargo_quote_status")
+}
+
+enum QuoteAcceptanceVia {
+  IN_PERSON
+  PHONE
+  MESSAGE
+
+  @@map("quote_acceptance_via")
+}
+
+/// Pedido de carga o de vehículos (F10-Q1). Lo registrado no cambia: solo su estado y su anulación (trigger).
+model CargoOrder {
+  id                  String                 @id @default(uuid(7)) @db.Uuid
+  tenantId            String                 @map("tenant_id") @db.Uuid
+  code                String
+  channelId           String                 @map("channel_id") @db.Uuid
+  originBranchId      String                 @map("origin_branch_id") @db.Uuid
+  destinationBranchId String                 @map("destination_branch_id") @db.Uuid
+  status              CargoOrderStatus       @default(REQUESTED)
+  itemCount           Int                    @map("item_count") @db.SmallInt
+  description         String
+  specialConditions   String?                @map("special_conditions")
+  declaredValue       Decimal?               @map("declared_value") @db.Decimal(14, 2)
+  createdByKind       MembershipChangeActor  @map("created_by_kind")
+  createdById         String                 @map("created_by_id") @db.Uuid
+  requestedAt         DateTime               @map("requested_at") @db.Timestamptz(6)
+  cancelledAt         DateTime?              @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason        String?                @map("cancel_reason")
+  cancelledByKind     MembershipChangeActor? @map("cancelled_by_kind")
+  cancelledById       String?                @map("cancelled_by_id") @db.Uuid
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel     SalesChannel      @relation(fields: [tenantId, channelId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  origin      Branch            @relation("CargoOrigin", fields: [tenantId, originBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  destination Branch            @relation("CargoDestination", fields: [tenantId, destinationBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  parties     CargoOrderParty[]
+  items       CargoItem[]
+  quotes      CargoQuote[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, channelId])
+  @@index([tenantId, originBranchId, requestedAt])
+  @@index([tenantId, destinationBranchId, requestedAt])
+  @@index([tenantId, requestedAt])
+  @@map("cargo_orders")
+}
+
+/// Remitente y consignatario, como shipment_parties: documento y teléfono cifrados, índice ciego del documento.
+model CargoOrderParty {
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  tenantId            String            @map("tenant_id") @db.Uuid
+  orderId             String            @map("order_id") @db.Uuid
+  role                ShipmentPartyRole
+  docType             PartyDocType      @map("doc_type")
+  docNumberCiphertext Bytes             @map("doc_number_ciphertext")
+  docNumberBidx       Bytes             @map("doc_number_bidx")
+  givenNames          String            @map("given_names")
+  lastNames           String?           @map("last_names")
+  phoneCiphertext     Bytes             @map("phone_ciphertext")
+  keyVersion          Int               @map("key_version") @db.SmallInt
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order  CargoOrder @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId, role])
+  @@index([tenantId, docType, docNumberBidx])
+  @@map("cargo_order_parties")
+}
+
+/// Renglón: carga (con su categoría) o un vehículo (con su placa y su clase de tarifa). Peso y medidas por unidad.
+model CargoItem {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  tenantId        String        @map("tenant_id") @db.Uuid
+  orderId         String        @map("order_id") @db.Uuid
+  seq             Int           @db.SmallInt
+  kind            CargoItemKind
+  description     String
+  quantity        Int
+  unitWeightKg    Decimal       @map("unit_weight_kg") @db.Decimal(9, 3)
+  lengthCm        Int?          @map("length_cm") @db.SmallInt
+  widthCm         Int?          @map("width_cm") @db.SmallInt
+  heightCm        Int?          @map("height_cm") @db.SmallInt
+  goodsCategoryId String?       @map("goods_category_id") @db.Uuid
+  priceClassCode  String?       @map("price_class_code")
+  plate           String?
+  brand           String?
+  model           String?
+  color           String?
+  vin             String?
+  ownershipCard   String?       @map("ownership_card")
+
+  tenant   Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order    CargoOrder     @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  category GoodsCategory? @relation(fields: [tenantId, goodsCategoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId, seq])
+  @@index([tenantId, goodsCategoryId])
+  @@index([tenantId, plate])
+  @@map("cargo_items")
+}
+
+/// Versión de la cotización: su cálculo congelado (`pricing`), el total final y su aceptación o cierre.
+model CargoQuote {
+  id                    String                 @id @default(uuid(7)) @db.Uuid
+  tenantId              String                 @map("tenant_id") @db.Uuid
+  orderId               String                 @map("order_id") @db.Uuid
+  version               Int                    @db.SmallInt
+  status                CargoQuoteStatus       @default(SENT)
+  rateTableVersionId    String?                @map("rate_table_version_id") @db.Uuid
+  routeId               String?                @map("route_id") @db.Uuid
+  pricing               Json
+  computedTotal         Decimal                @map("computed_total") @db.Decimal(14, 2)
+  total                 Decimal                @db.Decimal(14, 2)
+  currency              String                 @default("PEN")
+  overrideReason        String?                @map("override_reason")
+  validUntil            DateTime               @map("valid_until") @db.Date
+  terms                 String?
+  issuedByKind          MembershipChangeActor  @map("issued_by_kind")
+  issuedById            String                 @map("issued_by_id") @db.Uuid
+  issuedAt              DateTime               @map("issued_at") @db.Timestamptz(6)
+  acceptedVia           QuoteAcceptanceVia?    @map("accepted_via")
+  acceptorDocType       PartyDocType?          @map("acceptor_doc_type")
+  acceptorDocCiphertext Bytes?                 @map("acceptor_doc_ciphertext")
+  acceptorDocBidx       Bytes?                 @map("acceptor_doc_bidx")
+  acceptorGivenNames    String?                @map("acceptor_given_names")
+  acceptorLastNames     String?                @map("acceptor_last_names")
+  acceptorKeyVersion    Int?                   @map("acceptor_key_version") @db.SmallInt
+  acceptedByKind        MembershipChangeActor? @map("accepted_by_kind")
+  acceptedById          String?                @map("accepted_by_id") @db.Uuid
+  acceptedAt            DateTime?              @map("accepted_at") @db.Timestamptz(6)
+  closedAt              DateTime?              @map("closed_at") @db.Timestamptz(6)
+  closeReason           String?                @map("close_reason")
+  closedByKind          MembershipChangeActor? @map("closed_by_kind")
+  closedById            String?                @map("closed_by_id") @db.Uuid
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order       CargoOrder        @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  rateVersion RateTableVersion? @relation(fields: [tenantId, rateTableVersionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  route       Route?            @relation(fields: [tenantId, routeId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId, version])
+  @@index([tenantId, rateTableVersionId])
+  @@index([tenantId, routeId])
+  @@map("cargo_quotes")
 }

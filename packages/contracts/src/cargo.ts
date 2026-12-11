@@ -1,0 +1,418 @@
+import { z } from 'zod';
+import { PriceClassCodeSchema } from './fares';
+import { RateQuoteSchema } from './rates';
+import {
+  PartyDocTypeSchema,
+  ShipmentBranchSchema,
+  ShipmentPartyInputSchema,
+  ShipmentPartySchema,
+  partyDocError,
+  shipmentCheckChar,
+  SHIPMENT_CODE_BODY,
+} from './shipments';
+import { PersonNameSchema, normalizeDocNumber } from './customers';
+
+/**
+ * Fase 10.1 · Pedidos de carga y cotización (main-flows F6; data-dictionary §10; F10-Q1 a F10-Q5, Q8 y Q9).
+ * - Un solo pedido para la carga general y los vehículos (F10-Q1): cada renglón dice qué es. La carga general, la
+ *   sobredimensionada y la maquinaria exigen el módulo CARGO; los vehículos, VEHICLE_TRANSPORT.
+ * - El precio lo calcula el servidor: el tarifario de carga (peso, volumen, metro lineal…) para la carga y la tarifa por
+ *   unidad de la ruta (`fares`, VEHICLE_TRANSPORT, por clase) para los vehículos. Quien tiene `cargo.quote.override`
+ *   puede fijar otro total, con su motivo: quedan los dos (F10-Q4).
+ * - Una cotización tiene versiones: emitir una nueva reemplaza a la anterior. Vale los días que fija la empresa
+ *   (F10-Q5); la aceptación la registra quien atiende, con los datos de quien acepta.
+ * - Remitente y consignatario como en las encomiendas (F10-Q8): documento y teléfono cifrados, enmascarados al leer.
+ */
+
+// ---------------------------------------------------------------------------------------------------------------
+// Código del pedido: `YC-XXXXX-XXXXX`, con el mismo alfabeto y verificador que las encomiendas (F10-Q15)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const cargoLabel = (code: string): string => `YC-${code.slice(0, 5)}-${code.slice(5)}`;
+export function parseCargoCode(raw: string): string | null {
+  let c = raw.toUpperCase().replace(/[\s-]/g, '');
+  if (c.length === 12 && c.startsWith('YC')) c = c.slice(2);
+  if (!/^[2-9A-HJ-NP-Z]{10}$/.test(c)) return null;
+  return shipmentCheckChar(c.slice(0, SHIPMENT_CODE_BODY)) === c.slice(SHIPMENT_CODE_BODY) ? c : null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Renglones
+// ---------------------------------------------------------------------------------------------------------------
+
+export const VEHICLE_KINDS = ['MOTORCYCLE', 'CAR', 'PICKUP', 'TRUCK', 'TRACTOR'] as const;
+export const GOODS_KINDS = ['GENERAL', 'OVERSIZED', 'HEAVY_MACHINERY'] as const;
+export const CARGO_ITEM_KINDS = [...GOODS_KINDS, ...VEHICLE_KINDS] as const;
+export const CargoItemKindSchema = z.enum(CARGO_ITEM_KINDS);
+export type CargoItemKind = z.infer<typeof CargoItemKindSchema>;
+export const isVehicleKind = (k: CargoItemKind): boolean => (VEHICLE_KINDS as readonly string[]).includes(k);
+/** El módulo que exige cada tipo (F10-Q1). */
+export const moduleOfKind = (k: CargoItemKind): 'CARGO' | 'VEHICLE_TRANSPORT' =>
+  isVehicleKind(k) ? 'VEHICLE_TRANSPORT' : 'CARGO';
+/** Tipos que siempre llevan medidas: se comparan con la cubierta al asignar (10.2). */
+export const KINDS_WITH_DIMENSIONS: readonly CargoItemKind[] = [
+  'OVERSIZED',
+  'HEAVY_MACHINERY',
+  ...VEHICLE_KINDS,
+];
+export const CARGO_ITEM_KIND_NAME: Record<CargoItemKind, string> = {
+  GENERAL: 'Carga general',
+  OVERSIZED: 'Carga sobredimensionada',
+  HEAVY_MACHINERY: 'Maquinaria pesada',
+  MOTORCYCLE: 'Moto',
+  CAR: 'Auto',
+  PICKUP: 'Camioneta',
+  TRUCK: 'Camión',
+  TRACTOR: 'Tractor',
+};
+
+export const CARGO_MAX_ITEMS = 50;
+export const CARGO_MAX_QUANTITY = 9999;
+/** Hasta 200 t por unidad, como el máximo por unidad de una zona (layouts). */
+export const CARGO_MAX_UNIT_KG = 200_000;
+
+const OptionalNote = (max: number) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
+    z.string().trim().max(max).nullable(),
+  );
+
+const UnitKgSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{1,6}(\.\d{1,3})?$/, 'Peso en kg con hasta 3 decimales (p. ej., 18000)')
+  .transform((v) => Number(v).toFixed(3))
+  .refine((v) => Number(v) > 0, 'El peso es mayor que 0')
+  .refine((v) => Number(v) <= CARGO_MAX_UNIT_KG, 'Hasta 200 000 kg por unidad');
+
+/** Medidas por unidad, en cm: hasta 40 m de largo y 10 m de ancho y de alto. */
+export const CargoDimensionsSchema = z
+  .object({
+    lengthCm: z.number().int().min(1).max(4000),
+    widthCm: z.number().int().min(1).max(1000),
+    heightCm: z.number().int().min(1).max(1000),
+  })
+  .strict();
+export type CargoDimensions = z.infer<typeof CargoDimensionsSchema>;
+
+const PlateSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .transform((v) => v.replace(/\s+/g, ''))
+  .pipe(z.string().regex(/^[A-Z0-9-]{3,10}$/, 'Placa: letras, números y guion (p. ej., ABC-123)'));
+const VehicleText = z.string().trim().min(1, 'Completa el dato').max(40);
+
+/** F10-Q9: placa, marca, modelo y color; VIN y tarjeta de propiedad, si los tiene. */
+export const CargoVehicleInputSchema = z
+  .object({
+    plate: PlateSchema,
+    brand: VehicleText,
+    model: VehicleText,
+    color: VehicleText,
+    vin: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
+      z
+        .string()
+        .trim()
+        .toUpperCase()
+        .regex(/^[A-HJ-NPR-Z0-9]{17}$/, 'VIN: 17 caracteres, sin I, O ni Q')
+        .nullable(),
+    ),
+    ownershipCard: OptionalNote(30),
+  })
+  .strict();
+export type CargoVehicleInput = z.infer<typeof CargoVehicleInputSchema>;
+
+export const CargoItemInputSchema = z
+  .object({
+    kind: CargoItemKindSchema,
+    description: z.string().trim().min(3, 'Describe la carga').max(200),
+    quantity: z.number().int().min(1).max(CARGO_MAX_QUANTITY),
+    /** Peso declarado de UNA unidad (F10-Q9). */
+    unitWeightKg: UnitKgSchema,
+    dimensions: CargoDimensionsSchema.nullable(),
+    /** Carga: su categoría de mercancía (las no aceptadas no se cotizan). */
+    goodsCategoryId: z.uuid().nullable(),
+    /** Vehículos: la clase de la tarifa por unidad (p. ej., AUTO, CAMION). */
+    priceClassCode: PriceClassCodeSchema.nullable(),
+    vehicle: CargoVehicleInputSchema.nullable(),
+  })
+  .strict()
+  .superRefine((it, ctx) => {
+    const issue = (message: string, path: string) => ctx.addIssue({ code: 'custom', message, path: [path] });
+    const vehicle = isVehicleKind(it.kind);
+    if (vehicle) {
+      if (it.quantity !== 1) issue('Cada vehículo va en su propio renglón', 'quantity');
+      if (it.vehicle === null) issue('Faltan la placa, la marca, el modelo y el color', 'vehicle');
+      if (it.priceClassCode === null) issue('Elige la clase de tarifa del vehículo', 'priceClassCode');
+      if (it.goodsCategoryId !== null)
+        issue('Un vehículo no lleva categoría de mercancía', 'goodsCategoryId');
+    } else {
+      if (it.vehicle !== null) issue('Solo los vehículos llevan placa', 'vehicle');
+      if (it.priceClassCode !== null) issue('La carga se cobra con el tarifario de carga', 'priceClassCode');
+    }
+    if (KINDS_WITH_DIMENSIONS.includes(it.kind) && it.dimensions === null) {
+      issue('Indica el largo, el ancho y el alto', 'dimensions');
+    }
+  });
+export type CargoItemInput = z.infer<typeof CargoItemInputSchema>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pedido, cotización y aceptación
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Montos de la carga (valor declarado y totales), en soles: la maquinaria vale más que el tope de una encomienda. */
+export const CargoAmountSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{1,9}(\.\d{1,2})?$/, 'Monto en soles con hasta 2 decimales (p. ej., 4500.50)')
+  .transform((v) => {
+    const [int = '0', dec = ''] = v.split('.');
+    return `${int.replace(/^0+(?=\d)/, '')}.${dec.padEnd(2, '0')}`;
+  })
+  .refine((v) => /[1-9]/.test(v), 'El monto es mayor que 0');
+
+export const CreateCargoOrderRequestSchema = z
+  .object({
+    /** El mostrador (o la agencia) que atiende el pedido. */
+    channelId: z.uuid(),
+    originBranchId: z.uuid(),
+    destinationBranchId: z.uuid(),
+    sender: ShipmentPartyInputSchema,
+    /** El consignatario: quien recibe en destino. */
+    recipient: ShipmentPartyInputSchema,
+    description: z.string().trim().min(3, 'Describe el pedido').max(300),
+    specialConditions: OptionalNote(500),
+    declaredValue: CargoAmountSchema.nullable(),
+    items: z.array(CargoItemInputSchema).min(1, 'Agrega al menos un renglón').max(CARGO_MAX_ITEMS),
+  })
+  .strict()
+  .refine((o) => o.originBranchId !== o.destinationBranchId, {
+    message: 'El origen y el destino son distintos',
+    path: ['destinationBranchId'],
+  });
+export type CreateCargoOrderRequest = z.infer<typeof CreateCargoOrderRequestSchema>;
+
+/** Con qué se calcula: el tarifario de carga (si hay carga) y la ruta de la tarifa (si hay vehículos). */
+export const CargoQuoteRequestSchema = z
+  .object({ rateTableId: z.uuid().nullable(), routeId: z.uuid().nullable() })
+  .strict();
+export type CargoQuoteRequest = z.infer<typeof CargoQuoteRequestSchema>;
+
+const ReasonSchema = z.string().trim().min(3, 'Escribe el motivo').max(300);
+
+export const IssueCargoQuoteRequestSchema = z
+  .object({
+    rateTableId: z.uuid().nullable(),
+    routeId: z.uuid().nullable(),
+    /** El total calculado que vio quien cotiza: si el servidor calcula otro, 409. */
+    expectedComputedTotal: CargoAmountSchema,
+    /** F10-Q4: otro total, con `cargo.quote.override` y su motivo. */
+    finalTotal: CargoAmountSchema.nullable(),
+    overrideReason: ReasonSchema.nullable(),
+  })
+  .strict()
+  .superRefine((q, ctx) => {
+    if ((q.finalTotal === null) !== (q.overrideReason === null)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['overrideReason'],
+        message: q.finalTotal === null ? 'El motivo va con otro total' : 'Escribe por qué cambia el total',
+      });
+    }
+  });
+export type IssueCargoQuoteRequest = z.infer<typeof IssueCargoQuoteRequestSchema>;
+
+export const QUOTE_ACCEPTANCE_VIAS = ['IN_PERSON', 'PHONE', 'MESSAGE'] as const;
+export const QuoteAcceptanceViaSchema = z.enum(QUOTE_ACCEPTANCE_VIAS);
+export type QuoteAcceptanceVia = z.infer<typeof QuoteAcceptanceViaSchema>;
+
+/** Quien acepta: nombre y documento (F10-Q5). */
+export const QuoteAcceptorInputSchema = z
+  .object({
+    docType: PartyDocTypeSchema,
+    docNumber: z.string().trim().min(1).max(40).transform(normalizeDocNumber),
+    givenNames: PersonNameSchema,
+    lastNames: PersonNameSchema.nullable(),
+  })
+  .strict()
+  .superRefine((p, ctx) => {
+    const error = partyDocError(p.docType, p.docNumber);
+    if (error) ctx.addIssue({ code: 'custom', message: error, path: ['docNumber'] });
+    if ((p.docType === 'RUC') !== (p.lastNames === null)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: p.docType === 'RUC' ? 'Con RUC va solo la razón social' : 'Faltan los apellidos',
+        path: ['lastNames'],
+      });
+    }
+  });
+export type QuoteAcceptorInput = z.infer<typeof QuoteAcceptorInputSchema>;
+
+export const AcceptCargoQuoteRequestSchema = z
+  .object({
+    via: QuoteAcceptanceViaSchema,
+    acceptedBy: QuoteAcceptorInputSchema,
+    /** El total que aceptó el cliente: si no es el de esa versión, 409. */
+    expectedTotal: CargoAmountSchema,
+  })
+  .strict();
+export type AcceptCargoQuoteRequest = z.infer<typeof AcceptCargoQuoteRequestSchema>;
+
+export const ReasonRequestSchema = z.object({ reason: ReasonSchema }).strict();
+export type ReasonRequest = z.infer<typeof ReasonRequestSchema>;
+
+/** F10-Q5: días que vale una cotización (sin valor impuesto) y sus términos (texto de la empresa, provisional, P5). */
+export const CargoSettingsSchema = z
+  .object({
+    quoteValidDays: z.number().int().min(1).max(90).nullable(),
+    quoteTerms: OptionalNote(4000),
+  })
+  .strict();
+export type CargoSettings = z.infer<typeof CargoSettingsSchema>;
+
+export const CARGO_ORDER_STATUSES = [
+  'REQUESTED',
+  'QUOTED',
+  'APPROVED',
+  'CONTRACTED',
+  'SCHEDULED',
+  'LOADED',
+  'IN_TRANSIT',
+  'UNLOADED',
+  'DELIVERED',
+  'CANCELLED',
+] as const;
+export const CargoOrderStatusSchema = z.enum(CARGO_ORDER_STATUSES);
+export type CargoOrderStatus = z.infer<typeof CargoOrderStatusSchema>;
+
+export const CargoOrdersQuerySchema = z
+  .object({
+    code: z.string().trim().max(30).optional(),
+    docType: PartyDocTypeSchema.optional(),
+    docNumber: z.string().trim().min(1).max(40).transform(normalizeDocNumber).optional(),
+    status: CargoOrderStatusSchema.optional(),
+  })
+  .strict()
+  .superRefine((q, ctx) => {
+    if ((q.docType === undefined) !== (q.docNumber === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['docNumber'],
+        message: 'Indica el tipo y el número de documento',
+      });
+    }
+    if (q.code !== undefined && q.docType !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['code'], message: 'Busca por código o por documento' });
+    }
+  });
+export type CargoOrdersQuery = z.infer<typeof CargoOrdersQuerySchema>;
+export const CARGO_ORDERS_LIMIT = 50;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Respuestas
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Precio de un vehículo: la tarifa por unidad de la ruta, por su clase. */
+export const CargoFareLineSchema = z.object({
+  itemSeq: z.number().int(),
+  fareId: z.string(),
+  priceClassCode: z.string(),
+  quantity: z.number().int(),
+  unitPrice: z.string(),
+  amount: z.string(),
+});
+export type CargoFareLine = z.infer<typeof CargoFareLineSchema>;
+
+export const CargoPricingSchema = z.object({
+  /** La carga general, con el tarifario de carga (null si el pedido solo trae vehículos). */
+  rate: RateQuoteSchema.nullable(),
+  /** Los vehículos, con la tarifa de la ruta. */
+  routeId: z.string().nullable(),
+  fares: z.array(CargoFareLineSchema),
+  computedTotal: z.string(),
+});
+export type CargoPricing = z.infer<typeof CargoPricingSchema>;
+
+export const CARGO_QUOTE_STATUSES = ['SENT', 'ACCEPTED', 'SUPERSEDED', 'REJECTED', 'CANCELLED'] as const;
+export const CargoQuoteStatusSchema = z.enum(CARGO_QUOTE_STATUSES);
+/** EXPIRED: enviada y ya vencida (se calcula: no hay un proceso que la cambie). */
+export const CargoQuotePhaseSchema = z.enum([...CARGO_QUOTE_STATUSES, 'EXPIRED']);
+export type CargoQuotePhase = z.infer<typeof CargoQuotePhaseSchema>;
+
+export const CargoQuoteSchema = CargoPricingSchema.extend({
+  id: z.string(),
+  version: z.number().int(),
+  phase: CargoQuotePhaseSchema,
+  total: z.string(),
+  overrideReason: z.string().nullable(),
+  /** Último día en que se puede aceptar (calendario de la empresa). */
+  validUntil: z.string(),
+  terms: z.string().nullable(),
+  issuedAt: z.string(),
+  accepted: z
+    .object({
+      via: QuoteAcceptanceViaSchema,
+      docType: PartyDocTypeSchema,
+      docNumberMasked: z.string(),
+      givenNames: z.string(),
+      lastNames: z.string().nullable(),
+      at: z.string(),
+    })
+    .nullable(),
+  closed: z.object({ reason: z.string().nullable(), at: z.string() }).nullable(),
+});
+export type CargoQuote = z.infer<typeof CargoQuoteSchema>;
+
+export const CargoItemSchema = z.object({
+  id: z.string(),
+  seq: z.number().int(),
+  kind: CargoItemKindSchema,
+  description: z.string(),
+  quantity: z.number().int(),
+  unitWeightKg: z.string(),
+  dimensions: CargoDimensionsSchema.nullable(),
+  goodsCategory: z.object({ id: z.string(), name: z.string() }).nullable(),
+  priceClassCode: z.string().nullable(),
+  vehicle: z
+    .object({
+      plate: z.string(),
+      brand: z.string(),
+      model: z.string(),
+      color: z.string(),
+      vin: z.string().nullable(),
+      ownershipCard: z.string().nullable(),
+    })
+    .nullable(),
+});
+export type CargoItem = z.infer<typeof CargoItemSchema>;
+
+export const CargoOrderSummarySchema = z.object({
+  id: z.string(),
+  code: z.string(),
+  label: z.string(),
+  status: CargoOrderStatusSchema,
+  origin: ShipmentBranchSchema,
+  destination: ShipmentBranchSchema,
+  senderName: z.string(),
+  recipientName: z.string(),
+  items: z.number().int(),
+  vehicles: z.number().int(),
+  requestedAt: z.string(),
+});
+export type CargoOrderSummary = z.infer<typeof CargoOrderSummarySchema>;
+export const CargoOrdersResponseSchema = z.object({ orders: z.array(CargoOrderSummarySchema) });
+export type CargoOrdersResponse = z.infer<typeof CargoOrdersResponseSchema>;
+
+export const CargoOrderSchema = CargoOrderSummarySchema.extend({
+  sender: ShipmentPartySchema,
+  recipient: ShipmentPartySchema,
+  description: z.string(),
+  specialConditions: z.string().nullable(),
+  declaredValue: z.string().nullable(),
+  lines: z.array(CargoItemSchema),
+  quotes: z.array(CargoQuoteSchema),
+  cancellation: z.object({ reason: z.string(), at: z.string() }).nullable(),
+});
+export type CargoOrder = z.infer<typeof CargoOrderSchema>;

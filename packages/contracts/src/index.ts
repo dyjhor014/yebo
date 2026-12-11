@@ -29,6 +29,7 @@ export * from './boarding';
 export * from './manifests';
 export * from './desk';
 export * from './rates';
+export * from './cargo';
 export * from './shipments';
 export * from './transfers';
 export * from './tracking';

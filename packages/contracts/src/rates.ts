@@ -10,16 +10,35 @@ import { z } from 'zod';
  *   rango, se busca en la siguiente.
  * - Los bultos se agrupan por categoría: cada grupo es una línea, con su regla. El mínimo de la regla vale para la línea.
  * - El cálculo usa enteros (gramos, cm³ y céntimos): el resultado no depende de la coma flotante.
+ * - Fase 10.1: un tarifario es de encomiendas (PARCEL) o de carga (CARGO, F10-Q3). La carga se cobra además por metro
+ *   lineal (LINEAR: el largo de cada unidad, lo que ocupa en una cubierta). Un renglón de carga lleva su cantidad.
  */
-export const CHARGE_BASES = ['WEIGHT', 'VOLUME', 'GREATER_OF', 'SUM', 'PER_PACKAGE', 'FIXED'] as const;
+export const CHARGE_BASES = [
+  'WEIGHT',
+  'VOLUME',
+  'GREATER_OF',
+  'SUM',
+  'PER_PACKAGE',
+  'FIXED',
+  'LINEAR',
+] as const;
 export const ChargeBasisSchema = z.enum(CHARGE_BASES);
 export type ChargeBasis = z.infer<typeof ChargeBasisSchema>;
+
+/** Para qué es un tarifario: encomiendas (Fase 9) o carga (Fase 10). */
+export const RATE_SERVICES = ['PARCEL', 'CARGO'] as const;
+export const RateServiceSchema = z.enum(RATE_SERVICES);
+export type RateService = z.infer<typeof RateServiceSchema>;
+/** Formas de cobro que solo tienen sentido en la carga. */
+export const CARGO_ONLY_BASES: readonly ChargeBasis[] = ['LINEAR'];
 
 export const RATE_CURRENCY = 'PEN';
 export const RATE_MAX_RULES = 1000;
 export const PARCEL_MAX_PACKAGES = 100;
 /** Criterios que necesitan las medidas de cada bulto. */
 export const BASES_WITH_VOLUME: readonly ChargeBasis[] = ['VOLUME', 'GREATER_OF', 'SUM'];
+/** Criterios que necesitan las medidas (el volumen o el largo). */
+export const BASES_WITH_DIMENSIONS: readonly ChargeBasis[] = [...BASES_WITH_VOLUME, 'LINEAR'];
 /** Los precios que lleva cada regla según el criterio de su versión (y ningún otro). */
 export const RULE_PRICES = {
   WEIGHT: ['pricePerKg'],
@@ -28,9 +47,16 @@ export const RULE_PRICES = {
   SUM: ['pricePerKg', 'pricePerM3'],
   PER_PACKAGE: ['pricePerPackage'],
   FIXED: ['fixedPrice'],
+  LINEAR: ['pricePerLinearM'],
 } as const satisfies Record<ChargeBasis, readonly RulePrice[]>;
-type RulePrice = 'pricePerKg' | 'pricePerM3' | 'pricePerPackage' | 'fixedPrice';
-const ALL_PRICES: readonly RulePrice[] = ['pricePerKg', 'pricePerM3', 'pricePerPackage', 'fixedPrice'];
+type RulePrice = 'pricePerKg' | 'pricePerM3' | 'pricePerPackage' | 'fixedPrice' | 'pricePerLinearM';
+const ALL_PRICES: readonly RulePrice[] = [
+  'pricePerKg',
+  'pricePerM3',
+  'pricePerPackage',
+  'fixedPrice',
+  'pricePerLinearM',
+];
 
 /** Decimal no negativo en texto, normalizado (`1.5` → `1.500`). */
 const decimal = (integers: number, places: number, label: string) =>
@@ -58,6 +84,8 @@ const QuantitySchema = decimal(6, 6, 'Cantidad con hasta 6 decimales');
 export const WEIGHT_STEPS = ['0.001', '0.100', '0.500', '1.000'] as const;
 export const VOLUME_STEPS = ['0.000001', '0.001000', '0.010000', '0.100000'] as const;
 export const AMOUNT_STEPS = ['0.01', '0.10', '0.50', '1.00'] as const;
+/** Metros lineales: al centímetro, a 10 cm, a medio metro o al metro. */
+export const LINEAR_STEPS = ['0.01', '0.10', '0.50', '1.00'] as const;
 
 export const GoodsCategoryCodeSchema = z
   .string()
@@ -88,19 +116,27 @@ export type GoodsCategoriesResponse = z.infer<typeof GoodsCategoriesResponseSche
 
 export const RateTableRequestSchema = z.object({ name: NameSchema }).strict();
 export type RateTableRequest = z.infer<typeof RateTableRequestSchema>;
+/** Al crearlo se elige para qué es (no cambia después); sin indicarlo, de encomiendas. */
+export const CreateRateTableRequestSchema = z
+  .object({ name: NameSchema, service: RateServiceSchema.default('PARCEL') })
+  .strict();
+export type CreateRateTableRequest = z.infer<typeof CreateRateTableRequestSchema>;
 
 export const RateRuleInputSchema = z
   .object({
     originLocationId: z.uuid().nullable(),
     destinationLocationId: z.uuid().nullable(),
     goodsCategoryId: z.uuid().nullable(),
-    /** Rango [desde, hasta) sobre lo que se cobra: m³ con VOLUME; kg con los demás (el volumétrico con GREATER_OF). */
+    /** Rango [desde, hasta) sobre lo que se cobra: m³ con VOLUME, metros con LINEAR; kg con los demás (el volumétrico
+     *  con GREATER_OF). */
     rangeFrom: QuantitySchema,
     rangeTo: QuantitySchema.nullable(),
     pricePerKg: RateAmountSchema.nullable(),
     pricePerM3: RateAmountSchema.nullable(),
     pricePerPackage: RateAmountSchema.nullable(),
     fixedPrice: RateAmountSchema.nullable(),
+    /** Precio por metro lineal (LINEAR, solo carga). Sin indicarlo, ninguno. */
+    pricePerLinearM: RateAmountSchema.nullable().default(null),
     /** Cargo mínimo de la línea. */
     minCharge: RateAmountSchema.nullable(),
   })
@@ -122,6 +158,8 @@ export const RateDraftSchema = z
     weightStep: z.enum(WEIGHT_STEPS),
     volumeStep: z.enum(VOLUME_STEPS),
     amountStep: z.enum(AMOUNT_STEPS),
+    /** Paso de los metros lineales (solo cuenta con LINEAR). */
+    linearStep: z.enum(LINEAR_STEPS).default('0.01'),
     /** Cargo mínimo del envío entero. */
     minCharge: RateAmountSchema.nullable(),
     rules: z.array(RateRuleInputSchema).min(1, 'Agrega al menos una regla').max(RATE_MAX_RULES),
@@ -241,6 +279,7 @@ export type RateVersionSummary = z.infer<typeof RateVersionSummarySchema>;
 export const RateTableSchema = z.object({
   id: z.string(),
   name: z.string(),
+  service: RateServiceSchema,
   archived: z.boolean(),
   versions: z.array(RateVersionSummarySchema),
 });
@@ -252,6 +291,7 @@ export const RateVersionSchema = RateVersionSummarySchema.omit({ rules: true }).
   weightStep: z.enum(WEIGHT_STEPS),
   volumeStep: z.enum(VOLUME_STEPS),
   amountStep: z.enum(AMOUNT_STEPS),
+  linearStep: z.enum(LINEAR_STEPS),
   minCharge: z.string().nullable(),
   rules: z.array(RateRuleSchema),
 });
@@ -273,6 +313,8 @@ export const QuoteLineSchema = z.object({
   /** Lo que se cobra, ya redondeado: kg (volumétrico con GREATER_OF) y m³, según el criterio. */
   billedKg: z.string().nullable(),
   billedM3: z.string().nullable(),
+  /** Metros lineales cobrados: solo con LINEAR (10.1). */
+  billedLinearM: z.string().optional(),
   /** Antes del mínimo de la regla. */
   computed: z.string(),
   minApplied: z.boolean(),
@@ -284,6 +326,8 @@ export const QuoteLineSchema = z.object({
       pricePerM3: z.string().nullable(),
       pricePerPackage: z.string().nullable(),
       fixedPrice: z.string().nullable(),
+      /** Solo con LINEAR (10.1). */
+      pricePerLinearM: z.string().nullable().optional(),
     })
     .optional(),
 });
@@ -354,33 +398,46 @@ export function matchRateRule<R extends RateRuleInput>(
   return null;
 }
 
+/** Un bulto, o un renglón de carga con `quantity` unidades iguales (peso y medidas por unidad). */
+export type RatePackage = ParcelPackageInput & { quantity?: number };
+
 /** Cotiza unos bultos con una versión del tarifario. Lanza `RateQuoteError` si falta un dato o una regla. */
 export function computeRateQuote(
-  v: Omit<RateDraft, 'rules'> & { rules: readonly RateRule[] },
+  v: Omit<RateDraft, 'rules' | 'linearStep'> & {
+    linearStep?: RateDraft['linearStep'];
+    rules: readonly RateRule[];
+  },
   q: {
     originLocationId: string;
     destinationLocationId: string;
-    packages: readonly ParcelPackageInput[];
+    packages: readonly RatePackage[];
   },
 ): Pick<RateQuote, 'lines' | 'subtotal' | 'minApplied' | 'total'> {
   const basis = v.chargeBasis;
   const withVolume = BASES_WITH_VOLUME.includes(basis);
-  const groups = new Map<string | null, { n: number; grams: bigint; billed: bigint; cm3: bigint | null }>();
+  const groups = new Map<
+    string | null,
+    { n: number; grams: bigint; billed: bigint; cm3: bigint | null; cm: bigint }
+  >();
   q.packages.forEach((p, i) => {
+    const qty = BigInt(p.quantity ?? 1);
     const grams = units(p.weightKg, 3);
     const cm3 = p.dimensions
       ? BigInt(p.dimensions.lengthCm) * BigInt(p.dimensions.widthCm) * BigInt(p.dimensions.heightCm)
       : null;
-    if (withVolume && cm3 === null) throw new RateQuoteError('DIMENSIONS_REQUIRED', i);
-    // El mayor de los dos, bulto por bulto: el peso volumétrico sube al gramo.
+    if (BASES_WITH_DIMENSIONS.includes(basis) && cm3 === null) {
+      throw new RateQuoteError('DIMENSIONS_REQUIRED', i);
+    }
+    // El mayor de los dos, unidad por unidad: el peso volumétrico sube al gramo.
     const volumetric =
       basis === 'GREATER_OF' ? ceilDiv((cm3 ?? 0n) * 1000n, BigInt(v.volumetricFactor ?? 1)) : 0n;
-    const g = groups.get(p.goodsCategoryId) ?? { n: 0, grams: 0n, billed: 0n, cm3: 0n };
+    const g = groups.get(p.goodsCategoryId) ?? { n: 0, grams: 0n, billed: 0n, cm3: 0n, cm: 0n };
     groups.set(p.goodsCategoryId, {
-      n: g.n + 1,
-      grams: g.grams + grams,
-      billed: g.billed + (volumetric > grams ? volumetric : grams),
-      cm3: g.cm3 === null || cm3 === null ? null : g.cm3 + cm3,
+      n: g.n + Number(qty),
+      grams: g.grams + grams * qty,
+      billed: g.billed + (volumetric > grams ? volumetric : grams) * qty,
+      cm3: g.cm3 === null || cm3 === null ? null : g.cm3 + cm3 * qty,
+      cm: g.cm + BigInt(p.dimensions?.lengthCm ?? 0) * qty,
     });
   });
 
@@ -389,12 +446,11 @@ export function computeRateQuote(
   for (const [goodsCategoryId, g] of groups) {
     const billedGrams = ceilTo(g.billed, units(v.weightStep, 3));
     const billedCm3 = withVolume ? ceilTo(g.cm3 ?? 0n, units(v.volumeStep, 6)) : 0n;
-    const byVolume = basis === 'VOLUME';
-    const rule = matchRateRule(
-      v.rules,
-      { ...q, goodsCategoryId },
-      byVolume ? billedCm3 : billedGrams * 1000n,
-    );
+    // Metros lineales en cm: el paso en metros con 2 decimales es el paso en cm.
+    const billedCm = basis === 'LINEAR' ? ceilTo(g.cm, units(v.linearStep ?? '0.01', 2)) : 0n;
+    const measure =
+      basis === 'VOLUME' ? billedCm3 : basis === 'LINEAR' ? billedCm * 10_000n : billedGrams * 1000n;
+    const rule = matchRateRule(v.rules, { ...q, goodsCategoryId }, measure);
     if (!rule) throw new RateQuoteError('NO_RULE', null, goodsCategoryId);
     const cents = (p: RulePrice) => units(rule[p] ?? '0', 2);
     const kg = roundDiv(cents('pricePerKg') * billedGrams, 1000n);
@@ -406,6 +462,7 @@ export function computeRateQuote(
       SUM: () => kg + m3,
       PER_PACKAGE: () => cents('pricePerPackage') * BigInt(g.n),
       FIXED: () => cents('fixedPrice'),
+      LINEAR: () => roundDiv(cents('pricePerLinearM') * billedCm, 100n),
     }[basis]();
     const min = rule.minCharge === null ? 0n : units(rule.minCharge, 2);
     const amount = computed < min ? min : computed;
@@ -419,6 +476,8 @@ export function computeRateQuote(
       billedKg:
         basis === 'WEIGHT' || basis === 'GREATER_OF' || basis === 'SUM' ? format(billedGrams, 3) : null,
       billedM3: basis === 'VOLUME' || basis === 'SUM' ? format(billedCm3, 6) : null,
+      // Solo al cobrar el metro lineal: lo congelado de las encomiendas queda como antes de la 10.1.
+      ...(basis === 'LINEAR' ? { billedLinearM: format(billedCm, 2) } : {}),
       computed: format(computed, 2),
       minApplied: computed < min,
       amount: format(amount, 2),
@@ -427,6 +486,7 @@ export function computeRateQuote(
         pricePerM3: rule.pricePerM3,
         pricePerPackage: rule.pricePerPackage,
         fixedPrice: rule.fixedPrice,
+        ...(basis === 'LINEAR' ? { pricePerLinearM: rule.pricePerLinearM } : {}),
       },
     });
   }

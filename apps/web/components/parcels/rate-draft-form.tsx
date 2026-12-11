@@ -3,7 +3,6 @@
 import {
   AMOUNT_STEPS,
   BASES_WITH_VOLUME,
-  CHARGE_BASES,
   VOLUME_STEPS,
   WEIGHT_STEPS,
   type ChargeBasis,
@@ -17,6 +16,7 @@ import { useState } from 'react';
 import { DANGER_BUTTON, Empty, ROW_ACTION } from '@/components/panel/kit';
 import {
   BASIS_NAME,
+  PARCEL_BASES,
   PRICE_NAME,
   newRule,
   pairLabel,
@@ -164,7 +164,7 @@ export function RateDraftForm({
           value={form.basis}
           onChange={(e) => set({ basis: e.target.value as ChargeBasis })}
         >
-          {CHARGE_BASES.map((b) => (
+          {PARCEL_BASES.map((b) => (
             <option key={b} value={b}>
               {BASIS_NAME[b]}
             </option>

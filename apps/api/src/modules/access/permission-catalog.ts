@@ -163,11 +163,12 @@ export const PERMISSION_CATALOG = {
     sensitive: true,
     description: 'Revertir la última llegada o salida de un viaje registrada por error, con su motivo',
   },
-  // Fase 9.1: tarifario de encomiendas (F9-Q1); las rutas exigen además el módulo PARCELS.
+  // Fase 9.1: tarifario de encomiendas (F9-Q1); las rutas exigen además el módulo PARCELS. 10.1: también los de carga
+  // (módulo CARGO).
   'rates.manage': {
     module: 'PARCELS',
     sensitive: false,
-    description: 'Gestionar los tarifarios de encomiendas y las categorías de mercancía',
+    description: 'Gestionar los tarifarios de encomiendas y de carga, y las categorías de mercancía',
   },
   // Fase 9.2: recepción de encomiendas (módulo PARCELS).
   'shipments.receive': {
@@ -233,6 +234,27 @@ export const PERMISSION_CATALOG = {
     module: 'PARCELS',
     sensitive: true,
     description: 'Cambiar la sucursal de recojo de una encomienda a otra del mismo distrito',
+  },
+  // Fase 10.1: pedidos de carga y de vehículos, y su cotización (módulos CARGO o VEHICLE_TRANSPORT).
+  'cargo.quote': {
+    module: 'CARGO',
+    sensitive: false,
+    description: 'Registrar pedidos de carga y de vehículos, cotizarlos y anotar su aceptación',
+  },
+  'cargo.read': {
+    module: 'CARGO',
+    sensitive: false,
+    description: 'Buscar y ver los pedidos de carga y sus cotizaciones',
+  },
+  'cargo.quote.override': {
+    module: 'CARGO',
+    sensitive: true,
+    description: 'Cotizar la carga con un total distinto del calculado, con su motivo',
+  },
+  'cargo.configure': {
+    module: 'CARGO',
+    sensitive: true,
+    description: 'Configurar la vigencia y los términos de las cotizaciones de carga',
   },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 

@@ -55,7 +55,15 @@ describe('borrador del tarifario (9.6a)', () => {
   });
 
   it('al cambiar la forma de cobro se envían solo sus precios, y el factor solo con «mayor»', () => {
-    const r = rule({ prices: { pricePerKg: '2.5', pricePerM3: '', pricePerPackage: '', fixedPrice: '15' } });
+    const r = rule({
+      prices: {
+        pricePerKg: '2.5',
+        pricePerM3: '',
+        pricePerPackage: '',
+        fixedPrice: '15',
+        pricePerLinearM: '',
+      },
+    });
     const fixed = buildDraft(form({ basis: 'FIXED', factor: '6000', rules: [r] }));
     expect(fixed).toMatchObject({
       ok: true,
@@ -131,6 +139,7 @@ describe('borrador del tarifario (9.6a)', () => {
       weightStep: '0.500',
       volumeStep: '0.000001',
       amountStep: '0.10',
+      linearStep: '0.01',
       minCharge: null,
       rules: [
         {
@@ -144,6 +153,7 @@ describe('borrador del tarifario (9.6a)', () => {
           pricePerM3: null,
           pricePerPackage: null,
           fixedPrice: null,
+          pricePerLinearM: null,
           minCharge: '10.00',
         },
       ],

@@ -1,4 +1,6 @@
 import {
+  CARGO_ONLY_BASES,
+  CHARGE_BASES,
   RULE_PRICES,
   RateDraftSchema,
   type ChargeBasis,
@@ -40,15 +42,20 @@ export const BASIS_NAME: Record<ChargeBasis, string> = {
   SUM: 'Peso más volumen',
   PER_PACKAGE: 'Por bulto',
   FIXED: 'Monto fijo',
+  LINEAR: 'Por metro lineal',
 };
 export const PRICE_NAME: Record<RulePrice, string> = {
   pricePerKg: 'S/ por kg',
   pricePerM3: 'S/ por m³',
   pricePerPackage: 'S/ por bulto',
   fixedPrice: 'S/ en total',
+  pricePerLinearM: 'S/ por metro lineal',
 };
 /** En qué se miden los rangos. */
-export const rangeUnit = (basis: ChargeBasis) => (basis === 'VOLUME' ? 'm³' : 'kg');
+export const rangeUnit = (basis: ChargeBasis) =>
+  basis === 'VOLUME' ? 'm³' : basis === 'LINEAR' ? 'm' : 'kg';
+/** Las formas de cobro de las encomiendas: el metro lineal es solo de la carga (Fase 10.1). */
+export const PARCEL_BASES = CHARGE_BASES.filter((b) => !(CARGO_ONLY_BASES as readonly string[]).includes(b));
 export const pricesOf = (basis: ChargeBasis): readonly RulePrice[] => RULE_PRICES[basis];
 
 const NO_PRICES: Record<RulePrice, string> = {
@@ -56,6 +63,7 @@ const NO_PRICES: Record<RulePrice, string> = {
   pricePerM3: '',
   pricePerPackage: '',
   fixedPrice: '',
+  pricePerLinearM: '',
 };
 let nextKey = 0;
 export const newRule = (): RuleForm => ({
@@ -103,6 +111,7 @@ export function formOf(v: RateVersion): RateForm {
         pricePerM3: r.pricePerM3 ?? '',
         pricePerPackage: r.pricePerPackage ?? '',
         fixedPrice: r.fixedPrice ?? '',
+        pricePerLinearM: r.pricePerLinearM ?? '',
       },
       min: r.minCharge ?? '',
     })),
@@ -127,6 +136,7 @@ function ruleInput(
     pricePerM3: price('pricePerM3'),
     pricePerPackage: price('pricePerPackage'),
     fixedPrice: price('fixedPrice'),
+    pricePerLinearM: price('pricePerLinearM'),
     minCharge: orNull(r.min),
   };
 }
