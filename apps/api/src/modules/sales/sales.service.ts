@@ -11,14 +11,16 @@ const invalid = (message: string) => new AppError('VALIDATION_FAILED', message, 
 /** Alfabeto de los códigos legibles: sin 0, O, 1 ni I. */
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
-/** Una línea de la venta con su origen tipado: un pasajero de una reserva o un envío (9.2). */
+/** Una línea de la venta con su origen tipado: un pasajero de una reserva, un envío (9.2) o un pedido de carga (10.2a). */
 export type SaleLineInput = {
   description: string;
   unitPrice: Prisma.Decimal;
   discount: Prisma.Decimal;
   discountReason: string | null;
 } & (
-  { concept: 'PASSENGER_FARE'; bookingItemId: string } | { concept: 'PARCEL_FREIGHT'; shipmentId: string }
+  | { concept: 'PASSENGER_FARE'; bookingItemId: string }
+  | { concept: 'PARCEL_FREIGHT'; shipmentId: string }
+  | { concept: 'CARGO_FREIGHT'; cargoOrderId: string }
 );
 
 export interface RecordSaleInput {
@@ -83,6 +85,7 @@ export class SalesService {
         lineTotal: l.unitPrice.minus(l.discount),
         bookingItemId: l.concept === 'PASSENGER_FARE' ? l.bookingItemId : null,
         shipmentId: l.concept === 'PARCEL_FREIGHT' ? l.shipmentId : null,
+        cargoOrderId: l.concept === 'CARGO_FREIGHT' ? l.cargoOrderId : null,
       })),
     });
     for (const p of input.payments) {

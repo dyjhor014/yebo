@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { PriceClassCodeSchema } from './fares';
 import { RateQuoteSchema } from './rates';
+import { PaymentInputSchema, SALE_MAX_PAYMENTS, SaleViewSchema } from './sales';
 import {
   PartyDocTypeSchema,
+  PaymentModeSchema,
   ShipmentBranchSchema,
   ShipmentPartyInputSchema,
   ShipmentPartySchema,
@@ -263,14 +265,46 @@ export type AcceptCargoQuoteRequest = z.infer<typeof AcceptCargoQuoteRequestSche
 export const ReasonRequestSchema = z.object({ reason: ReasonSchema }).strict();
 export type ReasonRequest = z.infer<typeof ReasonRequestSchema>;
 
-/** F10-Q5: días que vale una cotización (sin valor impuesto) y sus términos (texto de la empresa, provisional, P5). */
+/**
+ * F10-Q5: días que vale una cotización (sin valor impuesto) y sus términos (texto de la empresa, provisional, P5).
+ * F10-Q7 (10.2a): si la empresa permite contratar con el pago en destino (apagado por defecto, como F9-Q4).
+ */
 export const CargoSettingsSchema = z
   .object({
     quoteValidDays: z.number().int().min(1).max(90).nullable(),
     quoteTerms: OptionalNote(4000),
+    allowPayAtDestination: z.boolean(),
   })
   .strict();
 export type CargoSettings = z.infer<typeof CargoSettingsSchema>;
+
+/**
+ * Fase 10.2a · Contratar (F10-Q7): el pago completo de la cotización aceptada, en un mostrador de la sucursal de origen
+ * o en una agencia; o, si la empresa lo permite, en destino (se cobra al entregar, en la 10.3).
+ */
+export const ContractCargoOrderRequestSchema = z
+  .object({
+    /** El mostrador (o la agencia) donde se contrata y se cobra. */
+    channelId: z.uuid(),
+    /** El total aceptado que se cobra: si no es el de la cotización aceptada, 409. */
+    expectedTotal: CargoAmountSchema,
+    paymentMode: PaymentModeSchema,
+    payments: z.array(PaymentInputSchema).max(SALE_MAX_PAYMENTS),
+  })
+  .strict()
+  .superRefine((c, ctx) => {
+    if ((c.paymentMode === 'ORIGIN') !== c.payments.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['payments'],
+        message:
+          c.paymentMode === 'ORIGIN'
+            ? 'Registra el pago completo'
+            : 'Con pago en destino no se cobra al contratar',
+      });
+    }
+  });
+export type ContractCargoOrderRequest = z.infer<typeof ContractCargoOrderRequestSchema>;
 
 export const CARGO_ORDER_STATUSES = [
   'REQUESTED',
@@ -413,6 +447,9 @@ export const CargoOrderSchema = CargoOrderSummarySchema.extend({
   declaredValue: z.string().nullable(),
   lines: z.array(CargoItemSchema),
   quotes: z.array(CargoQuoteSchema),
+  /** 10.2a: la contratación (modo de pago y cuándo) y su venta con los pagos (null con pago en destino). */
+  contract: z.object({ paymentMode: PaymentModeSchema, at: z.string() }).nullable(),
+  sale: SaleViewSchema.nullable(),
   cancellation: z.object({ reason: z.string(), at: z.string() }).nullable(),
 });
 export type CargoOrder = z.infer<typeof CargoOrderSchema>;

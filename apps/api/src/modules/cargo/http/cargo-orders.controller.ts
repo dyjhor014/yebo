@@ -17,6 +17,7 @@ import {
   CargoOrdersQuerySchema,
   CargoQuoteRequestSchema,
   CargoSettingsSchema,
+  ContractCargoOrderRequestSchema,
   CreateCargoOrderRequestSchema,
   IDEMPOTENCY_KEY_HEADER,
   IdempotencyKeySchema,
@@ -27,6 +28,7 @@ import {
   type CargoOrdersResponse,
   type CargoPricing,
   type CargoSettings,
+  type ContractCargoOrderRequest,
   type CreateCargoOrderRequest,
   type IssueCargoQuoteRequest,
 } from '@yebo/contracts';
@@ -42,11 +44,21 @@ class IssueCargoQuoteRequestDto extends createZodDto(IssueCargoQuoteRequestSchem
 class AcceptCargoQuoteRequestDto extends createZodDto(AcceptCargoQuoteRequestSchema) {}
 class ReasonRequestDto extends createZodDto(ReasonRequestSchema) {}
 class CargoSettingsDto extends createZodDto(CargoSettingsSchema) {}
+class ContractCargoOrderRequestDto extends createZodDto(ContractCargoOrderRequestSchema) {}
+
+const idempotencyKey = (key: string | undefined): string => {
+  const parsed = IdempotencyKeySchema.safeParse(key);
+  if (!parsed.success) {
+    throw new AppError('VALIDATION_FAILED', 'Falta la cabecera Idempotency-Key o no es válida', 400);
+  }
+  return parsed.data;
+};
 
 /**
  * Pedidos de carga y de vehículos, y su cotización (Fase 10.1; módulo CARGO o VEHICLE_TRANSPORT; cada renglón exige
- * el de su tipo). Registrar, cotizar y anotar la aceptación son NEW_COMMERCIAL (no con la empresa suspendida); calcular,
- * buscar y ver, READ; rechazar y anular, AFTER_SALES (no crean obligaciones); los ajustes, CONFIGURE.
+ * el de su tipo). Registrar, cotizar, anotar la aceptación y contratar (10.2a) son NEW_COMMERCIAL (no con la empresa
+ * suspendida); calcular, buscar y ver, READ; rechazar y anular, AFTER_SALES (no crean obligaciones); los ajustes,
+ * CONFIGURE.
  */
 @ApiTags('cargo')
 @RequiresModule('CARGO', 'VEHICLE_TRANSPORT')
@@ -74,11 +86,10 @@ export class CargoOrdersController {
     @Body() body: CreateCargoOrderRequestDto,
     @Res({ passthrough: true }) res: Response,
   ): Promise<CargoOrder> {
-    const parsed = IdempotencyKeySchema.safeParse(key);
-    if (!parsed.success) {
-      throw new AppError('VALIDATION_FAILED', 'Falta la cabecera Idempotency-Key o no es válida', 400);
-    }
-    const { order, replayed } = await this.service.create(parsed.data, body as CreateCargoOrderRequest);
+    const { order, replayed } = await this.service.create(
+      idempotencyKey(key),
+      body as CreateCargoOrderRequest,
+    );
     if (replayed) {
       res.status(200);
       res.setHeader('Idempotent-Replayed', 'true');
@@ -136,6 +147,25 @@ export class CargoOrdersController {
     @Body() body: ReasonRequestDto,
   ): Promise<CargoOrder> {
     return this.service.reject(id, version, body.reason);
+  }
+
+  /** `Idempotency-Key` obligatoria: al repetir la petición, el mismo pedido y `Idempotent-Replayed: true`. */
+  @Post('cargo-orders/:id/contract')
+  @HttpCode(200)
+  @Protected('cargo.contract', 'NEW_COMMERCIAL')
+  async contract(
+    @Param('id') id: string,
+    @Headers(IDEMPOTENCY_KEY_HEADER) key: string | undefined,
+    @Body() body: ContractCargoOrderRequestDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<CargoOrder> {
+    const { order, replayed } = await this.service.contract(
+      id,
+      idempotencyKey(key),
+      body as ContractCargoOrderRequest,
+    );
+    if (replayed) res.setHeader('Idempotent-Replayed', 'true');
+    return order;
   }
 
   @Post('cargo-orders/:id/cancel')

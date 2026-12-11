@@ -4,6 +4,7 @@ import {
   CargoAmountSchema,
   CargoItemInputSchema,
   CargoSettingsSchema,
+  ContractCargoOrderRequestSchema,
   CreateCargoOrderRequestSchema,
   IssueCargoQuoteRequestSchema,
   cargoLabel,
@@ -180,15 +181,42 @@ describe('Fase 10.1 · pedido, cotización y aceptación', () => {
     ).toBe(false);
   });
 
-  it('los ajustes: vigencia de 1 a 90 días y términos de hasta 4000 caracteres', () => {
-    expect(CargoSettingsSchema.safeParse({ quoteValidDays: 7, quoteTerms: 'Precio en soles' }).success).toBe(
-      true,
-    );
-    expect(CargoSettingsSchema.safeParse({ quoteValidDays: null, quoteTerms: null }).success).toBe(true);
-    expect(CargoSettingsSchema.safeParse({ quoteValidDays: 0, quoteTerms: null }).success).toBe(false);
-    expect(CargoSettingsSchema.safeParse({ quoteValidDays: 91, quoteTerms: null }).success).toBe(false);
-    expect(CargoSettingsSchema.safeParse({ quoteValidDays: 7, quoteTerms: 'x'.repeat(4001) }).success).toBe(
-      false,
-    );
+  it('los ajustes: vigencia de 1 a 90 días, términos de hasta 4000 caracteres y pago en destino', () => {
+    const settings = (over: object) =>
+      CargoSettingsSchema.safeParse({
+        quoteValidDays: 7,
+        quoteTerms: null,
+        allowPayAtDestination: false,
+        ...over,
+      }).success;
+    expect(settings({ quoteTerms: 'Precio en soles' })).toBe(true);
+    expect(settings({ quoteValidDays: null })).toBe(true);
+    expect(settings({ quoteValidDays: 0 })).toBe(false);
+    expect(settings({ quoteValidDays: 91 })).toBe(false);
+    expect(settings({ quoteTerms: 'x'.repeat(4001) })).toBe(false);
+    expect(settings({ allowPayAtDestination: true })).toBe(true);
+    expect(CargoSettingsSchema.safeParse({ quoteValidDays: 7, quoteTerms: null }).success).toBe(false);
+  });
+
+  it('contratar: pago completo en origen o, sin pagos, en destino; el total se normaliza', () => {
+    const cash = { method: 'CASH', walletBrand: null, amount: '6516', reference: null, provider: null };
+    const contract = (over: object) =>
+      ContractCargoOrderRequestSchema.safeParse({
+        channelId: ID,
+        expectedTotal: '6516',
+        paymentMode: 'ORIGIN',
+        payments: [cash],
+        ...over,
+      });
+    const ok = contract({});
+    expect(ok.success && ok.data.expectedTotal).toBe('6516.00');
+    expect(ok.success && ok.data.payments[0]?.amount).toBe('6516.00');
+    expect(contract({ payments: [] }).success).toBe(false);
+    expect(contract({ paymentMode: 'DESTINATION', payments: [] }).success).toBe(true);
+    expect(contract({ paymentMode: 'DESTINATION' }).success).toBe(false);
+    expect(contract({ payments: Array.from({ length: 6 }, () => cash) }).success).toBe(false);
+    expect(contract({ expectedTotal: '0' }).success).toBe(false);
+    expect(contract({ channelId: 'mostrador' }).success).toBe(false);
+    expect(contract({ extra: true }).success).toBe(false);
   });
 });

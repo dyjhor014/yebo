@@ -856,6 +856,8 @@ model TenantSetting {
   /// Fase 10.1 (F10-Q5): días que vale una cotización de carga (sin valor impuesto) y sus términos.
   cargoQuoteValidDays                        Int?     @map("cargo_quote_valid_days") @db.SmallInt
   cargoQuoteTerms                            String?  @map("cargo_quote_terms")
+  /// Fase 10.2a (F10-Q7): la empresa permite contratar la carga con el pago en destino.
+  cargoAllowPayAtDestination                 Boolean  @default(false) @map("cargo_allow_pay_at_destination")
   settings                                   Json     @default("{}")
   createdAt                                  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                                  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -2918,6 +2920,7 @@ enum SaleStatus {
 enum SaleLineConcept {
   PASSENGER_FARE
   PARCEL_FREIGHT
+  CARGO_FREIGHT
 
   @@map("sale_line_concept")
 }
@@ -3020,6 +3023,8 @@ model SaleLine {
   bookingItemId  String?         @map("booking_item_id") @db.Uuid
   /// Fase 9.2: el envío que cobra.
   shipmentId     String?         @map("shipment_id") @db.Uuid
+  /// Fase 10.2a: el pedido de carga que cobra (por el total de su cotización aceptada).
+  cargoOrderId   String?         @map("cargo_order_id") @db.Uuid
   /// Fase 8.4: la línea que reemplaza por un cambio, con su mismo importe.
   replacesLineId String?         @map("replaces_line_id") @db.Uuid
   status         SaleLineStatus  @default(ACTIVE)
@@ -3029,6 +3034,7 @@ model SaleLine {
   sale        Sale         @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   bookingItem BookingItem? @relation(fields: [tenantId, bookingItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   shipment    Shipment?    @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  cargoOrder  CargoOrder?  @relation(fields: [tenantId, cargoOrderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   replaces    SaleLine?    @relation("SaleLineReplacement", fields: [tenantId, replacesLineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   replacedBy  SaleLine?    @relation("SaleLineReplacement")
 
@@ -3037,6 +3043,7 @@ model SaleLine {
   @@index([tenantId, saleId])
   @@index([tenantId, bookingItemId])
   @@index([tenantId, shipmentId])
+  @@index([tenantId, cargoOrderId])
   @@map("sale_lines")
 }
 
@@ -4118,7 +4125,8 @@ enum CargoItemKind {
   @@map("cargo_item_kind")
 }
 
-/// Estados de F6. En la 10.1 se usan REQUESTED, QUOTED, APPROVED y CANCELLED; los demás llegan con la 10.2 y la 10.3.
+/// Estados de F6. La 10.1 usa REQUESTED, QUOTED, APPROVED y CANCELLED; la 10.2a, CONTRACTED; los demás llegan con la
+/// 10.2b y la 10.3.
 enum CargoOrderStatus {
   REQUESTED
   QUOTED
@@ -4172,6 +4180,11 @@ model CargoOrder {
   cancelReason        String?                @map("cancel_reason")
   cancelledByKind     MembershipChangeActor? @map("cancelled_by_kind")
   cancelledById       String?                @map("cancelled_by_id") @db.Uuid
+  /// Fase 10.2a: la contratación (F10-Q7), una vez: el modo de pago, quién y cuándo.
+  paymentMode         ShipmentPaymentMode?   @map("payment_mode")
+  contractedAt        DateTime?              @map("contracted_at") @db.Timestamptz(6)
+  contractedByKind    MembershipChangeActor? @map("contracted_by_kind")
+  contractedById      String?                @map("contracted_by_id") @db.Uuid
   createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -4182,6 +4195,7 @@ model CargoOrder {
   parties     CargoOrderParty[]
   items       CargoItem[]
   quotes      CargoQuote[]
+  saleLines   SaleLine[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])

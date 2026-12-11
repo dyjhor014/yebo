@@ -254,7 +254,13 @@ export const PERMISSION_CATALOG = {
   'cargo.configure': {
     module: 'CARGO',
     sensitive: true,
-    description: 'Configurar la vigencia y los términos de las cotizaciones de carga',
+    description: 'Configurar la vigencia y los términos de las cotizaciones de carga, y el pago en destino',
+  },
+  // Fase 10.2a: contratar lo cotizado (la venta con su pago).
+  'cargo.contract': {
+    module: 'CARGO',
+    sensitive: false,
+    description: 'Contratar la carga y los vehículos cotizados y registrar su pago',
   },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 

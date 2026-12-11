@@ -465,6 +465,7 @@ describe('Fase 10.1 · pedidos de carga y cotización', () => {
     expect((await as(a, 'get', '/api/v1/cargo-settings')).body).toEqual({
       quoteValidDays: null,
       quoteTerms: null,
+      allowPayAtDestination: false,
     });
   });
 
@@ -635,10 +636,12 @@ describe('Fase 10.1 · pedidos de carga y cotización', () => {
     const s = await as(a, 'put', '/api/v1/cargo-settings', {
       quoteValidDays: 7,
       quoteTerms: 'Precio en soles. La empresa no responde por daños de embalaje.',
+      allowPayAtDestination: false,
     });
     expect(s.body).toEqual({
       quoteValidDays: 7,
       quoteTerms: 'Precio en soles. La empresa no responde por daños de embalaje.',
+      allowPayAtDestination: false,
     });
     expectError(await issue(first.id, { expectedComputedTotal: '6500' }), 409, 'CONFLICT');
     const issued = await issue(first.id);
@@ -788,7 +791,7 @@ describe('Fase 10.1 · pedidos de carga y cotización', () => {
       'CONFLICT',
     );
     expectError(await issue(o.id), 409, 'CONFLICT', 'El pedido está anulado');
-    // El aprobado también se anula (aún sin venta).
+    // El aprobado también se anula (aún sin venta; el contratado, con su devolución, en la 10.3).
     const approved = await as(a, 'post', `/api/v1/cargo-orders/${first.id}/cancel`, {
       reason: 'Cambió de transportista',
     });

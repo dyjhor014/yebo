@@ -101,9 +101,9 @@ Cada etapa con migración documenta su reversión y se aplica a `yebo_dev` solo 
 
 - P121 a P123 resueltas el 2026-12-02 («aprobado todo, continua»): decisiones aprobadas como se recomendaron, plan en commit y 10.1 autorizada.
 
-## Etapa 10.1 · Pedidos y cotización: en revisión
+## Etapa 10.1 · Pedidos y cotización: aprobada
 
-Autorizada el 2026-12-02 (P123). Solo API: las pantallas llegan en la 10.5.
+Autorizada el 2026-12-02 (P123) y aprobada el 2026-12-11 (commit `ff53ffb`; migración aplicada a `yebo_dev` con copia previa). Solo API: las pantallas llegan en la 10.5.
 
 | Tema | Decisión |
 |---|---|
@@ -127,3 +127,25 @@ Autorizada el 2026-12-02 (P123). Solo API: las pantallas llegan en la 10.5.
 - **Matrices actualizadas:** privilegios por tabla y columna, siembra de permisos y modelos de empresa.
 - **Regresión completa:** integración 667 (55 suites), E2E 155 (+3 opcionales), unitarias API 168, contratos 118, web 109 y plataforma 18; lint, tipos y formato en verde (el aviso de formato es de `identidad/`, fuera de git).
 
+
+## Etapa 10.2 · Contratación y asignación: partida en dos
+
+Autorizada el 2026-12-11. Como en las fases 8 y 9, se parte para revisarla por piezas; cada parte se reporta y la siguiente espera su autorización:
+
+| Parte | Contenido |
+|---|---|
+| **10.2a · Contratación** | La venta con el pago completo (o en destino, si la empresa lo permite) de la cotización aceptada: el pedido pasa a `CONTRACTED`. Solo API |
+| **10.2b · Asignación** | `cargo_assignments`: viaje y tramo con compatibilidad física y capacidad (espacio + cupos, todo o nada), aprobación con cuatro ojos, liberación, `SCHEDULED`, y F10-Q2 (cotizar, contratar y asignar en un paso). Solo API |
+
+## Etapa 10.2a · Contratación: en revisión
+
+| Tema | Decisión |
+|---|---|
+| Operación | `POST /cargo-orders/:id/contract`, **idempotente** (`Idempotency-Key`, como la recepción de encomiendas), `NEW_COMMERCIAL` (no con la empresa suspendida). Permiso nuevo **`cargo.contract`** (plantilla Administrador): quien cobra no tiene por qué ser quien cotiza |
+| Qué se contrata | El pedido `APPROVED` con su cotización aceptada, por **su total** (el que vio el cliente: si no coincide, 409). El precio aceptado se mantiene aunque la cotización ya no esté vigente: la vigencia limita la aceptación, no el cobro. Cada renglón sigue exigiendo su módulo |
+| Dónde | En un mostrador de la sucursal de origen o en una agencia, como el registro (F10-Q7: el pago es en origen) |
+| Pago (F10-Q7) | **Completo**: los pagos suman exactamente el total (sin pasarela, que es de la venta en línea). O **en destino**, solo si la empresa lo permite (ajuste nuevo de la carga, apagado por defecto, como F9-Q4): no se cobra al contratar; se cobra al entregar (10.3) |
+| Venta | La de la Fase 8: concepto nuevo `CARGO_FREIGHT` con el pedido (`sale_lines.cargo_order_id`), una línea por el total, sin descuento. Una sola línea activa por pedido |
+| Pedido | `APPROVED → CONTRACTED`, con el modo de pago, quién y cuándo. Anular un pedido contratado llega con la devolución (10.3) |
+| Lectura | El pedido muestra la contratación (modo de pago, cuándo) y la venta con sus pagos |
+| Base de datos | Migración `20261211010000_fase10_2a_cargo_contracts` (reversión en su cabecera): columnas de la contratación con CHECK; transición nueva en el guardián; la comprobación diferida exige la cotización aceptada en todo pedido contratado y, con pago en origen, exactamente una línea activa (también al anular la línea); la línea de una carga es por el total aceptado, sin descuento, solo de un pedido contratado con pago en origen |

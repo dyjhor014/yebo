@@ -20,10 +20,12 @@ import {
   type CargoQuotePhase,
   type CargoQuoteRequest,
   type CargoSettings,
+  type ContractCargoOrderRequest,
   type CreateCargoOrderRequest,
   type IssueCargoQuoteRequest,
   type PartyRole,
   type RateQuote,
+  type SaleView,
   type ShipmentParty,
   type ShipmentPartyInput,
 } from '@yebo/contracts';
@@ -37,6 +39,7 @@ import { PermissionService } from '../access/permission.service';
 import { FleetContext } from '../fleet/fleet-context';
 import { RatesService } from '../rates/rates.service';
 import { SalesChannelAccess } from '../sales/sales-channel-access.service';
+import { SalesService } from '../sales/sales.service';
 import { BRANCH_SELECT, toBranch } from '../shipments/shipment-branch';
 import { ShipmentPeople } from '../shipments/shipment-people';
 
@@ -46,6 +49,7 @@ const NOT_FOUND = () => new AppError('NOT_FOUND', 'Pedido de carga no encontrado
 const invalid = (message: string) => new AppError('VALIDATION_FAILED', message, 400);
 const conflict = (message: string) => new AppError('CONFLICT', message, 409);
 const SCOPE = 'cargo.create';
+const CONTRACT_SCOPE = 'cargo.contract';
 /** Canales que atienden en persona: el mostrador de una sucursal o una agencia externa. */
 const ATTENDING_KINDS = ['COUNTER', 'EXTERNAL_AGENCY'] as const;
 const PARTIES_TABLE = 'cargo_order_parties';
@@ -73,6 +77,8 @@ const FULL = {
   parties: true,
   items: { orderBy: { seq: 'asc' }, include: { category: { select: { id: true, name: true } } } },
   quotes: { orderBy: { version: 'desc' } },
+  // La venta de la contratación (10.2a): la línea más reciente, activa o anulada.
+  saleLines: { orderBy: { createdAt: 'desc' }, take: 1, select: { saleId: true } },
 } as const satisfies Prisma.CargoOrderInclude;
 type SummaryRow = Prisma.CargoOrderGetPayload<{ include: typeof SUMMARY }>;
 type FullRow = Prisma.CargoOrderGetPayload<{ include: typeof FULL }>;
@@ -93,6 +99,8 @@ type PricedOrder = Prisma.CargoOrderGetPayload<{
  * - Cotizar: el servidor calcula con el tarifario de carga vigente hoy (la carga) y con la tarifa por unidad de la ruta
  *   (los vehículos). Una versión nueva reemplaza a la enviada. El total final puede ser otro, con permiso y motivo.
  * - Aceptar, rechazar y anular se hacen con el pedido bloqueado: dos aceptaciones a la vez dejan una sola.
+ * - Contratar (10.2a, F10-Q7): con el pedido bloqueado, la cotización aceptada pasa a venta con su pago completo (o, si
+ *   la empresa lo permite, queda para cobrarse en destino). Idempotente, como la recepción de encomiendas.
  */
 @Injectable()
 export class CargoOrdersService {
@@ -102,6 +110,7 @@ export class CargoOrdersService {
     private readonly people: ShipmentPeople,
     private readonly rates: RatesService,
     private readonly channels: SalesChannelAccess,
+    private readonly sales: SalesService,
     private readonly modules: EffectiveModulesService,
     private readonly permissions: PermissionService,
   ) {}
@@ -118,7 +127,11 @@ export class CargoOrdersService {
     return this.db.transaction(async (tx) => {
       await tx.tenantSetting.update({
         where: { tenantId: this.ctx.tenantId() },
-        data: { cargoQuoteValidDays: input.quoteValidDays, cargoQuoteTerms: input.quoteTerms },
+        data: {
+          cargoQuoteValidDays: input.quoteValidDays,
+          cargoQuoteTerms: input.quoteTerms,
+          cargoAllowPayAtDestination: input.allowPayAtDestination,
+        },
         select: { tenantId: true },
       });
       return this.settingsIn(tx);
@@ -163,9 +176,14 @@ export class CargoOrdersService {
 
   async get(id: string): Promise<CargoOrder> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
-    const row = await this.db.transaction((tx) => tx.cargoOrder.findUnique({ where: { id }, include: FULL }));
+    const { row, sale } = await this.db.transaction(async (tx) => {
+      const row = await tx.cargoOrder.findUnique({ where: { id }, include: FULL });
+      const saleId = row?.saleLines[0]?.saleId;
+      const sale = saleId ? ((await this.sales.viewsIn(tx, [saleId])).get(saleId) ?? null) : null;
+      return { row, sale };
+    });
     if (!row) throw NOT_FOUND();
-    return this.toOrder(row);
+    return this.toOrder(row, sale);
   }
 
   async list(q: CargoOrdersQuery): Promise<CargoOrderSummary[]> {
@@ -326,7 +344,7 @@ export class CargoOrdersService {
     });
   }
 
-  /** Anula el pedido antes de contratarlo (10.1: sin venta todavía); la cotización enviada queda anulada. */
+  /** Anula el pedido antes de contratarlo (sin venta todavía); la cotización enviada queda anulada. */
   async cancel(id: string, reason: string): Promise<CargoOrder> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
     const actor = this.ctx.actor();
@@ -363,13 +381,137 @@ export class CargoOrdersService {
   }
 
   // ---------------------------------------------------------------------------------------------------------------
+  // Contratar (10.2a)
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /**
+   * Contrata el pedido aprobado por el total de su cotización aceptada (F10-Q7): con el pago completo, en un mostrador
+   * de la sucursal de origen o en una agencia; o con el pago en destino, si la empresa lo permite. `key` es la
+   * `Idempotency-Key`: con los mismos datos devuelve el pedido ya contratado; con otros, 422.
+   */
+  async contract(
+    id: string,
+    key: string,
+    input: ContractCargoOrderRequest,
+  ): Promise<{ order: CargoOrder; replayed: boolean }> {
+    if (!UUID.safeParse(id).success) throw NOT_FOUND();
+    const tenantId = this.ctx.tenantId();
+    const hash = createHash('sha256').update(stableJson({ id, input })).digest();
+    const prior = await this.db.transaction((tx) => this.findKey(tx, key, CONTRACT_SCOPE));
+    if (prior) return this.replay(prior, hash);
+    const kinds = await this.db.transaction((tx) =>
+      tx.cargoItem.findMany({ where: { orderId: id }, select: { kind: true } }),
+    );
+    if (kinds.length === 0) throw NOT_FOUND();
+    await this.assertModules(kinds.map((i) => i.kind));
+    for (const p of input.payments) {
+      if (p.method === 'GATEWAY') throw invalid('La pasarela de pago es solo de la venta en línea');
+    }
+
+    try {
+      const outcome = await this.db.transaction(async (tx) => {
+        const claimed = await tx.$queryRaw<{ id: string }[]>`
+          INSERT INTO idempotency_keys (id, tenant_id, scope, key, request_hash, resource_id)
+          VALUES (gen_random_uuid(), ${tenantId}::uuid, ${CONTRACT_SCOPE}, ${key}, ${hash}, ${id}::uuid)
+          ON CONFLICT (tenant_id, scope, key) DO NOTHING RETURNING id::text`;
+        if (claimed.length === 0) return { prior: await this.findKey(tx, key, CONTRACT_SCOPE) };
+        await this.writeContract(tx, id, input);
+        return { prior: null };
+      });
+      if (outcome.prior) return this.replay(outcome.prior, hash);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw conflict('No se pudo generar el código de la venta: vuelve a intentarlo');
+      }
+      throw e;
+    }
+    return { order: await this.get(id), replayed: false };
+  }
+
+  private async writeContract(tx: Tx, id: string, input: ContractCargoOrderRequest): Promise<void> {
+    const status = await this.lockOrder(tx, id);
+    if (status === 'CANCELLED') throw conflict('El pedido está anulado');
+    if (status === 'REQUESTED' || status === 'QUOTED') {
+      throw conflict(
+        'El pedido aún no tiene una cotización aceptada: anota la aceptación antes de contratar',
+      );
+    }
+    if (status !== 'APPROVED') throw conflict('El pedido ya está contratado');
+    const order = await tx.cargoOrder.findUniqueOrThrow({
+      where: { id },
+      select: {
+        code: true,
+        originBranchId: true,
+        origin: { select: { location: { select: { name: true } } } },
+        destination: { select: { location: { select: { name: true } } } },
+      },
+    });
+    const channel = await this.channels.load(tx, input.channelId);
+    if (!ATTENDING_KINDS.some((k) => k === channel.kind)) {
+      throw invalid('Un pedido de carga se contrata en un mostrador o en una agencia');
+    }
+    if (channel.kind === 'COUNTER' && channel.branchId !== order.originBranchId) {
+      throw invalid('El mostrador contrata los pedidos que salen de su propia sucursal');
+    }
+    if (input.paymentMode === 'DESTINATION' && !(await this.settingsIn(tx)).allowPayAtDestination) {
+      throw conflict('La empresa no permite contratar la carga con el pago en destino');
+    }
+    const quote = await tx.cargoQuote.findFirst({
+      where: { orderId: id, status: 'ACCEPTED' },
+      select: { version: true, total: true },
+    });
+    if (!quote) throw new Error('El pedido aprobado no tiene su cotización aceptada');
+    if (quote.total.toFixed(2) !== input.expectedTotal) {
+      throw conflict(
+        `El total aceptado (cotización ${quote.version}) es S/ ${quote.total.toFixed(2)}, no el que se quiere cobrar`,
+      );
+    }
+    const actor = this.ctx.actor();
+    // Primero el pedido: la línea de venta de una carga solo se registra para un pedido ya contratado (base).
+    await tx.cargoOrder.update({
+      where: { id },
+      data: {
+        status: 'CONTRACTED',
+        paymentMode: input.paymentMode,
+        contractedAt: this.ctx.now(),
+        contractedByKind: actor.kind,
+        contractedById: actor.id,
+      },
+      select: { id: true },
+    });
+    if (input.paymentMode === 'ORIGIN') {
+      await this.sales.recordIn(tx, {
+        channelId: channel.id,
+        lines: [
+          {
+            concept: 'CARGO_FREIGHT',
+            description:
+              `Carga ${cargoLabel(order.code)} · ${order.origin.location.name} → ${order.destination.location.name}`
+                .slice(0, 200)
+                .trim(),
+            unitPrice: quote.total,
+            discount: new Prisma.Decimal(0),
+            discountReason: null,
+            cargoOrderId: id,
+          },
+        ],
+        payments: input.payments,
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
 
   private async settingsIn(tx: Tx): Promise<CargoSettings> {
     const s = await tx.tenantSetting.findUniqueOrThrow({
       where: { tenantId: this.ctx.tenantId() },
-      select: { cargoQuoteValidDays: true, cargoQuoteTerms: true },
+      select: { cargoQuoteValidDays: true, cargoQuoteTerms: true, cargoAllowPayAtDestination: true },
     });
-    return { quoteValidDays: s.cargoQuoteValidDays, quoteTerms: s.cargoQuoteTerms };
+    return {
+      quoteValidDays: s.cargoQuoteValidDays,
+      quoteTerms: s.cargoQuoteTerms,
+      allowPayAtDestination: s.cargoAllowPayAtDestination,
+    };
   }
 
   /** F10-Q1: la carga exige el módulo CARGO; los vehículos, VEHICLE_TRANSPORT. */
@@ -630,9 +772,9 @@ export class CargoOrdersService {
     return this.get(id);
   }
 
-  private findKey(tx: Tx, key: string) {
+  private findKey(tx: Tx, key: string, scope: string = SCOPE) {
     return tx.idempotencyKey.findUnique({
-      where: { tenantId_scope_key: { tenantId: this.ctx.tenantId(), scope: SCOPE, key } },
+      where: { tenantId_scope_key: { tenantId: this.ctx.tenantId(), scope, key } },
       select: { requestHash: true, resourceId: true },
     });
   }
@@ -668,7 +810,7 @@ export class CargoOrdersService {
     };
   }
 
-  private toOrder(r: FullRow): CargoOrder {
+  private toOrder(r: FullRow, sale: SaleView | null): CargoOrder {
     const party = (role: PartyRole): ShipmentParty => {
       const p = r.parties.find((x) => x.role === role);
       if (!p) throw new Error('El pedido no tiene sus partes');
@@ -716,6 +858,11 @@ export class CargoOrdersService {
             : null,
       })),
       quotes: r.quotes.map((q) => this.toQuote(q, today)),
+      contract:
+        r.paymentMode && r.contractedAt
+          ? { paymentMode: r.paymentMode, at: r.contractedAt.toISOString() }
+          : null,
+      sale,
       cancellation:
         r.cancelledAt && r.cancelReason ? { reason: r.cancelReason, at: r.cancelledAt.toISOString() } : null,
     };
