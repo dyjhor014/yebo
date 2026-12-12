@@ -262,6 +262,18 @@ export const PERMISSION_CATALOG = {
     sensitive: false,
     description: 'Contratar la carga y los vehículos cotizados y registrar su pago',
   },
+  // Fase 10.2b: asignar lo contratado a un viaje y aprobar (cuatro ojos) lo que exige aprobación manual.
+  'cargo.assign': {
+    module: 'CARGO',
+    sensitive: false,
+    description: 'Asignar la carga y los vehículos contratados a un viaje y liberar esas asignaciones',
+  },
+  'cargo.assignment.approve': {
+    module: 'CARGO',
+    sensitive: true,
+    description:
+      'Aprobar o rechazar las asignaciones de carga que pidió otra persona en zonas con aprobación manual',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

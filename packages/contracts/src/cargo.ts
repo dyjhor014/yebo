@@ -13,6 +13,8 @@ import {
   SHIPMENT_CODE_BODY,
 } from './shipments';
 import { PersonNameSchema, normalizeDocNumber } from './customers';
+import { CargoAssignmentItemsSchema, CargoAssignmentSchema } from './cargo-assignments';
+import { CARGO_MAX_ITEMS, CargoItemKindSchema, KINDS_WITH_DIMENSIONS, isVehicleKind } from './cargo-kinds';
 
 /**
  * Fase 10.1 · Pedidos de carga y cotización (main-flows F6; data-dictionary §10; F10-Q1 a F10-Q5, Q8 y Q9).
@@ -42,33 +44,6 @@ export function parseCargoCode(raw: string): string | null {
 // Renglones
 // ---------------------------------------------------------------------------------------------------------------
 
-export const VEHICLE_KINDS = ['MOTORCYCLE', 'CAR', 'PICKUP', 'TRUCK', 'TRACTOR'] as const;
-export const GOODS_KINDS = ['GENERAL', 'OVERSIZED', 'HEAVY_MACHINERY'] as const;
-export const CARGO_ITEM_KINDS = [...GOODS_KINDS, ...VEHICLE_KINDS] as const;
-export const CargoItemKindSchema = z.enum(CARGO_ITEM_KINDS);
-export type CargoItemKind = z.infer<typeof CargoItemKindSchema>;
-export const isVehicleKind = (k: CargoItemKind): boolean => (VEHICLE_KINDS as readonly string[]).includes(k);
-/** El módulo que exige cada tipo (F10-Q1). */
-export const moduleOfKind = (k: CargoItemKind): 'CARGO' | 'VEHICLE_TRANSPORT' =>
-  isVehicleKind(k) ? 'VEHICLE_TRANSPORT' : 'CARGO';
-/** Tipos que siempre llevan medidas: se comparan con la cubierta al asignar (10.2). */
-export const KINDS_WITH_DIMENSIONS: readonly CargoItemKind[] = [
-  'OVERSIZED',
-  'HEAVY_MACHINERY',
-  ...VEHICLE_KINDS,
-];
-export const CARGO_ITEM_KIND_NAME: Record<CargoItemKind, string> = {
-  GENERAL: 'Carga general',
-  OVERSIZED: 'Carga sobredimensionada',
-  HEAVY_MACHINERY: 'Maquinaria pesada',
-  MOTORCYCLE: 'Moto',
-  CAR: 'Auto',
-  PICKUP: 'Camioneta',
-  TRUCK: 'Camión',
-  TRACTOR: 'Tractor',
-};
-
-export const CARGO_MAX_ITEMS = 50;
 export const CARGO_MAX_QUANTITY = 9999;
 /** Hasta 200 t por unidad, como el máximo por unidad de una zona (layouts). */
 export const CARGO_MAX_UNIT_KG = 200_000;
@@ -306,6 +281,27 @@ export const ContractCargoOrderRequestSchema = z
   });
 export type ContractCargoOrderRequest = z.infer<typeof ContractCargoOrderRequestSchema>;
 
+/**
+ * Fase 10.2b · Venta rápida de vehículos en el mostrador (F10-Q2): en una sola operación se cotiza con la tarifa de la
+ * ruta (sin ajuste), se anota la aceptación de quien está presente, se contrata con el pago completo y se asigna al
+ * viaje. Solo para un pedido recién registrado que trae solo vehículos y cuyos espacios no exigen aprobación.
+ */
+export const QuickCargoSaleRequestSchema = z
+  .object({
+    /** El mostrador (o la agencia) que atiende y cobra. */
+    channelId: z.uuid(),
+    /** La ruta de la tarifa de los vehículos. */
+    routeId: z.uuid(),
+    /** El total que vio el cliente: si el calculado es otro, 409. */
+    expectedTotal: CargoAmountSchema,
+    acceptedBy: QuoteAcceptorInputSchema,
+    payments: z.array(PaymentInputSchema).min(1, 'Registra el pago completo').max(SALE_MAX_PAYMENTS),
+    tripId: z.uuid(),
+    items: CargoAssignmentItemsSchema,
+  })
+  .strict();
+export type QuickCargoSaleRequest = z.infer<typeof QuickCargoSaleRequestSchema>;
+
 export const CARGO_ORDER_STATUSES = [
   'REQUESTED',
   'QUOTED',
@@ -450,6 +446,8 @@ export const CargoOrderSchema = CargoOrderSummarySchema.extend({
   /** 10.2a: la contratación (modo de pago y cuándo) y su venta con los pagos (null con pago en destino). */
   contract: z.object({ paymentMode: PaymentModeSchema, at: z.string() }).nullable(),
   sale: SaleViewSchema.nullable(),
+  /** 10.2b: las asignaciones a viajes, de la más reciente a la más antigua (también las rechazadas y liberadas). */
+  assignments: z.array(CargoAssignmentSchema),
   cancellation: z.object({ reason: z.string(), at: z.string() }).nullable(),
 });
 export type CargoOrder = z.infer<typeof CargoOrderSchema>;

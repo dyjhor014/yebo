@@ -18,6 +18,7 @@ import { FieldEncryption } from '../../common/crypto/field-encryption';
 import { AppError } from '../../common/errors/app-error';
 import { Prisma } from '../../generated/prisma/client';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
+import { CargoAssignmentsService } from '../cargo/cargo-assignments.service';
 import { CustomersService } from '../customers/customers.service';
 import { FleetContext } from '../fleet/fleet-context';
 import { UserDirectoryService } from '../identity/user-directory.service';
@@ -92,6 +93,7 @@ export class BoardingService {
     private readonly crypto: FieldEncryption,
     private readonly directory: UserDirectoryService,
     private readonly transfers: TransfersService,
+    private readonly cargo: CargoAssignmentsService,
   ) {}
 
   /** Viajes a la venta, en viaje o que ya llegaron, con alguna parada ese día. */
@@ -274,7 +276,8 @@ export class BoardingService {
 
   /**
    * Salida real de una parada: cierra su venta y su embarque y marca no presentado a quien no embarcó (a quien se denegó,
-   * no). Despacha los traslados listos que suben ahí (9.3). La primera pone el viaje en viaje (DEPARTED).
+   * no). Despacha los traslados listos que suben ahí (9.3) y libera la carga que sube ahí sin aprobar (10.2b). La primera
+   * pone el viaje en viaje (DEPARTED).
    */
   async depart(tripId: string, seq: number): Promise<BoardingView> {
     await this.db.transaction(async (tx) => {
@@ -302,6 +305,7 @@ export class BoardingService {
       await tx.tripStop.updateMany({ where: { tripId, seq }, data: { actualDepartureAt: this.ctx.now() } });
       await this.logTime(tx, tripId, seq, 'DEPARTED', null);
       await this.transfers.departIn(tx, tripId, seq);
+      await this.cargo.departIn(tx, tripId, seq, stop.name);
       if (seq === 0) {
         await this.setTripStatus(tx, trip.id, 'DEPARTED');
       }

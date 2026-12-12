@@ -409,6 +409,8 @@ Historial de horas reales: `seq` (identidad), `trip_id`, `stop_seq`, `event` (AR
 ### cargo_assignments
 `cargo_item_id`, `trip_id`, `origin_seq`, `destination_seq`, `zone_code`, `compatibility_check snap`, `manual_approval_membership_id?`, `status enum PLANNED|CONFIRMED|LOADED|UNLOADED|CANCELLED`.
 
+> **Fase 10.2b (implementado, asignación, F10-Q10 y F10-Q11):** `order_id` + `item_id` (clave compuesta al renglón de ese pedido), `trip_id`, `from_seq` / `to_seq` (el tramo del pedido en el viaje), `zone_code`, `slot_codes text[]` (un espacio por unidad, o ninguno si la zona no los tiene), `needs_approval`, `fit jsonb` (compatibilidad y ocupación calculadas al asignar; reemplaza a `compatibility_check`), `status enum PLANNED|CONFIRMED|REJECTED|RELEASED` (LOADED y UNLOADED llegan con la 10.3), quién la pidió (`created_by_kind/id`), la decisión (`decided_at`, `decided_by_kind/id`, `decision_reason` solo al rechazar; reemplaza a `manual_approval_membership_id`; nunca quien la pidió) y la liberación (`released_at`, `released_by_kind/id`, `release_reason`). Ocupa con titular `CARGO_ASSIGNMENT` mientras está PLANNED o CONFIRMED; una sola activa por renglón. **cargo_orders:** CONTRACTED ↔ SCHEDULED según tengan viaje todos sus renglones. **cargo_items:** índice único `(tenant_id, order_id, id)` para la clave compuesta.
+
 ### loading_operations / loading_operation_items
 - **loading_operations:** `trip_id`, `stop_seq`, `kind enum LOAD|UNLOAD|BOARD|DISEMBARK`, `membership_id`, `started_at`, `completed_at?`, `notes`.
 - **items:** `operation_id`, `cargo_item_id? | package_id?`, `quantity`, `condition_notes`, `photo_asset_ids`.

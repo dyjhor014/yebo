@@ -11,6 +11,8 @@ import {
   parseCargoCode,
   shipmentCode,
   type AcceptCargoQuoteRequest,
+  type CargoAssignment,
+  type CargoFit,
   type CargoFareLine,
   type CargoOrder,
   type CargoOrderSummary,
@@ -24,6 +26,7 @@ import {
   type CreateCargoOrderRequest,
   type IssueCargoQuoteRequest,
   type PartyRole,
+  type QuickCargoSaleRequest,
   type RateQuote,
   type SaleView,
   type ShipmentParty,
@@ -42,6 +45,7 @@ import { SalesChannelAccess } from '../sales/sales-channel-access.service';
 import { SalesService } from '../sales/sales.service';
 import { BRANCH_SELECT, toBranch } from '../shipments/shipment-branch';
 import { ShipmentPeople } from '../shipments/shipment-people';
+import { CargoAssignmentsService } from './cargo-assignments.service';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
 const UUID = z.uuid();
@@ -50,6 +54,7 @@ const invalid = (message: string) => new AppError('VALIDATION_FAILED', message, 
 const conflict = (message: string) => new AppError('CONFLICT', message, 409);
 const SCOPE = 'cargo.create';
 const CONTRACT_SCOPE = 'cargo.contract';
+const QUICK_SCOPE = 'cargo.quick_sale';
 /** Canales que atienden en persona: el mostrador de una sucursal o una agencia externa. */
 const ATTENDING_KINDS = ['COUNTER', 'EXTERNAL_AGENCY'] as const;
 const PARTIES_TABLE = 'cargo_order_parties';
@@ -79,10 +84,19 @@ const FULL = {
   quotes: { orderBy: { version: 'desc' } },
   // La venta de la contratación (10.2a): la línea más reciente, activa o anulada.
   saleLines: { orderBy: { createdAt: 'desc' }, take: 1, select: { saleId: true } },
+  // Las asignaciones a viajes (10.2b), de la más reciente a la más antigua.
+  assignments: {
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    include: {
+      item: { select: { seq: true } },
+      trip: { select: { id: true, code: true, plannedDepartureAt: true } },
+    },
+  },
 } as const satisfies Prisma.CargoOrderInclude;
 type SummaryRow = Prisma.CargoOrderGetPayload<{ include: typeof SUMMARY }>;
 type FullRow = Prisma.CargoOrderGetPayload<{ include: typeof FULL }>;
 type QuoteRow = FullRow['quotes'][number];
+type AssignmentRow = FullRow['assignments'][number];
 type PricedOrder = Prisma.CargoOrderGetPayload<{
   include: {
     origin: { select: typeof BRANCH_SELECT & { locationId: true } };
@@ -113,6 +127,7 @@ export class CargoOrdersService {
     private readonly sales: SalesService,
     private readonly modules: EffectiveModulesService,
     private readonly permissions: PermissionService,
+    private readonly assignments: CargoAssignmentsService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -230,99 +245,112 @@ export class CargoOrdersService {
     if (req.finalTotal !== null && !(await this.permissions.current()).has('cargo.quote.override')) {
       throw new AppError('FORBIDDEN', 'Cambiar el total calculado exige el permiso de ajuste de precio', 403);
     }
-    const actor = this.ctx.actor();
-    const now = this.ctx.now();
     await this.db.transaction(async (tx) => {
       await this.lockOrder(tx, id);
-      const order = await this.loadForPricing(tx, id);
-      assertQuotable(order.status);
-      await this.assertModules(order.items.map((i) => i.kind));
-      const { quoteValidDays, quoteTerms } = await this.settingsIn(tx);
-      if (quoteValidDays === null) {
-        throw conflict(
-          'La empresa aún no fija cuántos días vale una cotización: configúralo antes de cotizar',
-        );
-      }
-      const pricing = await this.price(tx, order, req);
-      if (pricing.computedTotal !== req.expectedComputedTotal) {
-        throw conflict(
-          `El precio calculado cambió: ahora es S/ ${pricing.computedTotal}. Revísalo antes de cotizar`,
-        );
-      }
-      if (req.finalTotal !== null && req.finalTotal === pricing.computedTotal) {
-        throw invalid('El total final es el mismo que el calculado: no hay ajuste que registrar');
-      }
-      const previous = await tx.cargoQuote.findFirst({
-        where: { orderId: id },
-        orderBy: { version: 'desc' },
-        select: { id: true, version: true, status: true },
-      });
-      if (previous?.status === 'SENT') {
-        await tx.cargoQuote.update({
-          where: { id: previous.id },
-          data: { status: 'SUPERSEDED', closedAt: now, closedByKind: actor.kind, closedById: actor.id },
-          select: { id: true },
-        });
-      }
-      await tx.cargoQuote.create({
-        data: {
-          tenantId: this.ctx.tenantId(),
-          orderId: id,
-          version: (previous?.version ?? 0) + 1,
-          rateTableVersionId: pricing.rate?.versionId ?? null,
-          routeId: pricing.routeId,
-          pricing: pricing as unknown as Prisma.InputJsonValue,
-          computedTotal: new Prisma.Decimal(pricing.computedTotal),
-          total: new Prisma.Decimal(req.finalTotal ?? pricing.computedTotal),
-          overrideReason: req.overrideReason,
-          validUntil: new Date(`${addDays(this.ctx.today(), quoteValidDays)}T00:00:00Z`),
-          terms: quoteTerms,
-          issuedByKind: actor.kind,
-          issuedById: actor.id,
-          issuedAt: now,
-        },
-        select: { id: true },
-      });
-      if (order.status === 'REQUESTED') await this.setStatus(tx, id, 'QUOTED');
+      await this.issueIn(tx, id, req);
     });
     return this.get(id);
   }
 
-  /** Anota que el cliente aceptó esa versión: la vigente, no vencida y con el total que vio. */
-  async accept(id: string, version: number, req: AcceptCargoQuoteRequest): Promise<CargoOrder> {
-    const quote = await this.closeQuote(id, version, async (tx, row, today) => {
-      if (row.validUntil && isoDate(row.validUntil) < today) {
-        throw conflict(
-          `La cotización ${version} venció el ${human(isoDate(row.validUntil))}: emite una nueva`,
-        );
-      }
-      if (row.total.toFixed(2) !== req.expectedTotal) {
-        throw conflict(
-          `El total de la cotización ${version} es S/ ${row.total.toFixed(2)}, no el que se aceptó`,
-        );
-      }
-      const actor = this.ctx.actor();
-      const doc = this.people.encrypt('cargo_quotes', 'acceptor_doc', row.id, req.acceptedBy.docNumber);
+  /**
+   * Emite dentro de la transacción del llamador, con el pedido ya bloqueado. En la venta rápida (F10-Q2) la cotización se
+   * acepta enseguida: si la empresa no fijó la vigencia, vale solo hoy.
+   */
+  private async issueIn(tx: Tx, id: string, req: IssueCargoQuoteRequest, quick = false): Promise<void> {
+    const actor = this.ctx.actor();
+    const now = this.ctx.now();
+    const order = await this.loadForPricing(tx, id);
+    assertQuotable(order.status);
+    await this.assertModules(order.items.map((i) => i.kind));
+    const { quoteValidDays, quoteTerms } = await this.settingsIn(tx);
+    if (quoteValidDays === null && !quick) {
+      throw conflict('La empresa aún no fija cuántos días vale una cotización: configúralo antes de cotizar');
+    }
+    const pricing = await this.price(tx, order, req);
+    if (pricing.computedTotal !== req.expectedComputedTotal) {
+      throw conflict(
+        `El precio calculado cambió: ahora es S/ ${pricing.computedTotal}. Revísalo antes de cotizar`,
+      );
+    }
+    if (req.finalTotal !== null && req.finalTotal === pricing.computedTotal) {
+      throw invalid('El total final es el mismo que el calculado: no hay ajuste que registrar');
+    }
+    const previous = await tx.cargoQuote.findFirst({
+      where: { orderId: id },
+      orderBy: { version: 'desc' },
+      select: { id: true, version: true, status: true },
+    });
+    if (previous?.status === 'SENT') {
       await tx.cargoQuote.update({
-        where: { id: row.id },
-        data: {
-          status: 'ACCEPTED',
-          acceptedVia: req.via,
-          acceptorDocType: req.acceptedBy.docType,
-          acceptorDocCiphertext: doc.ciphertext,
-          acceptorDocBidx: this.people.index(req.acceptedBy.docType, req.acceptedBy.docNumber),
-          acceptorGivenNames: req.acceptedBy.givenNames,
-          acceptorLastNames: req.acceptedBy.lastNames,
-          acceptorKeyVersion: doc.keyVersion,
-          acceptedByKind: actor.kind,
-          acceptedById: actor.id,
-          acceptedAt: this.ctx.now(),
-        },
+        where: { id: previous.id },
+        data: { status: 'SUPERSEDED', closedAt: now, closedByKind: actor.kind, closedById: actor.id },
         select: { id: true },
       });
-      await this.setStatus(tx, id, 'APPROVED');
+    }
+    await tx.cargoQuote.create({
+      data: {
+        tenantId: this.ctx.tenantId(),
+        orderId: id,
+        version: (previous?.version ?? 0) + 1,
+        rateTableVersionId: pricing.rate?.versionId ?? null,
+        routeId: pricing.routeId,
+        pricing: pricing as unknown as Prisma.InputJsonValue,
+        computedTotal: new Prisma.Decimal(pricing.computedTotal),
+        total: new Prisma.Decimal(req.finalTotal ?? pricing.computedTotal),
+        overrideReason: req.overrideReason,
+        validUntil: new Date(`${addDays(this.ctx.today(), quoteValidDays ?? 0)}T00:00:00Z`),
+        terms: quoteTerms,
+        issuedByKind: actor.kind,
+        issuedById: actor.id,
+        issuedAt: now,
+      },
+      select: { id: true },
     });
-    return quote;
+    if (order.status === 'REQUESTED') await this.setStatus(tx, id, 'QUOTED');
+  }
+
+  /** Anota que el cliente aceptó esa versión: la vigente, no vencida y con el total que vio. */
+  async accept(id: string, version: number, req: AcceptCargoQuoteRequest): Promise<CargoOrder> {
+    return this.closeQuote(id, version, (tx, row, today) => this.acceptIn(tx, id, row, today, req));
+  }
+
+  private async acceptIn(
+    tx: Tx,
+    id: string,
+    row: QuoteRow,
+    today: string,
+    req: AcceptCargoQuoteRequest,
+  ): Promise<void> {
+    if (row.validUntil && isoDate(row.validUntil) < today) {
+      throw conflict(
+        `La cotización ${row.version} venció el ${human(isoDate(row.validUntil))}: emite una nueva`,
+      );
+    }
+    if (row.total.toFixed(2) !== req.expectedTotal) {
+      throw conflict(
+        `El total de la cotización ${row.version} es S/ ${row.total.toFixed(2)}, no el que se aceptó`,
+      );
+    }
+    const actor = this.ctx.actor();
+    const doc = this.people.encrypt('cargo_quotes', 'acceptor_doc', row.id, req.acceptedBy.docNumber);
+    await tx.cargoQuote.update({
+      where: { id: row.id },
+      data: {
+        status: 'ACCEPTED',
+        acceptedVia: req.via,
+        acceptorDocType: req.acceptedBy.docType,
+        acceptorDocCiphertext: doc.ciphertext,
+        acceptorDocBidx: this.people.index(req.acceptedBy.docType, req.acceptedBy.docNumber),
+        acceptorGivenNames: req.acceptedBy.givenNames,
+        acceptorLastNames: req.acceptedBy.lastNames,
+        acceptorKeyVersion: doc.keyVersion,
+        acceptedByKind: actor.kind,
+        acceptedById: actor.id,
+        acceptedAt: this.ctx.now(),
+      },
+      select: { id: true },
+    });
+    await this.setStatus(tx, id, 'APPROVED');
   }
 
   /** El cliente no la acepta: el pedido vuelve a esperar una cotización. */
@@ -498,6 +526,102 @@ export class CargoOrdersService {
         payments: input.payments,
       });
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Venta rápida (10.2b, F10-Q2)
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /**
+   * Cotiza con la tarifa de la ruta, anota la aceptación de quien está presente, contrata con el pago completo y asigna
+   * al viaje, en UNA transacción: si algo falla (el precio cambió, no cabe, la zona exige aprobación), no queda nada. Solo
+   * para un pedido recién registrado que trae solo vehículos. `key` es la `Idempotency-Key`.
+   */
+  async quickSale(
+    id: string,
+    key: string,
+    input: QuickCargoSaleRequest,
+  ): Promise<{ order: CargoOrder; replayed: boolean }> {
+    if (!UUID.safeParse(id).success) throw NOT_FOUND();
+    const tenantId = this.ctx.tenantId();
+    const hash = createHash('sha256').update(stableJson({ id, input })).digest();
+    const prior = await this.db.transaction((tx) => this.findKey(tx, key, QUICK_SCOPE));
+    if (prior) return this.replay(prior, hash);
+    const granted = await this.permissions.current();
+    for (const [code, what] of [
+      ['cargo.contract', 'contratar'],
+      ['cargo.assign', 'asignar a un viaje'],
+    ] as const) {
+      if (!granted.has(code)) {
+        throw new AppError('FORBIDDEN', `La venta rápida exige también el permiso para ${what}`, 403);
+      }
+    }
+    const kinds = await this.db.transaction((tx) =>
+      tx.cargoItem.findMany({ where: { orderId: id }, select: { kind: true } }),
+    );
+    if (kinds.length === 0) throw NOT_FOUND();
+    if (kinds.some((k) => !isVehicleKind(k.kind))) {
+      throw conflict('La venta rápida es solo para vehículos: la carga se cotiza y se contrata aparte');
+    }
+    await this.assertModules(kinds.map((k) => k.kind));
+    for (const p of input.payments) {
+      if (p.method === 'GATEWAY') throw invalid('La pasarela de pago es solo de la venta en línea');
+    }
+    const assignment = { tripId: input.tripId, items: input.items };
+    await this.assignments.releaseExpiredFor(assignment);
+
+    try {
+      const outcome = await this.db.transaction(async (tx) => {
+        const claimed = await tx.$queryRaw<{ id: string }[]>`
+          INSERT INTO idempotency_keys (id, tenant_id, scope, key, request_hash, resource_id)
+          VALUES (gen_random_uuid(), ${tenantId}::uuid, ${QUICK_SCOPE}, ${key}, ${hash}, ${id}::uuid)
+          ON CONFLICT (tenant_id, scope, key) DO NOTHING RETURNING id::text`;
+        if (claimed.length === 0) return { prior: await this.findKey(tx, key, QUICK_SCOPE) };
+        // Mismo orden de candados que la asignación: el viaje y después el pedido.
+        await this.assignments.lockTrip(tx, input.tripId);
+        const status = await this.lockOrder(tx, id);
+        if (status !== 'REQUESTED') {
+          throw conflict(
+            status === 'CANCELLED'
+              ? 'El pedido está anulado'
+              : 'La venta rápida es para un pedido recién registrado, aún sin cotizar',
+          );
+        }
+        await this.issueIn(
+          tx,
+          id,
+          {
+            rateTableId: null,
+            routeId: input.routeId,
+            expectedComputedTotal: input.expectedTotal,
+            finalTotal: null,
+            overrideReason: null,
+          },
+          true,
+        );
+        const row = await tx.cargoQuote.findFirstOrThrow({ where: { orderId: id, status: 'SENT' } });
+        await this.acceptIn(tx, id, row, this.ctx.today(), {
+          via: 'IN_PERSON',
+          acceptedBy: input.acceptedBy,
+          expectedTotal: input.expectedTotal,
+        });
+        await this.writeContract(tx, id, {
+          channelId: input.channelId,
+          expectedTotal: input.expectedTotal,
+          paymentMode: 'ORIGIN',
+          payments: input.payments,
+        });
+        await this.assignments.assignIn(tx, id, assignment, { noApproval: true });
+        return { prior: null };
+      });
+      if (outcome.prior) return this.replay(outcome.prior, hash);
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw conflict('No se pudo generar el código de la venta: vuelve a intentarlo');
+      }
+      throw e;
+    }
+    return { order: await this.get(id), replayed: false };
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -863,6 +987,7 @@ export class CargoOrdersService {
           ? { paymentMode: r.paymentMode, at: r.contractedAt.toISOString() }
           : null,
       sale,
+      assignments: r.assignments.map((a) => toAssignment(a)),
       cancellation:
         r.cancelledAt && r.cancelReason ? { reason: r.cancelReason, at: r.cancelledAt.toISOString() } : null,
     };
@@ -917,4 +1042,25 @@ function assertQuotable(status: string): void {
   if (status !== 'REQUESTED' && status !== 'QUOTED') {
     throw conflict('El pedido ya tiene una cotización aceptada');
   }
+}
+
+function toAssignment(a: AssignmentRow): CargoAssignment {
+  return {
+    id: a.id,
+    itemSeq: a.item.seq,
+    trip: { id: a.trip.id, code: a.trip.code, plannedDepartureAt: a.trip.plannedDepartureAt.toISOString() },
+    fromSeq: a.fromSeq,
+    toSeq: a.toSeq,
+    zoneCode: a.zoneCode,
+    slotCodes: a.slotCodes,
+    status: a.status,
+    needsApproval: a.needsApproval,
+    fit: a.fit as unknown as CargoFit,
+    requestedAt: a.createdAt.toISOString(),
+    decision: a.decidedAt
+      ? { approved: a.status !== 'REJECTED', reason: a.decisionReason, at: a.decidedAt.toISOString() }
+      : null,
+    release:
+      a.releasedAt && a.releaseReason ? { reason: a.releaseReason, at: a.releasedAt.toISOString() } : null,
+  };
 }

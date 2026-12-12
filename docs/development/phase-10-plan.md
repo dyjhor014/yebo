@@ -137,7 +137,9 @@ Autorizada el 2026-12-11. Como en las fases 8 y 9, se parte para revisarla por p
 | **10.2a · Contratación** | La venta con el pago completo (o en destino, si la empresa lo permite) de la cotización aceptada: el pedido pasa a `CONTRACTED`. Solo API |
 | **10.2b · Asignación** | `cargo_assignments`: viaje y tramo con compatibilidad física y capacidad (espacio + cupos, todo o nada), aprobación con cuatro ojos, liberación, `SCHEDULED`, y F10-Q2 (cotizar, contratar y asignar en un paso). Solo API |
 
-## Etapa 10.2a · Contratación: en revisión
+## Etapa 10.2a · Contratación: aprobada
+
+Aprobada el 2026-12-11 (commit `41a5d17`; migración aplicada a `yebo_dev` con copia previa). La 10.2b se autorizó el mismo día.
 
 | Tema | Decisión |
 |---|---|
@@ -149,3 +151,25 @@ Autorizada el 2026-12-11. Como en las fases 8 y 9, se parte para revisarla por p
 | Pedido | `APPROVED → CONTRACTED`, con el modo de pago, quién y cuándo. Anular un pedido contratado llega con la devolución (10.3) |
 | Lectura | El pedido muestra la contratación (modo de pago, cuándo) y la venta con sus pagos |
 | Base de datos | Migración `20261211010000_fase10_2a_cargo_contracts` (reversión en su cabecera): columnas de la contratación con CHECK; transición nueva en el guardián; la comprobación diferida exige la cotización aceptada en todo pedido contratado y, con pago en origen, exactamente una línea activa (también al anular la línea); la línea de una carga es por el total aceptado, sin descuento, solo de un pedido contratado con pago en origen |
+
+## Etapa 10.2b · Asignación: en revisión
+
+Autorizada el 2026-12-11. Solo API: las pantallas llegan en la 10.5.
+
+| Tema | Decisión |
+|---|---|
+| Qué se asigna | **Un renglón** del pedido contratado (todas sus unidades) a un viaje, en una zona del plano del viaje y, si la zona tiene espacios (`VEHICLE_SLOT`), en **uno por unidad** (como `cargo_assignments` del diccionario: por `cargo_item`). Una llamada asigna varios renglones a un mismo viaje: **todos o ninguno** |
+| Tramo | Sale del pedido: la primera parada del viaje en el lugar de origen que admite embarque y la siguiente en el lugar de destino que admite desembarque. Si el viaje no hace ese trayecto, 409. No se asigna si el viaje ya salió de la parada de origen |
+| Qué zona recibe qué (decisión de implementación) | Carga general: bodega **de carga** (no la de encomiendas) o cubierta de carga. Sobredimensionada y maquinaria: cubierta de carga o de vehículos. Vehículos: cubierta de vehículos o de carga |
+| Compatibilidad (F10-Q10) | Largo, ancho y alto de **una unidad** contra los máximos de la zona, y su peso contra el máximo por unidad; con espacio, el largo y el ancho contra los del espacio (su lado mayor y su lado menor en el plano: sirve con cualquier giro). Sin máximo configurado, esa medida no se comprueba; si la zona limita una medida o cuenta metros lineales o volumen y el renglón no trae medidas, 409. El cálculo es puro (`fitCargo` en `@yebo/contracts`) y su resultado se guarda en la asignación (`fit`): no cambia si después cambia el plano |
+| Capacidad | En **una** transacción del motor de inventario (titular `CARGO_ASSIGNMENT`): los espacios (exclusión por tramo) y, de la zona, el peso (kg × cantidad), los metros lineales (largo × cantidad), el volumen (al litro, hacia arriba) y las unidades que la zona mida. Una zona sin espacios ni cupos de carga no recibe |
+| Aprobación (F10-Q11) | Si la zona exige aprobación manual, la asignación queda **`PLANNED` y ocupa**. La aprueba o la rechaza (con motivo) alguien con el permiso nuevo **`cargo.assignment.approve`** (sensible) que **no** la pidió (cuatro ojos, también en la base). Rechazada, deja de ocupar. Solo antes de que el viaje salga de la parada de origen |
+| Liberar | Con el permiso nuevo **`cargo.assign`** y motivo, una asignación pendiente o confirmada, antes de que el viaje salga de la parada de origen: deja de ocupar y se puede volver a asignar. La historia queda |
+| Salida del viaje | Al registrar la salida de una parada, las asignaciones que suben ahí y **siguen sin aprobar se liberan** («sin aprobar al cerrar la venta del viaje»). Revertir la salida no las restituye. Para eso, **las horas reales del viaje (viajes del día, llegada, salida y revertir) valen también con solo `CARGO` o `VEHICLE_TRANSPORT`**, como ya valían con solo `PARCELS` (F9-Q12) |
+| Pedido | `CONTRACTED → SCHEDULED` cuando **todos** sus renglones tienen una asignación activa (pendiente o confirmada), y vuelve a `CONTRACTED` si se libera o se rechaza una. La carga (10.3) exigirá la confirmada |
+| Venta rápida (F10-Q2) | `POST /cargo-orders/:id/quick-sale`, idempotente: para un pedido **recién registrado que trae solo vehículos**, en una transacción se cotiza con la tarifa de la ruta (sin ajuste), se anota la aceptación de quien está presente, se contrata con el pago completo y se asigna al viaje. Exige además `cargo.contract` y `cargo.assign`. Si el precio cambió, no cabe o la zona exige aprobación, 409 y **no queda nada**. Si la empresa no fijó la vigencia, la cotización vale solo ese día |
+| Categorías | Asignar, aprobar, rechazar y liberar cumplen lo ya contratado: `FULFILL` (también con la empresa suspendida). La venta rápida, `NEW_COMMERCIAL`. Cada renglón sigue exigiendo su módulo |
+| Candados | En todas las operaciones: el viaje (compartido; la salida lo toma exclusivo), el pedido, la asignación y, al final, el motor de inventario. Una salida y una aprobación del mismo viaje no se interbloquean |
+| Lectura | El pedido muestra sus asignaciones (viaje, tramo, zona, espacios, estado, compatibilidad y ocupación, decisión y liberación), de la más reciente a la más antigua |
+| Base de datos | Migración `20261212010000_fase10_2b_cargo_assignments` (reversión en su cabecera): tabla `cargo_assignments` con RLS forzado y clave compuesta al renglón de su pedido; CHECK de estado, decisión, liberación y cuatro ojos; una sola activa por renglón (índice único); guardián (nace `PLANNED` o `CONFIRMED` según la zona, solo cambian su estado, su decisión y su liberación, una vez cada una; no se borra); comprobación **diferida**: una activa es de un pedido contratado y ocupa exactamente sus espacios y los cupos de su zona en su viaje y tramo, y una rechazada o liberada no ocupa nada; el pedido está programado si y solo si todos sus renglones tienen viaje. Privilegios por columna. Aplicada solo a `yebo_test` |
+| Diferencias con el diccionario | Ver la nota «Fase 10.2b» en `data-dictionary.md` §10: con `order_id`, `slot_codes`, `needs_approval` y quién decidió y liberó; estados `PLANNED`, `CONFIRMED`, `REJECTED` y `RELEASED` (los de la carga y la descarga, en la 10.3) |
