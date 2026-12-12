@@ -96,6 +96,8 @@ const FULL = {
   pickupAuthorizations: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   delivery: true,
   evidence: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+  // La anulación con devolución (10.3c).
+  refund: { select: { paidAmount: true, refundAmount: true } },
 } as const satisfies Prisma.CargoOrderInclude;
 type SummaryRow = Prisma.CargoOrderGetPayload<{ include: typeof SUMMARY }>;
 type FullRow = Prisma.CargoOrderGetPayload<{ include: typeof FULL }>;
@@ -1025,7 +1027,14 @@ export class CargoOrdersService {
         at: e.createdAt.toISOString(),
       })),
       cancellation:
-        r.cancelledAt && r.cancelReason ? { reason: r.cancelReason, at: r.cancelledAt.toISOString() } : null,
+        r.cancelledAt && r.cancelReason
+          ? {
+              reason: r.cancelReason,
+              at: r.cancelledAt.toISOString(),
+              paidAmount: r.refund?.paidAmount.toFixed(2) ?? null,
+              refundAmount: r.refund?.refundAmount.toFixed(2) ?? null,
+            }
+          : null,
     };
   }
 

@@ -427,12 +427,18 @@ Historial de horas reales: `seq` (identidad), `trip_id`, `stop_seq`, `event` (AR
 > - **cargo_evidence:** foto de un renglón al cargarlo (`assignment_id`) o de la entrega (`delivery_id`), exactamente uno; `file_asset_id` único (`file_assets.kind` CARGO_EVIDENCE: JPEG privado de hasta 5 MB). Hasta 8 por asignación o entrega (servicio). Solo se agrega.
 > - **cargo_orders:** UNLOADED → DELIVERED (ya no cambia); comprobación diferida `cargo_orders_delivered`: entregado si y solo si tiene su entrega. **sale_lines:** con pago en destino, la línea CARGO_FREIGHT se registra al cobrar, de CONTRACTED a UNLOADED, y es obligatoria para entregar. **tenant_settings:** `cargo_vehicle_photos_on_load` (falso por defecto: un vehículo se carga después de sus 4 fotos).
 
+### cargo_cancellations (Fase 10.3c)
+
+> **Fase 10.3c (implementado, anulación con devolución, F10-Q14):** `order_id` (una por pedido), `reason` (3 a 300), `paid_amount` (lo cobrado al anular: lo de sus líneas de venta activas, lo comprueba el guardián), `refund_amount` (de 0 a lo cobrado, lo decide quien tiene `cargo.refund`; el dinero sale con la caja, Fase 11), `cancelled_by_kind/id`, `cancelled_at`. Solo de un pedido CONTRACTED o SCHEDULED sin renglones cargados; solo se agrega. **cargo_orders:** CONTRACTED o SCHEDULED → CANCELLED; comprobación diferida `cargo_orders_cancellation`: contratado y anulado si y solo si tiene su anulación, y entonces sin línea de venta activa. **personal_data_access_logs:** `cargo_order_party_id` (uno de los tres sujetos).
+
 ## 11. Manifiestos, white label, archivos, notificaciones, offline y auditoría
 
 ### manifests
 `type enum PASSENGER|PARCEL|CARGO|VEHICLE`, `trip_id? | transfer_id?` (exactamente uno), `version int`, `status enum DRAFT|ISSUED|SUPERSEDED`, `content snap`, `template_id?`, `pdf_asset_id?`, `issued_by`, `issued_at`. UNIQUE (tenant_id, type, trip_id, version).
 
 > **Fase 8.5 (implementado, PASSENGER):** `trip_id`, `stop_seq?` (null: todo el viaje), `version` (consecutiva por viaje o parada, trigger; dos índices únicos parciales), `passenger_count`, `content_ciphertext` (el contenido, con los documentos completos, cifrado con AES-256-GCM, AAD `manifests.content:{id}`), `key_version`, `issued_by_kind/id`, `issued_at`. No cambia ni se borra: la última versión es la vigente. Plantilla y PDF: más adelante.
+
+> **Fase 10.3c (implementado, CARGO):** el mismo manifiesto con `type` CARGO para la carga y los vehículos (uno solo, no `CARGO` y `VEHICLE`): `cargo_line_count` (renglones listados; 0 en el de pasajeros, y `passenger_count` 0 en el de carga, CHECK `manifests_version`), versiones consecutivas por viaje o parada y tipo, contenido cifrado con los documentos completos de remitentes y consignatarios.
 
 ### site_versions
 `version`, `status enum DRAFT|PUBLISHED|ARCHIVED`, `schema_version`, `config jsonb` (tema, fuentes de lista blanca, header, footer, secciones y su orden, contactos, políticas, FAQ, redes; validado con Zod: `SiteConfigSchema` de `@yebo/contracts`), `published_at?`, `published_by_kind?` + `published_by_id?` (membresía o staff con soporte FULL). Fase 5.1: 1 `PUBLISHED` y 1 `DRAFT` por tenant mediante `live_slot` (= estado, o NULL si `ARCHIVED`) con UNIQUE (tenant_id, live_slot); trigger `site_versions_guard` (borrador editable; publicada → solo archivarse; archivada inmutable; sin borrados). Restaurar publica una copia como versión nueva.

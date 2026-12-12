@@ -285,6 +285,18 @@ export const PERMISSION_CATALOG = {
     description:
       'Entregar la carga y los vehículos, cobrar el pago en destino, anotar a quién autoriza el remitente y tomar las fotos',
   },
+  // Fase 10.3c: anulación con devolución (F10-Q14) y manifiesto de carga y de vehículos (F10-Q15).
+  'cargo.refund': {
+    module: 'CARGO',
+    sensitive: true,
+    description: 'Anular un pedido de carga contratado antes de cargarlo y decidir cuánto se devuelve',
+  },
+  'cargo.manifest': {
+    module: 'CARGO',
+    sensitive: true,
+    description:
+      'Emitir y ver manifiestos de carga y de vehículos (con los documentos completos de remitentes y consignatarios)',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

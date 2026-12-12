@@ -32,6 +32,7 @@ const EXPECTED_TABLE_GRANTS = [
   'yebo_app branches INSERT,SELECT',
   'yebo_app capacity_rules INSERT,SELECT',
   'yebo_app cargo_assignments INSERT,SELECT',
+  'yebo_app cargo_cancellations INSERT,SELECT',
   'yebo_app cargo_deliveries INSERT,SELECT',
   'yebo_app cargo_evidence INSERT,SELECT',
   'yebo_app cargo_items INSERT,SELECT',

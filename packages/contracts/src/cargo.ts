@@ -486,7 +486,18 @@ export const CargoOrderSchema = CargoOrderSummarySchema.extend({
       at: z.string(),
     }),
   ),
-  cancellation: z.object({ reason: z.string(), at: z.string() }).nullable(),
+  /**
+   * La anulación. Con la 10.3c, la de un pedido contratado lleva lo cobrado al anularlo y lo que se devuelve (null en
+   * las anteriores a contratar).
+   */
+  cancellation: z
+    .object({
+      reason: z.string(),
+      at: z.string(),
+      paidAmount: z.string().nullable(),
+      refundAmount: z.string().nullable(),
+    })
+    .nullable(),
 });
 export type CargoOrder = z.infer<typeof CargoOrderSchema>;
 
@@ -610,3 +621,23 @@ export const PublicCargoTrackingSchema = z.object({
   events: z.array(z.object({ status: PublicCargoStatusSchema, city: z.string().nullable(), at: z.string() })),
 });
 export type PublicCargoTracking = z.infer<typeof PublicCargoTrackingSchema>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fase 10.3c · Anulación con devolución (F10-Q14)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Lo que se devuelve, en soles: de 0 a lo cobrado (sin penalidades calculadas; la política está en los términos). */
+export const RefundAmountSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{1,9}(\.\d{1,2})?$/, 'Monto en soles con hasta 2 decimales (p. ej., 4500.50)')
+  .transform((v) => {
+    const [int = '0', dec = ''] = v.split('.');
+    return `${int.replace(/^0+(?=\d)/, '')}.${dec.padEnd(2, '0')}`;
+  });
+
+/** Anular un pedido contratado antes de cargarlo: el motivo y cuánto se devuelve (lo decide quien tiene cargo.refund). */
+export const RefundCargoOrderRequestSchema = z
+  .object({ reason: ReasonSchema, refundAmount: RefundAmountSchema })
+  .strict();
+export type RefundCargoOrderRequest = z.infer<typeof RefundCargoOrderRequestSchema>;

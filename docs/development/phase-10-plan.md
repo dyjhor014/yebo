@@ -202,7 +202,7 @@ Autorizada el 2026-12-11. Como la 10.2, se parte para revisarla por partes; cada
 
 Aprobada el 2026-12-11 (commit `8a9b691`; migración aplicada a `yebo_dev` con copia previa). La 10.3b se autorizó el mismo día.
 
-## Etapa 10.3b · Entrega: en revisión
+## Etapa 10.3b · Entrega: aprobada
 
 | Tema | Decisión |
 |---|---|
@@ -215,3 +215,19 @@ Aprobada el 2026-12-11 (commit `8a9b691`; migración aplicada a `yebo_dev` con c
 | Lectura | El pedido muestra a quién autorizó el remitente (documento enmascarado), la entrega (quién recogió, enmascarado) y sus fotos |
 | Base de datos | Migración `20261214010000_fase10_3b_cargo_delivery` (reversión en su cabecera): `cargo_pickup_authorizations`, `cargo_deliveries` y `cargo_evidence`, con RLS forzado, guardianes (solo se agregan; las autorizaciones solo se revocan) y privilegios por columna; `file_assets` gana `CARGO_EVIDENCE`; el guardián del pedido admite `UNLOADED → DELIVERED`; comprobación diferida: entregado si y solo si tiene su entrega, y con pago en destino una línea de venta antes de entregar; `tenant_settings.cargo_vehicle_photos_on_load`. Aplicada solo a `yebo_test` |
 | Diferencias con el diccionario | Ver la nota «Fase 10.3b» en `data-dictionary.md` §10: tablas propias en vez de `document_asset_ids` / `photo_asset_ids` y de las de las encomiendas (por envío y bulto, con PIN) |
+
+Aprobada el 2026-12-12 (commit `d5d1254`; migración aplicada a `yebo_dev` con copia previa). La 10.3c se autorizó el mismo día.
+
+## Etapa 10.3c · Anulación con devolución y manifiesto: en revisión
+
+| Tema | Decisión |
+|---|---|
+| Anular con devolución (F10-Q14) | `POST /cargo-orders/:id/refund` con el motivo (3 a 300) y **lo que se devuelve**, de 0 a lo cobrado: lo decide quien tiene el permiso nuevo **`cargo.refund`** (sensible, plantilla Administrador), **sin penalidades calculadas** (la política está en los términos de la empresa). `AFTER_SALES`, como anular boletos. El dinero sale con la caja (Fase 11): aquí queda registrado cuánto |
+| Cuándo | Un pedido **contratado o programado** y **sin ningún renglón cargado** (si se cargó, primero se deshace la carga). Sin contratar, sigue la anulación sin devolución de la 10.1; entregado, anulado o ya cargado, no. Cargado, «solo por incidencia»: queda para cuando existan las incidencias de la carga |
+| Efecto | En una transacción: se anota la anulación (lo cobrado y lo devuelto), se **liberan los espacios** de sus asignaciones activas («Pedido anulado con devolución»), se anula la línea de venta (y la venta si se queda sin líneas) y el pedido pasa a `CANCELLED`. El seguimiento público lo muestra anulado. Con pago en destino sin cobrar, lo cobrado es 0 |
+| Candados | Los viajes de sus asignaciones (compartidos, como liberar), el pedido y las asignaciones. Seis anulaciones a la vez: una sola queda; cargar y anular a la vez: gana uno y el otro recibe 409 |
+| Manifiesto (F10-Q15) | `POST /trips/:tripId/cargo-manifests` (`stopSeq` o todo el viaje), `GET /trips/:tripId/cargo-manifests` y `GET /cargo-manifests/:id`, con el permiso nuevo **`cargo.manifest`** (sensible: documentos completos). Emitir, `FULFILL`; ver, `READ`. Como el de pasajeros (8.5): **versiones consecutivas** por viaje o parada, la última es la vigente, el contenido **cifrado** y ligado a su fila. Lista lo confirmado del viaje (lo que no se cargó a tiempo ya se liberó al salir), por parada de subida y por pedido: pedido y renglón, tipo, descripción, cantidad, pesos, medidas, el vehículo (placa, marca, modelo, color, VIN y tarjeta), remitente y consignatario con su documento completo, origen y destino, zona y espacios, y si ya se cargó o descargó; con los totales (renglones, unidades, vehículos y peso). Un solo manifiesto para la carga y los vehículos |
+| Registro de accesos | Emitir o ver un manifiesto deja una fila por remitente y consignatario listado (`DOC_NUMBER`, `MANIFEST`) |
+| Pasajeros | El manifiesto de pasajeros solo lista y lee los suyos: los de carga no se mezclan |
+| Base de datos | Migración `20261215010000_fase10_3c_cargo_cancel_manifest` (reversión en su cabecera): `cargo_cancellations` (una por pedido, solo se agrega; su guardián exige un pedido contratado o programado sin nada cargado y que lo cobrado sea lo de su venta; lo devuelto, de 0 a lo cobrado) con RLS forzado; el guardián del pedido admite `CONTRACTED` o `SCHEDULED` → `CANCELLED`; comprobación diferida: un pedido contratado y anulado tiene su anulación y ninguna venta activa; `manifests` gana el tipo `CARGO` y `cargo_line_count` (el de pasajeros, con pasajeros y sin renglones; el de carga, al revés); `personal_data_access_logs.cargo_order_party_id`. Aplicada solo a `yebo_test` |
+| Diferencias con el diccionario | Ver la nota «Fase 10.3c» en `data-dictionary.md` §10 y §11: un tipo `CARGO` para la carga y los vehículos (no `CARGO` y `VEHICLE`), sin `status` ni plantilla, como el de pasajeros |

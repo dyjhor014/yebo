@@ -130,10 +130,19 @@ export class SalesService {
 
   /** Anula la línea activa de un envío (9.4b), si la tiene, y su venta si se queda sin líneas. Los pagos no cambian. */
   async cancelShipmentLineIn(tx: Tx, shipmentId: string): Promise<void> {
-    const line = await tx.saleLine.findFirst({
-      where: { shipmentId, status: 'ACTIVE' },
-      select: { id: true, saleId: true },
-    });
+    await this.cancelLineWhere(tx, { shipmentId, status: 'ACTIVE' });
+  }
+
+  /** Anula la línea activa de un pedido de carga (10.3c), si la tiene, y su venta si se queda sin líneas. */
+  async cancelCargoLineIn(tx: Tx, cargoOrderId: string): Promise<void> {
+    await this.cancelLineWhere(tx, { cargoOrderId, status: 'ACTIVE' });
+  }
+
+  private async cancelLineWhere(
+    tx: Tx,
+    where: { shipmentId: string; status: 'ACTIVE' } | { cargoOrderId: string; status: 'ACTIVE' },
+  ): Promise<void> {
+    const line = await tx.saleLine.findFirst({ where, select: { id: true, saleId: true } });
     if (!line) return;
     await tx.saleLine.updateMany({ where: { id: line.id }, data: { status: 'CANCELLED' } });
     if ((await tx.saleLine.count({ where: { saleId: line.saleId, status: 'ACTIVE' } })) === 0) {

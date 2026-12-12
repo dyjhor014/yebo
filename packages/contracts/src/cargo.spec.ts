@@ -2,6 +2,8 @@ import { randomInt } from 'node:crypto';
 import {
   AcceptCargoQuoteRequestSchema,
   CargoDeliverRequestSchema,
+  IssueCargoManifestRequestSchema,
+  RefundCargoOrderRequestSchema,
   CargoAmountSchema,
   CargoItemInputSchema,
   CargoSettingsSchema,
@@ -247,5 +249,27 @@ describe('Fase 10.3b · entrega y seguimiento público', () => {
     expect(publicCargoStatus('IN_TRANSIT')).toBe('IN_TRANSIT');
     expect(publicCargoStatus('DELIVERED')).toBe('DELIVERED');
     expect(publicCargoStatus('CANCELLED')).toBe('CANCELLED');
+  });
+});
+
+describe('Fase 10.3c · anulación con devolución y manifiesto', () => {
+  it('lo que se devuelve admite 0 y se normaliza a dos decimales; el motivo es obligatorio', () => {
+    const r = (refundAmount: string, reason = 'El cliente desistió') =>
+      RefundCargoOrderRequestSchema.safeParse({ reason, refundAmount });
+    expect(r('0').data?.refundAmount).toBe('0.00');
+    expect(r('0150.5').data?.refundAmount).toBe('150.50');
+    expect(r('-1').success).toBe(false);
+    expect(r('1.234').success).toBe(false);
+    expect(r('10', 'x').success).toBe(false);
+    expect(
+      RefundCargoOrderRequestSchema.safeParse({ reason: 'Desiste', refundAmount: '0', x: 1 }).success,
+    ).toBe(false);
+  });
+
+  it('el manifiesto es de todo el viaje o de una parada del viaje', () => {
+    expect(IssueCargoManifestRequestSchema.parse({ stopSeq: null }).stopSeq).toBeNull();
+    expect(IssueCargoManifestRequestSchema.parse({ stopSeq: 3 }).stopSeq).toBe(3);
+    expect(IssueCargoManifestRequestSchema.safeParse({ stopSeq: 50 }).success).toBe(false);
+    expect(IssueCargoManifestRequestSchema.safeParse({ stopSeq: -1 }).success).toBe(false);
   });
 });

@@ -114,6 +114,7 @@ model Tenant {
   cargoPickupAuthorizations CargoPickupAuthorization[]
   cargoDeliveries           CargoDelivery[]
   cargoEvidence             CargoEvidence[]
+  cargoCancellations        CargoCancellation[]
   trips                     Trip[]
   tripStops                 TripStop[]
   tripResources             TripResource[]
@@ -2700,23 +2701,27 @@ model ConsentRecord {
 
 /// Cada revelación de un dato personal completo: quién, qué campo, para qué y cuándo. Solo se agrega.
 model PersonalDataAccessLog {
-  id              String           @id @default(uuid(7)) @db.Uuid
-  tenantId        String           @map("tenant_id") @db.Uuid
+  id                String           @id @default(uuid(7)) @db.Uuid
+  tenantId          String           @map("tenant_id") @db.Uuid
   /// De un cliente o, desde la 9.2, del remitente o destinatario de un envío: uno de los dos.
-  customerId      String?          @map("customer_id") @db.Uuid
-  shipmentPartyId String?          @map("shipment_party_id") @db.Uuid
-  field           PiiField
-  purpose         PiiAccessPurpose
-  actorKind       String           @map("actor_kind")
-  actorId         String           @map("actor_id") @db.Uuid
-  accessedAt      DateTime         @default(now()) @map("accessed_at") @db.Timestamptz(6)
+  customerId        String?          @map("customer_id") @db.Uuid
+  shipmentPartyId   String?          @map("shipment_party_id") @db.Uuid
+  /// Fase 10.3c: remitente o consignatario de un pedido de carga (manifiesto).
+  cargoOrderPartyId String?          @map("cargo_order_party_id") @db.Uuid
+  field             PiiField
+  purpose           PiiAccessPurpose
+  actorKind         String           @map("actor_kind")
+  actorId           String           @map("actor_id") @db.Uuid
+  accessedAt        DateTime         @default(now()) @map("accessed_at") @db.Timestamptz(6)
 
-  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  customer      Customer?      @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  shipmentParty ShipmentParty? @relation(fields: [tenantId, shipmentPartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customer        Customer?        @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentParty   ShipmentParty?   @relation(fields: [tenantId, shipmentPartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  cargoOrderParty CargoOrderParty? @relation(fields: [tenantId, cargoOrderPartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([tenantId, customerId, accessedAt])
   @@index([tenantId, shipmentPartyId, accessedAt])
+  @@index([tenantId, cargoOrderPartyId, accessedAt], map: "personal_data_access_logs_tenant_id_cargo_order_party_id_ac_idx")
   @@map("personal_data_access_logs")
 }
 
@@ -3206,6 +3211,8 @@ enum BoardingMethod {
 
 enum ManifestType {
   PASSENGER
+  /// Fase 10.3c: carga y vehículos.
+  CARGO
 
   @@map("manifest_type")
 }
@@ -3247,6 +3254,8 @@ model Manifest {
   stopSeq           Int?                  @map("stop_seq")
   version           Int
   passengerCount    Int                   @map("passenger_count")
+  /// Fase 10.3c: renglones listados en un manifiesto de carga (0 en el de pasajeros).
+  cargoLineCount    Int                   @default(0) @map("cargo_line_count")
   contentCiphertext Bytes                 @map("content_ciphertext")
   keyVersion        Int                   @map("key_version") @db.SmallInt
   issuedByKind      MembershipChangeActor @map("issued_by_kind")
@@ -4227,6 +4236,8 @@ model CargoOrder {
   tracking             CargoTrackingEvent[]
   pickupAuthorizations CargoPickupAuthorization[]
   delivery             CargoDelivery?
+  /// Fase 10.3c: la anulación con devolución de un pedido contratado.
+  refund               CargoCancellation?
   evidence             CargoEvidence[]
 
   @@unique([tenantId, id])
@@ -4252,8 +4263,9 @@ model CargoOrderParty {
   phoneCiphertext     Bytes             @map("phone_ciphertext")
   keyVersion          Int               @map("key_version") @db.SmallInt
 
-  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  order  CargoOrder @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tenant   Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order    CargoOrder              @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  accesses PersonalDataAccessLog[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, orderId, role])
@@ -4551,4 +4563,25 @@ model CargoEvidence {
   @@index([tenantId, assignmentId])
   @@index([tenantId, deliveryId])
   @@map("cargo_evidence")
+}
+
+/// Fase 10.3c (F10-Q14): anulación de un pedido contratado antes de cargarlo, con lo cobrado y lo que se devuelve (lo
+/// decide quien tiene cargo.refund; el dinero sale con la caja, Fase 11). Una por pedido; solo se agrega. RLS de tenant.
+model CargoCancellation {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  tenantId        String                @map("tenant_id") @db.Uuid
+  orderId         String                @map("order_id") @db.Uuid
+  reason          String
+  paidAmount      Decimal               @map("paid_amount") @db.Decimal(14, 2)
+  refundAmount    Decimal               @map("refund_amount") @db.Decimal(14, 2)
+  cancelledByKind MembershipChangeActor @map("cancelled_by_kind")
+  cancelledById   String                @map("cancelled_by_id") @db.Uuid
+  cancelledAt     DateTime              @map("cancelled_at") @db.Timestamptz(6)
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order  CargoOrder @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId])
+  @@map("cargo_cancellations")
 }

@@ -32,6 +32,7 @@ export * from './rates';
 export * from './cargo-kinds';
 export * from './cargo';
 export * from './cargo-assignments';
+export * from './cargo-manifests';
 export * from './shipments';
 export * from './transfers';
 export * from './tracking';
