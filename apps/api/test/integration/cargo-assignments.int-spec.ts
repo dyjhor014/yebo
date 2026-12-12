@@ -1003,7 +1003,7 @@ describe('Fase 10.2b · asignación de la carga a un viaje', () => {
     expect(av.free('V2')).toEqual([false, false]);
   });
 
-  it('la salida del viaje libera la carga sin aprobar que sube ahí; lo confirmado sigue; después no se asigna ni se libera', async () => {
+  it('la salida del viaje libera la carga que sube ahí sin aprobar o sin cargar (10.3a); después no se asigna', async () => {
     const t = await openTrip(soon(2));
     const confirmed = await contracted([truck('GGG-001')]);
     const ca = CargoOrderSchema.parse(ok(await assign(confirmed.id, t, [slot(1, 'VEHICULOS', 'V1')])));
@@ -1021,7 +1021,12 @@ describe('Fase 10.2b · asignación de la carga a un viaje', () => {
       'El viaje salió de Pucallpa sin la aprobación',
     ]);
     expect((await availability(t)).used('MAQUINARIA', 'WEIGHT_KG')).toEqual([0, 22000]);
-    expect((await order(confirmed.id)).assignments[0]?.status).toBe('CONFIRMED');
+    const c = await order(confirmed.id);
+    expect([c.status, c.assignments[0]?.status, c.assignments[0]?.release?.reason]).toEqual([
+      'CONTRACTED',
+      'RELEASED',
+      'El viaje salió de Pucallpa sin cargarlo',
+    ]);
     expect((await order(later.id)).assignments[0]?.status).toBe('PLANNED');
     ok(await act(later.id, la.assignments[0]?.id as string, 'approve', approver));
     expectError(
@@ -1034,7 +1039,7 @@ describe('Fase 10.2b · asignación de la carga a un viaje', () => {
       await act(confirmed.id, ca.assignments[0]?.id as string, 'release'),
       409,
       'CONFLICT',
-      'El viaje ya salió de Pucallpa',
+      'La asignación ya está liberada',
     );
   });
 
@@ -1198,10 +1203,10 @@ describe('Fase 10.2b · asignación de la carga a un viaje', () => {
     );
     expect(await asOwner(`DELETE FROM cargo_assignments WHERE id = $1`, [id])).toMatch(/no se borra/);
     expect(await asOwner(`UPDATE cargo_assignments SET zone_code = 'BODEGA' WHERE id = $1`, [id])).toMatch(
-      /solo cambian su estado, su decisión y su liberación/,
+      /solo cambian su estado, su decisión, su liberación, su carga y su descarga/,
     );
     expect(await asOwner(`UPDATE cargo_assignments SET fit = '{}' WHERE id = $1`, [id])).toMatch(
-      /solo cambian su estado, su decisión y su liberación/,
+      /solo cambian su estado, su decisión, su liberación, su carga y su descarga/,
     );
     // Liberarla sin soltar lo que ocupa: al confirmar, no cuadra.
     expect(
@@ -1216,7 +1221,7 @@ describe('Fase 10.2b · asignación de la carga a un viaje', () => {
     // El pedido no deja de estar programado mientras todos sus renglones tengan viaje.
     expect(
       await dbError(a, `UPDATE cargo_orders SET status = 'CONTRACTED' WHERE id = $1`, [o.id], true),
-    ).toMatch(/programado cuando todos sus renglones tienen viaje/);
+    ).toMatch(/no coincide con el de sus renglones/);
     // Cuatro ojos y transiciones, en una de maquinaria pendiente.
     const e = await contracted([excavator()]);
     const pe = CargoOrderSchema.parse(ok(await assign(e.id, t, [slot(1, 'MAQUINARIA')])));

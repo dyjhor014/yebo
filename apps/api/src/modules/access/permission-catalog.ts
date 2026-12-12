@@ -274,6 +274,11 @@ export const PERMISSION_CATALOG = {
     description:
       'Aprobar o rechazar las asignaciones de carga que pidió otra persona en zonas con aprobación manual',
   },
+  'cargo.load': {
+    module: 'CARGO',
+    sensitive: false,
+    description: 'Anotar la carga y la descarga de la carga y los vehículos en cada parada del viaje',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

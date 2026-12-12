@@ -531,7 +531,9 @@ describe('Fase 10.1 · pedidos de carga y cotización', () => {
       ((await as(a, 'get', `/api/v1/cargo-orders?${q}`)).body.orders as { id: string }[]).map((o) => o.id);
     expect(await find(`code=${first.label}`)).toEqual([first.id]);
     expect(await find(`code=${first.code.toLowerCase()}`)).toEqual([first.id]);
-    expect(await find(`code=YC-${first.code.slice(0, 9)}X`)).toEqual([]);
+    // Otro código: el mismo con la última letra cambiada (nunca por la que ya tiene).
+    const other = first.code.endsWith('X') ? 'Y' : 'X';
+    expect(await find(`code=YC-${first.code.slice(0, 9)}${other}`)).toEqual([]);
     expect(await find('docType=RUC&docNumber=20100070970')).toEqual([first.id]);
     expect(await find('docType=DNI&docNumber=20100070970')).toEqual([]);
     expect(await find('status=QUOTED')).toEqual([]);

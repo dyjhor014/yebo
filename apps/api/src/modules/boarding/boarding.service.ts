@@ -276,8 +276,8 @@ export class BoardingService {
 
   /**
    * Salida real de una parada: cierra su venta y su embarque y marca no presentado a quien no embarcó (a quien se denegó,
-   * no). Despacha los traslados listos que suben ahí (9.3) y libera la carga que sube ahí sin aprobar (10.2b). La primera
-   * pone el viaje en viaje (DEPARTED).
+   * no). Despacha los traslados listos que suben ahí (9.3) y libera la carga que sube ahí sin aprobar (10.2b) o sin cargar
+   * (10.3a); la cargada pasa a en viaje. La primera pone el viaje en viaje (DEPARTED).
    */
   async depart(tripId: string, seq: number): Promise<BoardingView> {
     await this.db.transaction(async (tx) => {
@@ -329,6 +329,7 @@ export class BoardingService {
         await this.logTime(tx, tripId, seq, 'DEPARTURE_REVERTED', reason);
         await tx.tripStop.updateMany({ where: { tripId, seq }, data: { actualDepartureAt: null } });
         await this.transfers.revertDepartureIn(tx, tripId, seq);
+        await this.cargo.revertDepartureIn(tx, tripId, seq);
         if (seq === 0) await this.setTripStatus(tx, trip.id, 'OPEN_FOR_SALE');
         const absent = await tx.$queryRaw<{ id: string }[]>`
           SELECT t.id::text FROM tickets t
@@ -343,6 +344,7 @@ export class BoardingService {
         await this.tickets.setBoardingIn(tx, ids, 'ISSUED');
         return;
       }
+      await this.cargo.revertArrivalIn(tx, tripId, seq, stop.name);
       await this.logTime(tx, tripId, seq, 'ARRIVAL_REVERTED', reason);
       await tx.tripStop.updateMany({ where: { tripId, seq }, data: { actualArrivalAt: null } });
       if (seq === stops.length - 1) await this.setTripStatus(tx, trip.id, 'DEPARTED');

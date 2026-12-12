@@ -152,9 +152,9 @@ Aprobada el 2026-12-11 (commit `41a5d17`; migración aplicada a `yebo_dev` con c
 | Lectura | El pedido muestra la contratación (modo de pago, cuándo) y la venta con sus pagos |
 | Base de datos | Migración `20261211010000_fase10_2a_cargo_contracts` (reversión en su cabecera): columnas de la contratación con CHECK; transición nueva en el guardián; la comprobación diferida exige la cotización aceptada en todo pedido contratado y, con pago en origen, exactamente una línea activa (también al anular la línea); la línea de una carga es por el total aceptado, sin descuento, solo de un pedido contratado con pago en origen |
 
-## Etapa 10.2b · Asignación: en revisión
+## Etapa 10.2b · Asignación: aprobada
 
-Autorizada el 2026-12-11. Solo API: las pantallas llegan en la 10.5.
+Autorizada el 2026-12-11. Solo API: las pantallas llegan en la 10.5. Aprobada el mismo día (commit `43b18b2`; migración aplicada a `yebo_dev` con copia previa). La 10.3 se autorizó a continuación.
 
 | Tema | Decisión |
 |---|---|
@@ -173,3 +173,29 @@ Autorizada el 2026-12-11. Solo API: las pantallas llegan en la 10.5.
 | Lectura | El pedido muestra sus asignaciones (viaje, tramo, zona, espacios, estado, compatibilidad y ocupación, decisión y liberación), de la más reciente a la más antigua |
 | Base de datos | Migración `20261212010000_fase10_2b_cargo_assignments` (reversión en su cabecera): tabla `cargo_assignments` con RLS forzado y clave compuesta al renglón de su pedido; CHECK de estado, decisión, liberación y cuatro ojos; una sola activa por renglón (índice único); guardián (nace `PLANNED` o `CONFIRMED` según la zona, solo cambian su estado, su decisión y su liberación, una vez cada una; no se borra); comprobación **diferida**: una activa es de un pedido contratado y ocupa exactamente sus espacios y los cupos de su zona en su viaje y tramo, y una rechazada o liberada no ocupa nada; el pedido está programado si y solo si todos sus renglones tienen viaje. Privilegios por columna. Aplicada solo a `yebo_test` |
 | Diferencias con el diccionario | Ver la nota «Fase 10.2b» en `data-dictionary.md` §10: con `order_id`, `slot_codes`, `needs_approval` y quién decidió y liberó; estados `PLANNED`, `CONFIRMED`, `REJECTED` y `RELEASED` (los de la carga y la descarga, en la 10.3) |
+
+## Etapa 10.3 · Carga, descarga y entrega: partida en tres
+
+Autorizada el 2026-12-11. Como la 10.2, se parte para revisarla por partes; cada parte espera su propia autorización.
+
+| Parte | Contenido |
+|---|---|
+| **10.3a · Carga y descarga** | Cargar en la parada de origen, deshacer la carga y descargar en la de destino; el estado del pedido según sus renglones (`LOADED`, `IN_TRANSIT`, `UNLOADED`); la salida libera lo no cargado; el seguimiento interno y la carga del viaje parada por parada. Solo API |
+| **10.3b · Entrega** | Al consignatario con su documento o a un tercero autorizado, la placa en los vehículos, evidencia (fotos, también las de la carga), cobro en destino si se contrató así, una sola entrega bajo concurrencia (`DELIVERED`) y el seguimiento público con el código `YC-…` (F10-Q13 y F10-Q15) |
+| **10.3c · Anulación y manifiesto** | Anulación y devolución con `cargo.refund` antes de cargar (F10-Q14) y el manifiesto de carga y de vehículos cifrado y versionado (F10-Q15) |
+
+## Etapa 10.3a · Carga y descarga: en revisión
+
+| Tema | Decisión |
+|---|---|
+| Operaciones | `POST /cargo-orders/:id/assignments/:assignmentId/load`, `…/revert-load` (con motivo) y `…/unload`, con notas opcionales del estado en que llega (de 3 a 500 caracteres). Permiso nuevo **`cargo.load`** (plantilla Administrador): quien estiba no tiene por qué asignar. `FULFILL`, como la asignación |
+| Cuándo | **Cargar**: una asignación **confirmada** (la pendiente de aprobación no se carga), en su parada de origen, con el viaje ahí (ya llegó, salvo en la primera parada) y antes de que salga. **Deshacer la carga**: antes de que salga; la asignación sigue y ocupa. **Descargar**: en su parada de destino, con el viaje ya llegado. Todas las unidades del renglón a la vez (la asignación es por renglón) |
+| Liberar | Una asignación cargada no se libera: primero se deshace la carga. Descargada, tampoco |
+| Estado del pedido | De `CONTRACTED` a `UNLOADED` sale de sus renglones y **manda el más atrasado**: sin viaje → `CONTRACTED`; alguno sin cargar → `SCHEDULED`; alguno cargado y su viaje sin salir → `LOADED`; alguno sin descargar → `IN_TRANSIT`; todos descargados → `UNLOADED`. Una sola función en la base (`cargo_order_progress`) lo calcula para el servicio y para la comprobación diferida. `DELIVERED` llega con la 10.3b |
+| Salida del viaje | Además de lo pendiente de aprobación (10.2b), **se libera lo confirmado que no se cargó** («El viaje salió de X sin cargarlo»): no viajó y el pedido vuelve a esperar viaje. Lo cargado pasa a en viaje. Revertir la salida devuelve lo cargado a «cargado» y no restituye lo liberado. Una llegada no se revierte si ya se cargó o se descargó carga en esa parada |
+| Seguimiento (F10-Q15) | Tabla `cargo_tracking_events`, propia de la carga (la de las encomiendas es por envío y bulto): cada cambio de estado del pedido y cada carga, carga deshecha o descarga de un renglón, con el viaje y el lugar. La escriben los triggers; solo se agrega. Los pedidos ya registrados empiezan con su registro y su estado de hoy. `GET /cargo-orders/:id/tracking` (`cargo.read`) da los eventos y las cargas con sus notas. El **público** (sin datos personales ni placa) llega con la 10.3b |
+| Carga del viaje | `GET /cargo-trips/:tripId` (`cargo.read`): cada parada con lo que sube y lo que baja (pedido, renglón, tipo, placa, zona, espacios, estado, cargado y descargado), para la pantalla del celular (10.5) |
+| Fotos (F10-Q9) | Las del estado al cargar pasan a la 10.3b, junto con la evidencia de la entrega (mismo manejo de archivos) |
+| Candados | Los de la 10.2b: el viaje (compartido; la salida y la llegada lo toman exclusivo), el pedido, la asignación. Ocho cargas a la vez de la misma asignación: una sola queda anotada |
+| Base de datos | Migración `20261213010000_fase10_3a_cargo_loading` (reversión en su cabecera): `cargo_loadings` (solo se agrega; su trigger valida la parada, la hora real del viaje y el estado de la asignación, numera y fija `loaded_at` / `unloaded_at`, que nadie más cambia), `cargo_tracking_events` (solo la escriben los triggers) y las columnas de carga de `cargo_assignments` (CHECK: cargada, sigue confirmada). Los guardianes y la comprobación diferida del pedido se amplían a los estados nuevos. Única función con `EXECUTE` explícito para `yebo_app`: `cargo_order_progress` (SECURITY INVOKER, respeta el RLS; una prueba de privilegios lo fija). Aplicada solo a `yebo_test` |
+| Diferencias con el diccionario | Ver las notas «Fase 10.3a» en `data-dictionary.md` §9 y §10: `cargo_loadings` en lugar de `loading_operations` / `loading_operation_items` (es por asignación, y el embarque de pasajeros ya tiene `boarding_records`); `cargo_tracking_events` en lugar de ampliar `tracking_events` |

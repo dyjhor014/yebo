@@ -109,6 +109,8 @@ model Tenant {
   cargoItems             CargoItem[]
   cargoQuotes            CargoQuote[]
   cargoAssignments       CargoAssignment[]
+  cargoLoadings          CargoLoading[]
+  cargoTrackingEvents    CargoTrackingEvent[]
   trips                  Trip[]
   tripStops              TripStop[]
   tripResources          TripResource[]
@@ -1427,17 +1429,18 @@ model Location {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  kind       LocationKind    @relation(fields: [kindCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
-  branches   Branch[]
-  tracking   TrackingEvent[]
-  routeStops RouteStop[]
-  faresFrom  Fare[]          @relation("FareOrigin")
-  faresTo    Fare[]          @relation("FareDestination")
-  ratesFrom  RateRule[]      @relation("RateOrigin")
-  ratesTo    RateRule[]      @relation("RateDestination")
-  tripStops  TripStop[]
-  warehouses Warehouse[]
+  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  kind          LocationKind         @relation(fields: [kindCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  branches      Branch[]
+  tracking      TrackingEvent[]
+  routeStops    RouteStop[]
+  faresFrom     Fare[]               @relation("FareOrigin")
+  faresTo       Fare[]               @relation("FareDestination")
+  ratesFrom     RateRule[]           @relation("RateOrigin")
+  ratesTo       RateRule[]           @relation("RateDestination")
+  tripStops     TripStop[]
+  warehouses    Warehouse[]
+  cargoTracking CargoTrackingEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -2086,6 +2089,8 @@ model Trip {
   manifests        Manifest[]
   transfers        ShipmentTransfer[]
   cargoAssignments CargoAssignment[]
+  cargoLoadings    CargoLoading[]
+  cargoTracking    CargoTrackingEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -4200,15 +4205,17 @@ model CargoOrder {
   createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  channel     SalesChannel      @relation(fields: [tenantId, channelId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  origin      Branch            @relation("CargoOrigin", fields: [tenantId, originBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  destination Branch            @relation("CargoDestination", fields: [tenantId, destinationBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel     SalesChannel         @relation(fields: [tenantId, channelId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  origin      Branch               @relation("CargoOrigin", fields: [tenantId, originBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  destination Branch               @relation("CargoDestination", fields: [tenantId, destinationBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   parties     CargoOrderParty[]
   items       CargoItem[]
   quotes      CargoQuote[]
   saleLines   SaleLine[]
   assignments CargoAssignment[]
+  loadings    CargoLoading[]
+  tracking    CargoTrackingEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -4264,10 +4271,11 @@ model CargoItem {
   vin             String?
   ownershipCard   String?       @map("ownership_card")
 
-  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  order       CargoOrder        @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  category    GoodsCategory?    @relation(fields: [tenantId, goodsCategoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order       CargoOrder           @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  category    GoodsCategory?       @relation(fields: [tenantId, goodsCategoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   assignments CargoAssignment[]
+  tracking    CargoTrackingEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, orderId, seq])
@@ -4352,15 +4360,92 @@ model CargoAssignment {
   releasedByKind MembershipChangeActor? @map("released_by_kind")
   releasedById   String?                @map("released_by_id") @db.Uuid
   releaseReason  String?                @map("release_reason")
+  /// Fase 10.3a: cuándo se cargó (en su parada de origen) y se descargó (en la de destino). Los fija la base al anotar
+  /// la carga o la descarga en cargo_loadings.
+  loadedAt       DateTime?              @map("loaded_at") @db.Timestamptz(6)
+  unloadedAt     DateTime?              @map("unloaded_at") @db.Timestamptz(6)
 
-  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  order  CargoOrder @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  item   CargoItem  @relation(fields: [tenantId, orderId, itemId], references: [tenantId, orderId, id], onDelete: Restrict, onUpdate: Restrict)
-  trip   Trip       @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tenant   Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order    CargoOrder     @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  item     CargoItem      @relation(fields: [tenantId, orderId, itemId], references: [tenantId, orderId, id], onDelete: Restrict, onUpdate: Restrict)
+  trip     Trip           @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  loadings CargoLoading[]
 
   @@unique([tenantId, id])
   @@index([tenantId, orderId])
   @@index([tenantId, orderId, itemId])
   @@index([tenantId, tripId, fromSeq])
   @@map("cargo_assignments")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fase 10.3a · Carga, descarga y seguimiento de la carga (main-flows F6; data-dictionary §10; F10-Q15)
+// ---------------------------------------------------------------------------------------------------------------
+
+enum CargoLoadingEvent {
+  LOADED
+  UNLOADED
+  LOAD_REVERTED
+
+  @@map("cargo_loading_event")
+}
+
+/// Cada carga, descarga o carga deshecha de una asignación, en su parada. Solo se agrega; al insertarla, la base fija
+/// loaded_at / unloaded_at de la asignación y escribe el seguimiento.
+model CargoLoading {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  tenantId       String                @map("tenant_id") @db.Uuid
+  assignmentId   String                @map("assignment_id") @db.Uuid
+  orderId        String                @map("order_id") @db.Uuid
+  tripId         String                @map("trip_id") @db.Uuid
+  /// Orden dentro de la asignación (lo fija la base).
+  seq            Int                   @default(0) @db.SmallInt
+  stopSeq        Int                   @map("stop_seq") @db.SmallInt
+  event          CargoLoadingEvent
+  /// Estado al cargar o al descargar (opcional); el motivo, al deshacer la carga (obligatorio).
+  notes          String?
+  recordedByKind MembershipChangeActor @map("recorded_by_kind")
+  recordedById   String                @map("recorded_by_id") @db.Uuid
+  occurredAt     DateTime              @map("occurred_at") @db.Timestamptz(6)
+
+  tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignment CargoAssignment @relation(fields: [tenantId, assignmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  order      CargoOrder      @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  trip       Trip            @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, assignmentId, seq])
+  @@index([tenantId, orderId])
+  @@index([tenantId, tripId, stopSeq])
+  @@map("cargo_loadings")
+}
+
+/// Cada cambio de estado de un pedido de carga y cada carga o descarga de sus renglones. Lo escriben los triggers; solo
+/// se agrega.
+model CargoTrackingEvent {
+  id           String             @id @default(uuid(7)) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  orderId      String             @map("order_id") @db.Uuid
+  /// Orden dentro del pedido.
+  seq          Int
+  /// Nulo: el evento es del pedido.
+  itemId       String?            @map("item_id") @db.Uuid
+  orderStatus  CargoOrderStatus?  @map("order_status")
+  loadingEvent CargoLoadingEvent? @map("loading_event")
+  tripId       String?            @map("trip_id") @db.Uuid
+  locationId   String?            @map("location_id") @db.Uuid
+  occurredAt   DateTime           @map("occurred_at") @db.Timestamptz(6)
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order    CargoOrder @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  item     CargoItem? @relation(fields: [tenantId, orderId, itemId], references: [tenantId, orderId, id], onDelete: Restrict, onUpdate: Restrict)
+  trip     Trip?      @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  location Location?  @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId, seq])
+  @@index([tenantId, orderId, itemId])
+  @@index([tenantId, tripId])
+  @@index([tenantId, locationId])
+  @@map("cargo_tracking_events")
 }

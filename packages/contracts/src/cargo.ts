@@ -13,7 +13,12 @@ import {
   SHIPMENT_CODE_BODY,
 } from './shipments';
 import { PersonNameSchema, normalizeDocNumber } from './customers';
-import { CargoAssignmentItemsSchema, CargoAssignmentSchema } from './cargo-assignments';
+import {
+  CargoAssignmentItemsSchema,
+  CargoAssignmentSchema,
+  CargoAssignmentStatusSchema,
+  CargoLoadingEventSchema,
+} from './cargo-assignments';
 import { CARGO_MAX_ITEMS, CargoItemKindSchema, KINDS_WITH_DIMENSIONS, isVehicleKind } from './cargo-kinds';
 
 /**
@@ -451,3 +456,72 @@ export const CargoOrderSchema = CargoOrderSummarySchema.extend({
   cancellation: z.object({ reason: z.string(), at: z.string() }).nullable(),
 });
 export type CargoOrder = z.infer<typeof CargoOrderSchema>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fase 10.3a · Seguimiento interno y carga del viaje
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Un cambio de estado del pedido o una carga o descarga de un renglón, con su lugar. */
+export const CargoTrackingEventSchema = z.object({
+  seq: z.number().int(),
+  itemSeq: z.number().int().nullable(),
+  status: CargoOrderStatusSchema.nullable(),
+  event: CargoLoadingEventSchema.nullable(),
+  tripCode: z.string().nullable(),
+  city: z.string().nullable(),
+  at: z.string(),
+});
+export type CargoTrackingEvent = z.infer<typeof CargoTrackingEventSchema>;
+
+/** Cada carga, carga deshecha y descarga, con sus notas y su parada. */
+export const CargoLoadingRecordSchema = z.object({
+  itemSeq: z.number().int(),
+  event: CargoLoadingEventSchema,
+  tripCode: z.string(),
+  stopName: z.string(),
+  notes: z.string().nullable(),
+  at: z.string(),
+});
+export type CargoLoadingRecord = z.infer<typeof CargoLoadingRecordSchema>;
+
+export const CargoTrackingSchema = z.object({
+  events: z.array(CargoTrackingEventSchema),
+  loadings: z.array(CargoLoadingRecordSchema),
+});
+export type CargoTracking = z.infer<typeof CargoTrackingSchema>;
+
+/** Un renglón que sube o baja en una parada del viaje. */
+export const TripCargoLineSchema = z.object({
+  assignmentId: z.string(),
+  orderId: z.string(),
+  orderLabel: z.string(),
+  itemSeq: z.number().int(),
+  kind: CargoItemKindSchema,
+  description: z.string(),
+  quantity: z.number().int(),
+  plate: z.string().nullable(),
+  zoneCode: z.string(),
+  slotCodes: z.array(z.string()),
+  status: CargoAssignmentStatusSchema,
+  fromSeq: z.number().int(),
+  toSeq: z.number().int(),
+  loadedAt: z.string().nullable(),
+  unloadedAt: z.string().nullable(),
+});
+export type TripCargoLine = z.infer<typeof TripCargoLineSchema>;
+
+/** La carga activa del viaje, parada por parada: qué se carga y qué se descarga en cada una. */
+export const TripCargoSchema = z.object({
+  trip: z.object({ id: z.string(), code: z.string() }),
+  stops: z.array(
+    z.object({
+      seq: z.number().int(),
+      name: z.string(),
+      arrivedAt: z.string().nullable(),
+      departedAt: z.string().nullable(),
+      load: z.array(TripCargoLineSchema),
+      unload: z.array(TripCargoLineSchema),
+    }),
+  ),
+});
+export type TripCargo = z.infer<typeof TripCargoSchema>;

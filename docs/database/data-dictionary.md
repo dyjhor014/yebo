@@ -389,6 +389,8 @@ Historial de horas reales: `seq` (identidad), `trip_id`, `stop_seq`, `event` (AR
 
 > **Fase 9.5 (implementado, encomiendas):** `shipment_id`, `seq` (orden dentro del envío), `package_id?`, `shipment_status?` o `package_status?` (uno de los dos), `warehouse_id?`, `location_id?`, `occurred_at`. Lo escriben los triggers (`tracking_events_guard` rechaza toda inserción directa).
 
+> **Fase 10.3a (implementado, carga):** tabla aparte, **`cargo_tracking_events`**: `order_id`, `seq` (orden dentro del pedido), `item_id?`, `order_status?` o `loading_event?` (uno de los dos; con `loading_event`, el renglón y el `trip_id`), `location_id?`, `occurred_at`. La escriben los triggers (`cargo_tracking_events_guard` rechaza toda inserción directa); solo se agrega.
+
 ## 10. Carga
 
 ### cargo_orders / cargo_items / cargo_quotes / cargo_quote_lines
@@ -414,6 +416,8 @@ Historial de horas reales: `seq` (identidad), `trip_id`, `stop_seq`, `event` (AR
 ### loading_operations / loading_operation_items
 - **loading_operations:** `trip_id`, `stop_seq`, `kind enum LOAD|UNLOAD|BOARD|DISEMBARK`, `membership_id`, `started_at`, `completed_at?`, `notes`.
 - **items:** `operation_id`, `cargo_item_id? | package_id?`, `quantity`, `condition_notes`, `photo_asset_ids`.
+
+> **Fase 10.3a (implementado, carga):** en su lugar, **`cargo_loadings`**: `assignment_id`, `order_id`, `trip_id`, `seq` (orden dentro de la asignación, lo fija la base), `stop_seq`, `event enum LOADED|UNLOADED|LOAD_REVERTED`, `notes?` (estado al cargar o descargar; el motivo, obligatorio, al deshacer), `recorded_by_kind/id`, `occurred_at`. Una fila por asignación y evento (todas las unidades del renglón); solo se agrega. Su trigger fija `cargo_assignments.loaded_at` / `unloaded_at`. El embarque de pasajeros ya está en `boarding_records` (8.5) y el de las encomiendas en los traslados (9.3). Las fotos, con la 10.3b.
 
 ## 11. Manifiestos, white label, archivos, notificaciones, offline y auditoría
 

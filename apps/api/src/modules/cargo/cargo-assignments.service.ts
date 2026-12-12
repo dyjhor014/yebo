@@ -31,12 +31,20 @@ type Locked = {
   id: string;
   order_id: string;
   trip_id: string;
+  item_seq: number;
   from_seq: number;
+  to_seq: number;
   status: 'PLANNED' | 'CONFIRMED' | 'REJECTED' | 'RELEASED';
   needs_approval: boolean;
   created_by_kind: string;
   created_by_id: string;
+  loaded: boolean;
+  unloaded: boolean;
 };
+
+type LoadingEvent = 'LOADED' | 'UNLOADED' | 'LOAD_REVERTED';
+/** De contratado a descargado, el estado del pedido sale de sus renglones (cargo_order_progress, 10.3a). */
+const IN_PROGRESS = ['CONTRACTED', 'SCHEDULED', 'LOADED', 'IN_TRANSIT', 'UNLOADED'];
 
 /**
  * Asignación de la carga contratada a un viaje (Fase 10.2b, capa L3; capacity-and-inventory, ejemplo G; F10-Q10 y
@@ -47,7 +55,10 @@ type Locked = {
  * - Asignar: en UNA transacción, cada renglón pedido con su compatibilidad física (congelada) y su ocupación en el motor
  *   (espacios y cupos de su zona, por tramo): si uno no cabe, no se asigna ninguno.
  * - Aprobar o rechazar: otra persona que quien pidió (cuatro ojos), antes de que el viaje salga de la parada de origen.
- * - Liberar: deja de ocupar; el pedido vuelve a CONTRACTED. La salida libera las que siguen sin aprobar.
+ * - Liberar: deja de ocupar; el pedido vuelve a CONTRACTED. La salida libera las que siguen sin aprobar y las que no se
+ *   cargaron.
+ * - Cargar, deshacer la carga y descargar (10.3a): una fila en cargo_loadings; la base fija la carga o la descarga de la
+ *   asignación y escribe el seguimiento. El estado del pedido sale de sus renglones (el más atrasado manda).
  */
 @Injectable()
 export class CargoAssignmentsService {
@@ -239,7 +250,7 @@ export class CargoAssignmentsService {
       holders,
     });
     await tx.cargoAssignment.createMany({ data: rows });
-    await this.syncSchedule(tx, orderId);
+    await this.syncProgress(tx, [orderId]);
   }
 
   /** La zona del plano del viaje, sus espacios y la compatibilidad del renglón (o 409 con el motivo). */
@@ -316,7 +327,7 @@ export class CargoAssignmentsService {
         data: { status: 'REJECTED', ...this.decidedBy(), decisionReason: reason },
         select: { id: true },
       });
-      await this.syncSchedule(tx, a.order_id);
+      await this.syncProgress(tx, [a.order_id]);
     });
   }
 
@@ -325,6 +336,13 @@ export class CargoAssignmentsService {
     await this.withAssignment(orderId, id, async (tx, a) => {
       if (a.status === 'REJECTED') throw conflict('La asignación fue rechazada: ya no ocupa');
       if (a.status === 'RELEASED') throw conflict('La asignación ya está liberada');
+      if (a.loaded) {
+        throw conflict(
+          a.unloaded
+            ? `El renglón ${a.item_seq} ya se descargó: la asignación no se libera`
+            : `El renglón ${a.item_seq} ya está cargado: deshaz la carga antes de liberarlo`,
+        );
+      }
       await this.assertNotDeparted(tx, a);
       await this.inventory.releaseIn(tx, [a.id], false);
       const actor = this.ctx.actor();
@@ -339,36 +357,165 @@ export class CargoAssignmentsService {
         },
         select: { id: true },
       });
-      await this.syncSchedule(tx, a.order_id);
+      await this.syncProgress(tx, [a.order_id]);
     });
   }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Cargar, deshacer la carga y descargar (10.3a)
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /** Carga en la parada de origen: con el viaje ahí (ya llegó, salvo en la primera) y antes de que salga. */
+  async load(orderId: string, id: string, notes: string | null): Promise<void> {
+    await this.withAssignment(orderId, id, async (tx, a) => {
+      this.assertLoadable(a);
+      if (a.loaded) throw conflict(`El renglón ${a.item_seq} ya está cargado`);
+      const stop = await this.stop(tx, a.trip_id, a.from_seq);
+      if (stop.actualDepartureAt) throw conflict(`El viaje ya salió de ${stop.name}`);
+      if (a.from_seq > 0 && !stop.actualArrivalAt) throw conflict(`El viaje aún no llega a ${stop.name}`);
+      await this.record(tx, a, 'LOADED', a.from_seq, notes);
+    });
+  }
+
+  /** Deshace la carga (con motivo) antes de que el viaje salga: la asignación sigue y ocupa. */
+  async revertLoad(orderId: string, id: string, reason: string): Promise<void> {
+    await this.withAssignment(orderId, id, async (tx, a) => {
+      this.assertLoadable(a);
+      if (!a.loaded) throw conflict(`El renglón ${a.item_seq} no está cargado`);
+      if (a.unloaded) throw conflict(`El renglón ${a.item_seq} ya se descargó`);
+      const stop = await this.stop(tx, a.trip_id, a.from_seq);
+      if (stop.actualDepartureAt)
+        throw conflict(`El viaje ya salió de ${stop.name}: la carga ya no se deshace`);
+      await this.record(tx, a, 'LOAD_REVERTED', a.from_seq, reason);
+    });
+  }
+
+  /** Descarga en la parada de destino, con el viaje ya llegado. */
+  async unload(orderId: string, id: string, notes: string | null): Promise<void> {
+    await this.withAssignment(orderId, id, async (tx, a) => {
+      this.assertLoadable(a);
+      if (!a.loaded) throw conflict(`El renglón ${a.item_seq} no se cargó`);
+      if (a.unloaded) throw conflict(`El renglón ${a.item_seq} ya está descargado`);
+      const stop = await this.stop(tx, a.trip_id, a.to_seq);
+      if (!stop.actualArrivalAt) throw conflict(`El viaje aún no llega a ${stop.name}`);
+      await this.record(tx, a, 'UNLOADED', a.to_seq, notes);
+    });
+  }
+
+  private assertLoadable(a: Locked): void {
+    if (a.status === 'PLANNED') throw conflict('La asignación espera aprobación: aún no se carga');
+    if (a.status === 'REJECTED') throw conflict('La asignación fue rechazada');
+    if (a.status === 'RELEASED') throw conflict('La asignación está liberada');
+  }
+
+  private async stop(tx: Tx, tripId: string, seq: number) {
+    const s = await tx.tripStop.findFirstOrThrow({
+      where: { tripId, seq },
+      select: { actualArrivalAt: true, actualDepartureAt: true, location: { select: { name: true } } },
+    });
+    return { ...s, name: s.location.name };
+  }
+
+  private async record(
+    tx: Tx,
+    a: Locked,
+    event: LoadingEvent,
+    stopSeq: number,
+    notes: string | null,
+  ): Promise<void> {
+    const actor = this.ctx.actor();
+    await tx.cargoLoading.create({
+      data: {
+        tenantId: this.ctx.tenantId(),
+        assignmentId: a.id,
+        orderId: a.order_id,
+        tripId: a.trip_id,
+        stopSeq,
+        event,
+        notes,
+        recordedByKind: actor.kind,
+        recordedById: actor.id,
+        occurredAt: this.ctx.now(),
+      },
+      select: { id: true },
+    });
+    await this.syncProgress(tx, [a.order_id]);
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Horas reales del viaje (8.5)
+  // ---------------------------------------------------------------------------------------------------------------
 
   /**
    * Salida real de una parada (8.5), con el viaje ya bloqueado en exclusiva: las asignaciones que suben ahí y siguen sin
    * aprobar se liberan (F10-Q11: «sin aprobar al cerrar la venta del viaje»). Revertir la salida no las restituye.
    */
   async departIn(tx: Tx, tripId: string, seq: number, stopName: string): Promise<void> {
-    const planned = await tx.$queryRaw<{ id: string; order_id: string }[]>`
-      SELECT id::text, order_id::text FROM cargo_assignments
-       WHERE trip_id = ${tripId}::uuid AND from_seq = ${seq}::int AND status = 'PLANNED'
-       ORDER BY id FOR UPDATE`;
-    if (planned.length === 0) return;
-    const orderIds = [...new Set(planned.map((p) => p.order_id))].sort();
+    // El pedido antes que la asignación (el orden de los candados); el viaje ya está bloqueado en exclusiva.
+    const orderIds = await this.ordersAt(tx, tripId, seq);
+    if (orderIds.length === 0) return;
     await tx.$queryRaw`SELECT 1 FROM cargo_orders WHERE id = ANY(${orderIds}::uuid[]) ORDER BY id FOR UPDATE`;
-    const ids = planned.map((p) => p.id);
-    await this.inventory.releaseIn(tx, ids, false);
-    const actor = this.ctx.actor();
-    await tx.cargoAssignment.updateMany({
-      where: { id: { in: ids } },
-      data: {
-        status: 'RELEASED',
-        releasedAt: this.ctx.now(),
-        releasedByKind: actor.kind,
-        releasedById: actor.id,
-        releaseReason: `El viaje salió de ${stopName} sin la aprobación`.slice(0, 300),
-      },
-    });
-    for (const orderId of orderIds) await this.syncSchedule(tx, orderId);
+    const stale = await tx.$queryRaw<{ id: string; status: string }[]>`
+      SELECT id::text, status::text AS status FROM cargo_assignments
+       WHERE trip_id = ${tripId}::uuid AND from_seq = ${seq}::int
+         AND (status = 'PLANNED' OR (status = 'CONFIRMED' AND loaded_at IS NULL))
+       ORDER BY id FOR UPDATE`;
+    if (stale.length > 0) {
+      await this.inventory.releaseIn(
+        tx,
+        stale.map((r) => r.id),
+        false,
+      );
+      const actor = this.ctx.actor();
+      const reasons = {
+        PLANNED: `El viaje salió de ${stopName} sin la aprobación`,
+        CONFIRMED: `El viaje salió de ${stopName} sin cargarlo`,
+      } as const;
+      for (const status of ['PLANNED', 'CONFIRMED'] as const) {
+        const ids = stale.filter((r) => r.status === status).map((r) => r.id);
+        if (ids.length === 0) continue;
+        await tx.cargoAssignment.updateMany({
+          where: { id: { in: ids } },
+          data: {
+            status: 'RELEASED',
+            releasedAt: this.ctx.now(),
+            releasedByKind: actor.kind,
+            releasedById: actor.id,
+            releaseReason: reasons[status].slice(0, 300),
+          },
+        });
+      }
+    }
+    await this.syncProgress(tx, orderIds);
+  }
+
+  /** Revertir la salida: lo cargado vuelve a «cargado». Lo que se liberó al salir no se restituye. */
+  async revertDepartureIn(tx: Tx, tripId: string, seq: number): Promise<void> {
+    const orderIds = await this.ordersAt(tx, tripId, seq);
+    if (orderIds.length === 0) return;
+    await tx.$queryRaw`SELECT 1 FROM cargo_orders WHERE id = ANY(${orderIds}::uuid[]) ORDER BY id FOR UPDATE`;
+    await this.syncProgress(tx, orderIds);
+  }
+
+  /** Una llegada no se revierte si ya se cargó o se descargó carga en esa parada. */
+  async revertArrivalIn(tx: Tx, tripId: string, seq: number, stopName: string): Promise<void> {
+    const [row] = await tx.$queryRaw<{ unloaded: boolean; loaded: boolean }[]>`
+      SELECT bool_or(to_seq = ${seq}::int AND unloaded_at IS NOT NULL) AS unloaded,
+             bool_or(from_seq = ${seq}::int AND loaded_at IS NOT NULL) AS loaded
+        FROM cargo_assignments
+       WHERE trip_id = ${tripId}::uuid AND status = 'CONFIRMED'
+         AND (to_seq = ${seq}::int OR from_seq = ${seq}::int)`;
+    if (row?.unloaded) throw conflict(`Ya se descargó carga en ${stopName}: la llegada no se revierte`);
+    if (row?.loaded) throw conflict(`Ya se cargó carga en ${stopName}: la llegada no se revierte`);
+  }
+
+  /** Los pedidos con asignaciones activas que suben en esa parada del viaje. */
+  private async ordersAt(tx: Tx, tripId: string, seq: number): Promise<string[]> {
+    const rows = await tx.$queryRaw<{ order_id: string }[]>`
+      SELECT DISTINCT order_id::text FROM cargo_assignments
+       WHERE trip_id = ${tripId}::uuid AND from_seq = ${seq}::int AND status IN ('PLANNED', 'CONFIRMED')
+       ORDER BY 1`;
+    return rows.map((r) => r.order_id);
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -423,9 +570,12 @@ export class CargoAssignmentsService {
       await tx.$queryRaw`SELECT 1 FROM trips WHERE id = ${found.tripId}::uuid FOR SHARE`;
       await this.lockOrder(tx, orderId);
       const [a] = await tx.$queryRaw<Locked[]>`
-        SELECT id::text, order_id::text, trip_id::text, from_seq::int, status::text AS status, needs_approval,
-               created_by_kind::text AS created_by_kind, created_by_id::text AS created_by_id
-          FROM cargo_assignments WHERE id = ${id}::uuid FOR UPDATE`;
+        SELECT a.id::text, a.order_id::text, a.trip_id::text, i.seq::int AS item_seq, a.from_seq::int, a.to_seq::int,
+               a.status::text AS status, a.needs_approval, a.created_by_kind::text AS created_by_kind,
+               a.created_by_id::text AS created_by_id, a.loaded_at IS NOT NULL AS loaded,
+               a.unloaded_at IS NOT NULL AS unloaded
+          FROM cargo_assignments a JOIN cargo_items i ON i.tenant_id = a.tenant_id AND i.id = a.item_id
+         WHERE a.id = ${id}::uuid FOR UPDATE OF a`;
       if (!a) throw ASSIGNMENT_NOT_FOUND();
       await run(tx, a);
     });
@@ -454,24 +604,16 @@ export class CargoAssignmentsService {
     return row.status;
   }
 
-  /** CONTRACTED ↔ SCHEDULED: programado cuando todos sus renglones tienen una asignación activa. */
-  private async syncSchedule(tx: Tx, orderId: string): Promise<void> {
-    const [row] = await tx.$queryRaw<{ status: string; missing: number }[]>`
-      SELECT o.status::text AS status,
-             (SELECT count(*) FROM cargo_items i
-               WHERE i.order_id = o.id AND NOT EXISTS (
-                 SELECT 1 FROM cargo_assignments a
-                  WHERE a.item_id = i.id AND a.status IN ('PLANNED', 'CONFIRMED')))::int AS missing
-        FROM cargo_orders o WHERE o.id = ${orderId}::uuid`;
-    if (!row) return;
-    const next =
-      row.status === 'CONTRACTED' && row.missing === 0
-        ? 'SCHEDULED'
-        : row.status === 'SCHEDULED' && row.missing > 0
-          ? 'CONTRACTED'
-          : null;
-    if (next)
-      await tx.cargoOrder.update({ where: { id: orderId }, data: { status: next }, select: { id: true } });
+  /**
+   * De contratado a descargado, el estado del pedido es el de sus renglones (cargo_order_progress): sin viaje, programado,
+   * cargado, en viaje o descargado; el más atrasado manda. Los pedidos ya están bloqueados.
+   */
+  async syncProgress(tx: Tx, orderIds: string[]): Promise<void> {
+    if (orderIds.length === 0) return;
+    await tx.$executeRaw`
+      UPDATE cargo_orders SET status = cargo_order_progress(tenant_id, id), updated_at = now()
+       WHERE id = ANY(${orderIds}::uuid[]) AND status::text = ANY(${IN_PROGRESS}::text[])
+         AND status <> cargo_order_progress(tenant_id, id)`;
   }
 
   private async assertModules(kinds: CargoItemKind[]): Promise<void> {

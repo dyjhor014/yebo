@@ -328,5 +328,30 @@ export const CargoAssignmentSchema = z.object({
   /** La aprobación o el rechazo (con su motivo). */
   decision: z.object({ approved: z.boolean(), reason: z.string().nullable(), at: z.string() }).nullable(),
   release: z.object({ reason: z.string(), at: z.string() }).nullable(),
+  /** Fase 10.3a: cuándo se cargó en su parada de origen y se descargó en la de destino. */
+  loadedAt: z.string().nullable(),
+  unloadedAt: z.string().nullable(),
 });
 export type CargoAssignment = z.infer<typeof CargoAssignmentSchema>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fase 10.3a · Carga y descarga
+// ---------------------------------------------------------------------------------------------------------------
+
+export const CARGO_LOADING_EVENTS = ['LOADED', 'UNLOADED', 'LOAD_REVERTED'] as const;
+export const CargoLoadingEventSchema = z.enum(CARGO_LOADING_EVENTS);
+export type CargoLoadingEvent = z.infer<typeof CargoLoadingEventSchema>;
+
+/** Al cargar o descargar: el estado en que llega (opcional, por ejemplo «rayón en la puerta izquierda»). */
+export const CargoLoadingRequestSchema = z
+  .object({
+    notes: z
+      .string()
+      .trim()
+      .min(3, 'Escribe al menos 3 caracteres')
+      .max(500, 'Escribe como mucho 500 caracteres')
+      .nullable()
+      .default(null),
+  })
+  .strict();
+export type CargoLoadingRequest = z.infer<typeof CargoLoadingRequestSchema>;

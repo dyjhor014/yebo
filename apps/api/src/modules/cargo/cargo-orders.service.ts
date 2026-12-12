@@ -1062,5 +1062,7 @@ function toAssignment(a: AssignmentRow): CargoAssignment {
       : null,
     release:
       a.releasedAt && a.releaseReason ? { reason: a.releaseReason, at: a.releasedAt.toISOString() } : null,
+    loadedAt: a.loadedAt?.toISOString() ?? null,
+    unloadedAt: a.unloadedAt?.toISOString() ?? null,
   };
 }

@@ -33,9 +33,11 @@ const EXPECTED_TABLE_GRANTS = [
   'yebo_app capacity_rules INSERT,SELECT',
   'yebo_app cargo_assignments INSERT,SELECT',
   'yebo_app cargo_items INSERT,SELECT',
+  'yebo_app cargo_loadings INSERT,SELECT',
   'yebo_app cargo_order_parties INSERT,SELECT',
   'yebo_app cargo_orders INSERT,SELECT',
   'yebo_app cargo_quotes INSERT,SELECT',
+  'yebo_app cargo_tracking_events INSERT,SELECT',
   'yebo_app consent_records INSERT,SELECT',
   'yebo_app customers INSERT,SELECT',
   'yebo_app data_processing_purposes SELECT',
@@ -261,11 +263,13 @@ const EXPECTED_COLUMN_GRANTS = [
   'yebo_app cargo_assignments.decided_by_id UPDATE',
   'yebo_app cargo_assignments.decided_by_kind UPDATE',
   'yebo_app cargo_assignments.decision_reason UPDATE',
+  'yebo_app cargo_assignments.loaded_at UPDATE',
   'yebo_app cargo_assignments.release_reason UPDATE',
   'yebo_app cargo_assignments.released_at UPDATE',
   'yebo_app cargo_assignments.released_by_id UPDATE',
   'yebo_app cargo_assignments.released_by_kind UPDATE',
   'yebo_app cargo_assignments.status UPDATE',
+  'yebo_app cargo_assignments.unloaded_at UPDATE',
   'yebo_app cargo_orders.cancel_reason UPDATE',
   'yebo_app cargo_orders.cancelled_at UPDATE',
   'yebo_app cargo_orders.cancelled_by_id UPDATE',
@@ -741,6 +745,17 @@ describe('ADR-034 · separación efectiva de privilegios', () => {
           WHERE coalesce(r.rolname, 'PUBLIC') <> 'yebo_owner'`,
       );
       expect(rows).toEqual([]);
+    });
+
+    it('EXECUTE explícito solo sobre las funciones que lo necesitan (Fase 10.3a: el estado de un pedido de carga)', async () => {
+      const { rows } = await owner.query(
+        `SELECT r.rolname AS grantee, p.proname
+           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace, aclexplode(p.proacl) a
+           JOIN pg_roles r ON r.oid = a.grantee
+          WHERE n.nspname = 'public' AND a.privilege_type = 'EXECUTE' AND r.rolname <> 'yebo_owner'
+          ORDER BY 1, 2`,
+      );
+      expect(rows).toEqual([{ grantee: 'yebo_app', proname: 'cargo_order_progress' }]);
     });
 
     it('sin funciones SECURITY DEFINER en public', async () => {
