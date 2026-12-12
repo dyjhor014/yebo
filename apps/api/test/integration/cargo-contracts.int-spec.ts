@@ -376,7 +376,12 @@ describe('Fase 10.2a · contratación de la carga', () => {
       quoteTerms: null,
       allowPayAtDestination: false,
     });
-    expect(s.body).toEqual({ quoteValidDays: 7, quoteTerms: null, allowPayAtDestination: false });
+    expect(s.body).toEqual({
+      quoteValidDays: 7,
+      quoteTerms: null,
+      allowPayAtDestination: false,
+      vehiclePhotosOnLoad: false,
+    });
   });
 
   it('contrata con el pago completo en origen: venta con dos pagos, el pedido pasa a CONTRACTED; idempotente', async () => {
@@ -555,7 +560,7 @@ describe('Fase 10.2a · contratación de la carga', () => {
         null,
       ]);
       expect((await saleLines(o.id)).rows).toEqual([]);
-      // La base: un pedido con pago en destino no tiene línea de venta al contratarse.
+      // La base: con pago en destino, la línea se registra al cobrar (10.3b), y siempre por el total aceptado.
       const by = (
         await seed.query<{ id: string }>(
           `SELECT id::text FROM tenant_memberships WHERE tenant_id = $1 LIMIT 1`,
@@ -572,14 +577,14 @@ describe('Fase 10.2a · contratación de la carga', () => {
           );
           await cl.query(
             `INSERT INTO sale_lines (id, tenant_id, sale_id, concept, description, unit_price, line_total, cargo_order_id)
-             VALUES (gen_random_uuid(), $1, $2, 'CARGO_FREIGHT', 'Carga', 1500, 1500, $3)`,
+             VALUES (gen_random_uuid(), $1, $2, 'CARGO_FREIGHT', 'Carga', 1499, 1499, $3)`,
             [a.id, sale.rows[0]?.id, o.id],
           );
         }).then(
           () => null,
           (e: Error) => e.message,
         ),
-      ).toMatch(/pago en origen/);
+      ).toMatch(/por el total aceptado/);
     } finally {
       await as(a, 'put', '/api/v1/cargo-settings', {
         quoteValidDays: 7,

@@ -279,6 +279,12 @@ export const PERMISSION_CATALOG = {
     sensitive: false,
     description: 'Anotar la carga y la descarga de la carga y los vehículos en cada parada del viaje',
   },
+  'cargo.deliver': {
+    module: 'CARGO',
+    sensitive: false,
+    description:
+      'Entregar la carga y los vehículos, cobrar el pago en destino, anotar a quién autoriza el remitente y tomar las fotos',
+  },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 
 export type PermissionCode = keyof typeof PERMISSION_CATALOG;

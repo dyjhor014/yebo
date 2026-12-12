@@ -184,7 +184,7 @@ Autorizada el 2026-12-11. Como la 10.2, se parte para revisarla por partes; cada
 | **10.3b · Entrega** | Al consignatario con su documento o a un tercero autorizado, la placa en los vehículos, evidencia (fotos, también las de la carga), cobro en destino si se contrató así, una sola entrega bajo concurrencia (`DELIVERED`) y el seguimiento público con el código `YC-…` (F10-Q13 y F10-Q15) |
 | **10.3c · Anulación y manifiesto** | Anulación y devolución con `cargo.refund` antes de cargar (F10-Q14) y el manifiesto de carga y de vehículos cifrado y versionado (F10-Q15) |
 
-## Etapa 10.3a · Carga y descarga: en revisión
+## Etapa 10.3a · Carga y descarga: aprobada
 
 | Tema | Decisión |
 |---|---|
@@ -199,3 +199,19 @@ Autorizada el 2026-12-11. Como la 10.2, se parte para revisarla por partes; cada
 | Candados | Los de la 10.2b: el viaje (compartido; la salida y la llegada lo toman exclusivo), el pedido, la asignación. Ocho cargas a la vez de la misma asignación: una sola queda anotada |
 | Base de datos | Migración `20261213010000_fase10_3a_cargo_loading` (reversión en su cabecera): `cargo_loadings` (solo se agrega; su trigger valida la parada, la hora real del viaje y el estado de la asignación, numera y fija `loaded_at` / `unloaded_at`, que nadie más cambia), `cargo_tracking_events` (solo la escriben los triggers) y las columnas de carga de `cargo_assignments` (CHECK: cargada, sigue confirmada). Los guardianes y la comprobación diferida del pedido se amplían a los estados nuevos. Única función con `EXECUTE` explícito para `yebo_app`: `cargo_order_progress` (SECURITY INVOKER, respeta el RLS; una prueba de privilegios lo fija). Aplicada solo a `yebo_test` |
 | Diferencias con el diccionario | Ver las notas «Fase 10.3a» en `data-dictionary.md` §9 y §10: `cargo_loadings` en lugar de `loading_operations` / `loading_operation_items` (es por asignación, y el embarque de pasajeros ya tiene `boarding_records`); `cargo_tracking_events` en lugar de ampliar `tracking_events` |
+
+Aprobada el 2026-12-11 (commit `8a9b691`; migración aplicada a `yebo_dev` con copia previa). La 10.3b se autorizó el mismo día.
+
+## Etapa 10.3b · Entrega: en revisión
+
+| Tema | Decisión |
+|---|---|
+| Entregar (F10-Q13) | `POST /cargo-orders/:id/deliver`, permiso nuevo **`cargo.deliver`** (plantilla Administrador), `FULFILL`. Un pedido **descargado** (`UNLOADED`), en su sucursal de destino, al **consignatario** con su documento (se compara con el registrado por el índice ciego) o a alguien **autorizado** por el remitente y vigente; sin RUC y sin PIN. Si lleva vehículos, la **placa de cada uno**, verificada a la vista (ni una de menos ni una de más; sin distinguir mayúsculas). Notas opcionales (3 a 500). El pedido pasa a `DELIVERED`, que ya no cambia |
+| Una sola entrega | El pedido se bloquea y la base admite **una entrega por pedido** (índice único); seis entregas a la vez: una sola queda |
+| Cobro en destino (F10-Q7) | `POST /cargo-orders/:id/collect`, idempotente (`Idempotency-Key`), `AFTER_SALES` como en las encomiendas: en el **mostrador de la sucursal de destino**, por el total aceptado, sin pasarela. Se puede cobrar desde que se contrata hasta antes de entregar; sin el cobro no se entrega («Falta cobrar S/ …»). Seis cobros a la vez con claves distintas: uno solo queda |
+| Autorizados (como F9-Q11) | `POST /cargo-orders/:id/pickup-authorizations` y `…/:authorizationId/revoke`: lo decide el **remitente con su documento** (403 si no coincide). Hasta 5 vigentes; se revocan, no se borran; no después de entregar o anular |
+| Fotos (F10-Q9 y F10-Q13) | `POST /cargo-orders/:id/assignments/:assignmentId/photos` (`cargo.load`: el estado de un renglón al cargarlo, con la asignación activa y antes de que el viaje salga de su origen) y `…/delivery/photos` (`cargo.deliver`, ya entregado). La imagen en el cuerpo (JPEG, PNG o WebP; hasta 5 MB), se guarda como JPEG **sin metadatos**, privada; hasta 8 por asignación o entrega. `GET /cargo-orders/:id/photos/:evidenceId` (`cargo.read`), nunca pública. Ajuste nuevo de la empresa **`vehiclePhotosOnLoad`** (falso por defecto): un vehículo se carga después de sus **4 fotos** |
+| Seguimiento público (F10-Q15) | `POST /public/cargo-tracking` con el código `YC-…` (acepta minúsculas y espacios), en el dominio de la empresa y sin sesión: estado (registrado, contratado, programado, cargado, en viaje, **llegó**, entregado, anulado), ciudades, tipo y cantidad de cada renglón, los cambios de estado con su ciudad y, solo cuando llegó, la sucursal donde recoger. **Sin personas, descripción, valor ni placas.** Mismos límites que el de encomiendas, sumados (60 por minuto y 60 códigos inexistentes por hora por dirección); un código mal escrito y uno que no existe responden igual; con la empresa cerrada, no. La página `/seguimiento`, con la 10.5 |
+| Lectura | El pedido muestra a quién autorizó el remitente (documento enmascarado), la entrega (quién recogió, enmascarado) y sus fotos |
+| Base de datos | Migración `20261214010000_fase10_3b_cargo_delivery` (reversión en su cabecera): `cargo_pickup_authorizations`, `cargo_deliveries` y `cargo_evidence`, con RLS forzado, guardianes (solo se agregan; las autorizaciones solo se revocan) y privilegios por columna; `file_assets` gana `CARGO_EVIDENCE`; el guardián del pedido admite `UNLOADED → DELIVERED`; comprobación diferida: entregado si y solo si tiene su entrega, y con pago en destino una línea de venta antes de entregar; `tenant_settings.cargo_vehicle_photos_on_load`. Aplicada solo a `yebo_test` |
+| Diferencias con el diccionario | Ver la nota «Fase 10.3b» en `data-dictionary.md` §10: tablas propias en vez de `document_asset_ids` / `photo_asset_ids` y de las de las encomiendas (por envío y bulto, con PIN) |

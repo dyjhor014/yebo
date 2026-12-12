@@ -20,6 +20,8 @@ export const PUBLIC_ROUTES: readonly string[] = [
   'POST /api/v1/public/tickets',
   // Seguimiento de una encomienda (Fase 9.5): solo con su código, sin datos personales.
   'POST /api/v1/public/tracking',
+  // Seguimiento de una carga (Fase 10.3b): solo con su código, sin datos personales ni placas.
+  'POST /api/v1/public/cargo-tracking',
   // Hub de cuentas (solo en AUTH_HUB_HOST; sesión de identidad propia).
   'GET /api/v1/hub/csrf',
   'GET /api/v1/hub/authorize',

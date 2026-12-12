@@ -419,6 +419,14 @@ Historial de horas reales: `seq` (identidad), `trip_id`, `stop_seq`, `event` (AR
 
 > **Fase 10.3a (implementado, carga):** en su lugar, **`cargo_loadings`**: `assignment_id`, `order_id`, `trip_id`, `seq` (orden dentro de la asignación, lo fija la base), `stop_seq`, `event enum LOADED|UNLOADED|LOAD_REVERTED`, `notes?` (estado al cargar o descargar; el motivo, obligatorio, al deshacer), `recorded_by_kind/id`, `occurred_at`. Una fila por asignación y evento (todas las unidades del renglón); solo se agrega. Su trigger fija `cargo_assignments.loaded_at` / `unloaded_at`. El embarque de pasajeros ya está en `boarding_records` (8.5) y el de las encomiendas en los traslados (9.3). Las fotos, con la 10.3b.
 
+### cargo_deliveries / cargo_pickup_authorizations / cargo_evidence (Fase 10.3b)
+
+> **Fase 10.3b (implementado, entrega, F10-Q7, F10-Q9 y F10-Q13):** en lugar de `document_asset_ids` / `photo_asset_ids` y de reutilizar las tablas de las encomiendas (que son por envío y bulto, con PIN):
+> - **cargo_pickup_authorizations:** `order_id`, la persona que el remitente deja recoger (`doc_type` sin RUC, documento cifrado con AAD `cargo_pickup_authorizations.doc_number:<id>` e índice ciego, `given_names`, `last_names`, `key_version`), quién la anotó y la revocación (`revoked_at`, `revoked_by_kind/id`, las tres o ninguna). Se agrega mientras el pedido no está entregado ni anulado; solo se revoca, una vez; no se borra. Hasta 5 vigentes por pedido (servicio).
+> - **cargo_deliveries:** una por pedido (índice único), `relationship` RECIPIENT|AUTHORIZED (con `pickup_authorization_id` si y solo si es AUTHORIZED), quien recoge (documento cifrado con índice ciego, nombres; sin RUC), `branch_id` (la sucursal de destino), `notes?` (3 a 500), `delivered_by_kind/id`, `delivered_at`. Su guardián exige un pedido UNLOADED, la sucursal de destino, el documento del consignatario o de una autorización vigente y, con pago en destino, una línea de venta activa. Solo se agrega.
+> - **cargo_evidence:** foto de un renglón al cargarlo (`assignment_id`) o de la entrega (`delivery_id`), exactamente uno; `file_asset_id` único (`file_assets.kind` CARGO_EVIDENCE: JPEG privado de hasta 5 MB). Hasta 8 por asignación o entrega (servicio). Solo se agrega.
+> - **cargo_orders:** UNLOADED → DELIVERED (ya no cambia); comprobación diferida `cargo_orders_delivered`: entregado si y solo si tiene su entrega. **sale_lines:** con pago en destino, la línea CARGO_FREIGHT se registra al cobrar, de CONTRACTED a UNLOADED, y es obligatoria para entregar. **tenant_settings:** `cargo_vehicle_photos_on_load` (falso por defecto: un vehículo se carga después de sus 4 fotos).
+
 ## 11. Manifiestos, white label, archivos, notificaciones, offline y auditoría
 
 ### manifests

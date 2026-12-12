@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   CARGO_ITEM_KIND_NAME,
+  CARGO_VEHICLE_LOAD_PHOTOS,
+  isVehicleKind,
   LayoutDocumentSchema,
   fitCargo,
   moduleOfKind,
@@ -32,6 +34,7 @@ type Locked = {
   order_id: string;
   trip_id: string;
   item_seq: number;
+  item_kind: CargoItemKind;
   from_seq: number;
   to_seq: number;
   status: 'PLANNED' | 'CONFIRMED' | 'REJECTED' | 'RELEASED';
@@ -373,6 +376,7 @@ export class CargoAssignmentsService {
       const stop = await this.stop(tx, a.trip_id, a.from_seq);
       if (stop.actualDepartureAt) throw conflict(`El viaje ya salió de ${stop.name}`);
       if (a.from_seq > 0 && !stop.actualArrivalAt) throw conflict(`El viaje aún no llega a ${stop.name}`);
+      await this.assertVehiclePhotos(tx, a);
       await this.record(tx, a, 'LOADED', a.from_seq, notes);
     });
   }
@@ -414,6 +418,22 @@ export class CargoAssignmentsService {
       select: { actualArrivalAt: true, actualDepartureAt: true, location: { select: { name: true } } },
     });
     return { ...s, name: s.location.name };
+  }
+
+  /** 10.3b (F10-Q9): si la empresa lo pide, un vehículo se carga después de tomarle sus fotos. */
+  private async assertVehiclePhotos(tx: Tx, a: Locked): Promise<void> {
+    if (!isVehicleKind(a.item_kind)) return;
+    const settings = await tx.tenantSetting.findUniqueOrThrow({
+      where: { tenantId: this.ctx.tenantId() },
+      select: { cargoVehiclePhotosOnLoad: true },
+    });
+    if (!settings.cargoVehiclePhotosOnLoad) return;
+    const photos = await tx.cargoEvidence.count({ where: { assignmentId: a.id } });
+    if (photos < CARGO_VEHICLE_LOAD_PHOTOS) {
+      throw conflict(
+        `Toma las ${CARGO_VEHICLE_LOAD_PHOTOS} fotos del vehículo del renglón ${a.item_seq} antes de cargarlo (van ${photos})`,
+      );
+    }
   }
 
   private async record(
@@ -570,7 +590,8 @@ export class CargoAssignmentsService {
       await tx.$queryRaw`SELECT 1 FROM trips WHERE id = ${found.tripId}::uuid FOR SHARE`;
       await this.lockOrder(tx, orderId);
       const [a] = await tx.$queryRaw<Locked[]>`
-        SELECT a.id::text, a.order_id::text, a.trip_id::text, i.seq::int AS item_seq, a.from_seq::int, a.to_seq::int,
+        SELECT a.id::text, a.order_id::text, a.trip_id::text, i.seq::int AS item_seq,
+               i.kind::text AS item_kind, a.from_seq::int, a.to_seq::int,
                a.status::text AS status, a.needs_approval, a.created_by_kind::text AS created_by_kind,
                a.created_by_id::text AS created_by_id, a.loaded_at IS NOT NULL AS loaded,
                a.unloaded_at IS NOT NULL AS unloaded

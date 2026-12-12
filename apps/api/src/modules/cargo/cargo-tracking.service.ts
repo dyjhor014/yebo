@@ -1,12 +1,28 @@
 import { Injectable } from '@nestjs/common';
-import { cargoLabel, type CargoTracking, type TripCargo, type TripCargoLine } from '@yebo/contracts';
+import {
+  cargoLabel,
+  parseCargoCode,
+  publicCargoStatus,
+  type CargoTracking,
+  type PublicCargoTracking,
+  type TripCargo,
+  type TripCargoLine,
+} from '@yebo/contracts';
+import { ClsService } from 'nestjs-cls';
 import { z } from 'zod';
 import { AppError } from '../../common/errors/app-error';
+import type { RequestContextStore } from '../../infrastructure/context/request-context';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
+import { tenantPhase } from '../access/tenant-operation';
+import { FleetContext } from '../fleet/fleet-context';
 
 const UUID = z.uuid();
 const ORDER_NOT_FOUND = () => new AppError('NOT_FOUND', 'Pedido de carga no encontrado', 404);
 const TRIP_NOT_FOUND = () => new AppError('NOT_FOUND', 'Viaje no encontrado', 404);
+/** Un código mal escrito y uno que no existe responden igual. */
+export const CARGO_TRACKING_NOT_FOUND = () =>
+  new AppError('NOT_FOUND', 'No encontramos esa carga: revisa el código', 404);
+const PHONES = z.array(z.string()).catch([]);
 
 /**
  * Seguimiento interno de un pedido de carga y la carga de un viaje, parada por parada (Fase 10.3a; F10-Q15). Los
@@ -14,7 +30,69 @@ const TRIP_NOT_FOUND = () => new AppError('NOT_FOUND', 'Viaje no encontrado', 40
  */
 @Injectable()
 export class CargoTrackingService {
-  constructor(private readonly db: TenantDbService) {}
+  constructor(
+    private readonly db: TenantDbService,
+    private readonly cls: ClsService<RequestContextStore>,
+    private readonly ctx: FleetContext,
+  ) {}
+
+  /**
+   * Seguimiento público (10.3b; F10-Q15), solo con el código: el estado, las ciudades y qué tipo de unidades lleva. Ni
+   * personas, ni descripción, ni placas, ni valor salen de la base.
+   */
+  async track(raw: string): Promise<PublicCargoTracking> {
+    const tenant = this.cls.get('tenant');
+    if (!tenant) throw new Error('TenantHostGuard no fijó el tenant');
+    // Sigue con la empresa suspendida o en cierre (multitenancy §5); cerrada, no.
+    if (tenantPhase(tenant, this.ctx.now()) === 'CANCELLED_CLOSED') throw CARGO_TRACKING_NOT_FOUND();
+    const code = parseCargoCode(raw);
+    if (!code) throw CARGO_TRACKING_NOT_FOUND();
+    return this.db.transaction(async (tx) => {
+      const o = await tx.cargoOrder.findUnique({
+        where: { tenantId_code: { tenantId: this.ctx.tenantId(), code } },
+        select: {
+          id: true,
+          status: true,
+          origin: { select: { location: { select: { name: true } } } },
+          destination: {
+            select: { name: true, address: true, phones: true, location: { select: { name: true } } },
+          },
+          items: { orderBy: { seq: 'asc' }, select: { kind: true, quantity: true } },
+        },
+      });
+      if (!o) throw CARGO_TRACKING_NOT_FOUND();
+      const rows = await tx.cargoTrackingEvent.findMany({
+        where: { orderId: o.id, itemId: null, orderStatus: { not: null } },
+        orderBy: { seq: 'asc' },
+        select: { orderStatus: true, occurredAt: true, location: { select: { name: true } } },
+      });
+      // Registrado, cotizado y aprobado se ven como uno solo: el primero.
+      const events: PublicCargoTracking['events'] = [];
+      for (const e of rows) {
+        if (!e.orderStatus) continue;
+        const status = publicCargoStatus(e.orderStatus);
+        if (events.at(-1)?.status === status) continue;
+        events.push({ status, city: e.location?.name ?? null, at: e.occurredAt.toISOString() });
+      }
+      return {
+        label: cargoLabel(code),
+        companyName: tenant.tradeName,
+        status: publicCargoStatus(o.status),
+        originCity: o.origin.location.name,
+        destinationCity: o.destination.location.name,
+        units: o.items.map((i) => ({ kind: i.kind, quantity: i.quantity })),
+        pickup:
+          o.status === 'UNLOADED'
+            ? {
+                branchName: o.destination.name,
+                address: o.destination.address,
+                phones: PHONES.parse(o.destination.phones),
+              }
+            : null,
+        events,
+      };
+    });
+  }
 
   /** Los cambios de estado del pedido y las cargas y descargas de sus renglones, con sus notas. */
   async history(orderId: string): Promise<CargoTracking> {

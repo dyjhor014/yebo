@@ -92,6 +92,10 @@ const FULL = {
       trip: { select: { id: true, code: true, plannedDepartureAt: true } },
     },
   },
+  // La entrega (10.3b): a quién más deja recoger el remitente, quién recogió y las fotos.
+  pickupAuthorizations: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+  delivery: true,
+  evidence: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
 } as const satisfies Prisma.CargoOrderInclude;
 type SummaryRow = Prisma.CargoOrderGetPayload<{ include: typeof SUMMARY }>;
 type FullRow = Prisma.CargoOrderGetPayload<{ include: typeof FULL }>;
@@ -146,6 +150,7 @@ export class CargoOrdersService {
           cargoQuoteValidDays: input.quoteValidDays,
           cargoQuoteTerms: input.quoteTerms,
           cargoAllowPayAtDestination: input.allowPayAtDestination,
+          cargoVehiclePhotosOnLoad: input.vehiclePhotosOnLoad,
         },
         select: { tenantId: true },
       });
@@ -629,12 +634,18 @@ export class CargoOrdersService {
   private async settingsIn(tx: Tx): Promise<CargoSettings> {
     const s = await tx.tenantSetting.findUniqueOrThrow({
       where: { tenantId: this.ctx.tenantId() },
-      select: { cargoQuoteValidDays: true, cargoQuoteTerms: true, cargoAllowPayAtDestination: true },
+      select: {
+        cargoQuoteValidDays: true,
+        cargoQuoteTerms: true,
+        cargoAllowPayAtDestination: true,
+        cargoVehiclePhotosOnLoad: true,
+      },
     });
     return {
       quoteValidDays: s.cargoQuoteValidDays,
       quoteTerms: s.cargoQuoteTerms,
       allowPayAtDestination: s.cargoAllowPayAtDestination,
+      vehiclePhotosOnLoad: s.cargoVehiclePhotosOnLoad,
     };
   }
 
@@ -988,6 +999,31 @@ export class CargoOrdersService {
           : null,
       sale,
       assignments: r.assignments.map((a) => toAssignment(a)),
+      pickupAuthorizations: r.pickupAuthorizations.map((z) => ({
+        id: z.id,
+        docType: z.docType,
+        docNumberMasked: this.people.maskedDoc('cargo_pickup_authorizations', z),
+        givenNames: z.givenNames,
+        lastNames: z.lastNames,
+        revokedAt: z.revokedAt?.toISOString() ?? null,
+      })),
+      delivery: r.delivery
+        ? {
+            relationship: r.delivery.relationship === 'AUTHORIZED' ? 'AUTHORIZED' : 'RECIPIENT',
+            docType: r.delivery.docType,
+            docNumberMasked: this.people.maskedDoc('cargo_deliveries', r.delivery),
+            givenNames: r.delivery.givenNames,
+            lastNames: r.delivery.lastNames,
+            notes: r.delivery.notes,
+            at: r.delivery.deliveredAt.toISOString(),
+          }
+        : null,
+      evidence: r.evidence.map((e) => ({
+        id: e.id,
+        assignmentId: e.assignmentId,
+        deliveryId: e.deliveryId,
+        at: e.createdAt.toISOString(),
+      })),
       cancellation:
         r.cancelledAt && r.cancelReason ? { reason: r.cancelReason, at: r.cancelledAt.toISOString() } : null,
     };

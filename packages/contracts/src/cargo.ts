@@ -13,6 +13,7 @@ import {
   SHIPMENT_CODE_BODY,
 } from './shipments';
 import { PersonNameSchema, normalizeDocNumber } from './customers';
+import { ReceiverSchema } from './deliveries';
 import {
   CargoAssignmentItemsSchema,
   CargoAssignmentSchema,
@@ -254,6 +255,8 @@ export const CargoSettingsSchema = z
     quoteValidDays: z.number().int().min(1).max(90).nullable(),
     quoteTerms: OptionalNote(4000),
     allowPayAtDestination: z.boolean(),
+    /** Fase 10.3b (F10-Q9): un vehículo se carga después de tomarle las 4 fotos de su estado. */
+    vehiclePhotosOnLoad: z.boolean().default(false),
   })
   .strict();
 export type CargoSettings = z.infer<typeof CargoSettingsSchema>;
@@ -453,6 +456,36 @@ export const CargoOrderSchema = CargoOrderSummarySchema.extend({
   sale: SaleViewSchema.nullable(),
   /** 10.2b: las asignaciones a viajes, de la más reciente a la más antigua (también las rechazadas y liberadas). */
   assignments: z.array(CargoAssignmentSchema),
+  /** Fase 10.3b: a quién más deja recoger el remitente, la entrega y las fotos. */
+  pickupAuthorizations: z.array(
+    z.object({
+      id: z.string(),
+      docType: PartyDocTypeSchema,
+      docNumberMasked: z.string(),
+      givenNames: z.string(),
+      lastNames: z.string(),
+      revokedAt: z.string().nullable(),
+    }),
+  ),
+  delivery: z
+    .object({
+      relationship: z.enum(['RECIPIENT', 'AUTHORIZED']),
+      docType: PartyDocTypeSchema,
+      docNumberMasked: z.string(),
+      givenNames: z.string(),
+      lastNames: z.string(),
+      notes: z.string().nullable(),
+      at: z.string(),
+    })
+    .nullable(),
+  evidence: z.array(
+    z.object({
+      id: z.string(),
+      assignmentId: z.string().nullable(),
+      deliveryId: z.string().nullable(),
+      at: z.string(),
+    }),
+  ),
   cancellation: z.object({ reason: z.string(), at: z.string() }).nullable(),
 });
 export type CargoOrder = z.infer<typeof CargoOrderSchema>;
@@ -525,3 +558,55 @@ export const TripCargoSchema = z.object({
   ),
 });
 export type TripCargo = z.infer<typeof TripCargoSchema>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fase 10.3b · Entrega y seguimiento público (F10-Q13 y F10-Q15)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Fotos del estado de un vehículo al cargarlo, cuando la empresa las pide (adelante, atrás y los dos lados). */
+export const CARGO_VEHICLE_LOAD_PHOTOS = 4;
+/** Fotos por asignación o por entrega. */
+export const CARGO_EVIDENCE_PER_TARGET = 8;
+
+/**
+ * Entregar: quien recoge (el consignatario o alguien autorizado por el remitente) con su documento y, si el pedido lleva
+ * vehículos, la placa de cada uno, verificada a la vista.
+ */
+export const CargoDeliverRequestSchema = z
+  .object({
+    receiver: ReceiverSchema,
+    plates: z.array(PlateSchema).max(CARGO_MAX_ITEMS).default([]),
+    notes: OptionalNote(500).refine((v) => v === null || v.length >= 3, 'Escribe al menos 3 caracteres'),
+  })
+  .strict();
+export type CargoDeliverRequest = z.infer<typeof CargoDeliverRequestSchema>;
+
+/** El estado público: sin datos de las personas, del contenido ni las placas. */
+export const PUBLIC_CARGO_STATUSES = [
+  'REGISTERED',
+  'CONTRACTED',
+  'SCHEDULED',
+  'LOADED',
+  'IN_TRANSIT',
+  'ARRIVED',
+  'DELIVERED',
+  'CANCELLED',
+] as const;
+export const PublicCargoStatusSchema = z.enum(PUBLIC_CARGO_STATUSES);
+export type PublicCargoStatus = z.infer<typeof PublicCargoStatusSchema>;
+export const publicCargoStatus = (s: CargoOrderStatus): PublicCargoStatus =>
+  s === 'REQUESTED' || s === 'QUOTED' || s === 'APPROVED' ? 'REGISTERED' : s === 'UNLOADED' ? 'ARRIVED' : s;
+
+export const PublicCargoTrackingSchema = z.object({
+  label: z.string(),
+  companyName: z.string(),
+  status: PublicCargoStatusSchema,
+  originCity: z.string(),
+  destinationCity: z.string(),
+  /** Qué lleva, sin descripción ni placa: el tipo y la cantidad de cada renglón. */
+  units: z.array(z.object({ kind: CargoItemKindSchema, quantity: z.number().int() })),
+  /** Dónde recogerla; solo cuando llegó. */
+  pickup: z.object({ branchName: z.string(), address: z.string(), phones: z.array(z.string()) }).nullable(),
+  events: z.array(z.object({ status: PublicCargoStatusSchema, city: z.string().nullable(), at: z.string() })),
+});
+export type PublicCargoTracking = z.infer<typeof PublicCargoTrackingSchema>;

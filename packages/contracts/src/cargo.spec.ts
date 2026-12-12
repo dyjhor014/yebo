@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import {
   AcceptCargoQuoteRequestSchema,
+  CargoDeliverRequestSchema,
   CargoAmountSchema,
   CargoItemInputSchema,
   CargoSettingsSchema,
@@ -11,6 +12,7 @@ import {
   isVehicleKind,
   moduleOfKind,
   parseCargoCode,
+  publicCargoStatus,
   shipmentCode,
 } from './index';
 
@@ -218,5 +220,32 @@ describe('Fase 10.1 · pedido, cotización y aceptación', () => {
     expect(contract({ expectedTotal: '0' }).success).toBe(false);
     expect(contract({ channelId: 'mostrador' }).success).toBe(false);
     expect(contract({ extra: true }).success).toBe(false);
+  });
+});
+
+describe('Fase 10.3b · entrega y seguimiento público', () => {
+  const receiver = { docType: 'DNI', docNumber: '41234567', givenNames: 'Luis', lastNames: 'Ríos' };
+
+  it('la petición de entrega normaliza las placas y exige notas de al menos 3 caracteres', () => {
+    const r = CargoDeliverRequestSchema.parse({ receiver, plates: [' abc-123 '], notes: null });
+    expect(r.plates).toEqual(['ABC-123']);
+    expect(CargoDeliverRequestSchema.parse({ receiver, notes: null }).plates).toEqual([]);
+    expect(CargoDeliverRequestSchema.safeParse({ receiver, plates: [], notes: 'ok' }).success).toBe(false);
+    expect(
+      CargoDeliverRequestSchema.safeParse({ receiver: { ...receiver, docType: 'RUC' }, notes: null }).success,
+    ).toBe(false);
+    expect(CargoDeliverRequestSchema.safeParse({ receiver, notes: null, extra: 1 }).success).toBe(false);
+  });
+
+  it('el estado público junta lo previo a contratar y llama «llegó» a lo descargado', () => {
+    expect(['REQUESTED', 'QUOTED', 'APPROVED'].map((s) => publicCargoStatus(s as never))).toEqual([
+      'REGISTERED',
+      'REGISTERED',
+      'REGISTERED',
+    ]);
+    expect(publicCargoStatus('UNLOADED')).toBe('ARRIVED');
+    expect(publicCargoStatus('IN_TRANSIT')).toBe('IN_TRANSIT');
+    expect(publicCargoStatus('DELIVERED')).toBe('DELIVERED');
+    expect(publicCargoStatus('CANCELLED')).toBe('CANCELLED');
   });
 });

@@ -466,6 +466,7 @@ describe('Fase 10.1 · pedidos de carga y cotización', () => {
       quoteValidDays: null,
       quoteTerms: null,
       allowPayAtDestination: false,
+      vehiclePhotosOnLoad: false,
     });
   });
 
@@ -644,6 +645,7 @@ describe('Fase 10.1 · pedidos de carga y cotización', () => {
       quoteValidDays: 7,
       quoteTerms: 'Precio en soles. La empresa no responde por daños de embalaje.',
       allowPayAtDestination: false,
+      vehiclePhotosOnLoad: false,
     });
     expectError(await issue(first.id, { expectedComputedTotal: '6500' }), 409, 'CONFLICT');
     const issued = await issue(first.id);
