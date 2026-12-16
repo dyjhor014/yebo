@@ -11,6 +11,7 @@ import {
   type BookingItem,
   type BookingPassengerInput,
   type BookingSettings,
+  type UpdateBookingSettings,
   type ConfirmBookingRequest,
   type CreateBookingRequest,
   type SaleView,
@@ -111,7 +112,7 @@ export class BookingsService {
     return this.db.transaction((tx) => this.planner.settings(tx));
   }
 
-  async updateSettings(input: BookingSettings): Promise<BookingSettings> {
+  async updateSettings(input: UpdateBookingSettings): Promise<BookingSettings> {
     return this.db.transaction(async (tx) => {
       await tx.tenantSetting.update({
         where: { tenantId: this.ctx.tenantId() },
@@ -120,6 +121,7 @@ export class BookingsService {
           passengerRequiredFields: input.requiredPassengerFields,
           infantFareAmount: new Prisma.Decimal(input.infantFareAmount),
           counterGraceMinutes: input.counterGraceMinutes,
+          ...(input.passengerWeightKg !== undefined && { passengerWeightKg: input.passengerWeightKg }),
         },
         select: { tenantId: true },
       });
@@ -187,18 +189,19 @@ export class BookingsService {
     // Antes, en sus propias transacciones: cerrar las retenciones vencidas de este viaje y liberar las demás
     // ocupaciones vencidas (bloqueos) que estorban, como en el motor (ejemplo C).
     await this.expiry.expireDue(input.tripId);
-    const personPools = await this.db.transaction((tx) =>
-      tx.tripCapacityPool.findMany({
-        where: { tripId: input.tripId, dimension: 'PERSONS' },
-        select: { id: true },
-      }),
+    const pools = await this.db.transaction((tx) =>
+      this.planner.poolsToFree(
+        tx,
+        input.tripId,
+        input.passengers.map((p) => p.place),
+      ),
     );
     await this.inventory.releaseExpired({
       tripId: input.tripId,
       resourceCodes: input.passengers.flatMap((p) =>
         'resourceCode' in p.place ? [p.place.resourceCode] : [],
       ),
-      pools: personPools.map((p) => ({ poolId: p.id, quantity: 1 })),
+      pools: pools.map((p) => ({ poolId: p.id, quantity: 1 })),
     });
 
     const bookingId = randomUUID();

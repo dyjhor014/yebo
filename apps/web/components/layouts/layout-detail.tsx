@@ -38,6 +38,7 @@ export const ZONE_NAME: Record<ZoneKind, string> = {
   HOLD: 'Bodega',
   CARGO_DECK: 'Cubierta de carga',
   VEHICLE_DECK: 'Cubierta de vehículos',
+  TRUCK_BED: 'Tolva (personas y carga)',
 };
 
 /** Colores de zona con los roles del tema (sirven en claro y oscuro); el tipo también va escrito. */

@@ -867,6 +867,8 @@ model TenantSetting {
   cargoAllowPayAtDestination                 Boolean  @default(false) @map("cargo_allow_pay_at_destination")
   /// Fase 10.3b (F10-Q9): un vehículo se carga después de tomarle las 4 fotos de su estado.
   cargoVehiclePhotosOnLoad                   Boolean  @default(false) @map("cargo_vehicle_photos_on_load")
+  /// Fase 10.4 (F10-Q12): kg que suma cada pasajero en la tolva compartida; NULL hasta que la empresa lo fija.
+  passengerWeightKg                          Decimal? @map("passenger_weight_kg") @db.Decimal(6, 3)
   settings                                   Json     @default("{}")
   createdAt                                  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                                  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1779,6 +1781,7 @@ enum ZoneKind {
   HOLD
   CARGO_DECK
   VEHICLE_DECK
+  TRUCK_BED
 
   @@map("zone_kind")
 }

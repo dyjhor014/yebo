@@ -461,18 +461,22 @@ export class InventoryService {
     results: Map<string, AllocationResult>,
   ): Promise<void> {
     // Demanda por titular y pool (un mismo pool pedido dos veces se suma) y demanda total por pool.
+    // En milésimas enteras, la precisión de los cupos (numeric(14,3)): sumar decimales en coma flotante pasaba el cupo
+    // por una fracción (3 × 82.4 = 247.20000000000002) y rechazaba a quien sí cabía (10.4).
+    const milli = (quantity: number) => Math.round(quantity * 1000);
+    const decimal = (thousandths: number) => (thousandths / 1000).toFixed(3);
     const perHolder = new Map<string, number>();
     const byPool = new Map<string, number>();
     for (const h of req.holders) {
       for (const d of h.pools ?? []) {
         const key = `${h.holderId}|${d.poolId}`;
-        perHolder.set(key, (perHolder.get(key) ?? 0) + d.quantity);
-        byPool.set(d.poolId, (byPool.get(d.poolId) ?? 0) + d.quantity);
+        perHolder.set(key, (perHolder.get(key) ?? 0) + milli(d.quantity));
+        byPool.set(d.poolId, (byPool.get(d.poolId) ?? 0) + milli(d.quantity));
       }
     }
     const demands = [...byPool].sort(([a], [b]) => a.localeCompare(b));
     const poolIds = demands.map(([id]) => id);
-    const quantities = demands.map(([, q]) => String(q));
+    const quantities = demands.map(([, q]) => decimal(q));
     if (poolIds.some((id) => !UUID.safeParse(id).success))
       throw invalid('Uno de los cupos no es de este viaje');
     const pools = await tx.$queryRaw<
@@ -521,7 +525,7 @@ export class InventoryService {
     // 4) Registro de cada asignación (una por titular y pool), para liberarla exactamente.
     const rowsIn = [...perHolder].map(([key, qty]) => {
       const [holderId, poolId] = key.split('|') as [string, string];
-      return { holderId, poolId, qty: String(qty) };
+      return { holderId, poolId, qty: decimal(qty) };
     });
     const rows = await tx.$queryRaw<{ id: string; holder_id: string }[]>`
       INSERT INTO pool_allocations (id, tenant_id, pool_id, stop_range, quantity, status, hold_expires_at,

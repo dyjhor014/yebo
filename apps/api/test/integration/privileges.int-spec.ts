@@ -464,6 +464,7 @@ const EXPECTED_COLUMN_GRANTS = [
   'yebo_app tenant_settings.exceptional_delivery_second_approval_threshold UPDATE',
   'yebo_app tenant_settings.infant_fare_amount UPDATE',
   'yebo_app tenant_settings.passenger_required_fields UPDATE',
+  'yebo_app tenant_settings.passenger_weight_kg UPDATE',
   'yebo_app tenant_settings.pin_reset_four_eyes UPDATE',
   'yebo_app tenant_settings.require_delivery_pin UPDATE',
   'yebo_app tenant_settings.require_recipient_id_on_delivery UPDATE',

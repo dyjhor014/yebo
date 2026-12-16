@@ -2,7 +2,7 @@
 
 import {
   BOOKING_HOLD_MINUTES,
-  BookingSettingsSchema,
+  UpdateBookingSettingsSchema,
   COUNTER_GRACE_MINUTES,
   PASSENGER_OPTIONAL_FIELDS,
   type BookingSettings,
@@ -47,7 +47,7 @@ function Form({ settings, onSaved }: { settings: BookingSettings; onSaved: (s: B
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const parsed = BookingSettingsSchema.safeParse({
+    const parsed = UpdateBookingSettingsSchema.safeParse({
       holdMinutes: Number(hold),
       counterGraceMinutes: Number(grace),
       requiredPassengerFields: fields,

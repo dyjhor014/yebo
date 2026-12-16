@@ -854,6 +854,7 @@ describe('Fase 8.2 · reservas y retenciones', () => {
       requiredPassengerFields: ['phone'],
       infantFareAmount: '0.00',
       counterGraceMinutes: 0,
+      passengerWeightKg: null,
     });
     expectError(
       await book(seat('2C', {})),

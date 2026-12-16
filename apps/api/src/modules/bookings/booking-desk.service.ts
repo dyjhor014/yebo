@@ -125,13 +125,29 @@ export class BookingDeskService {
       const { zones, resources } = await this.layout(tx, tripId);
       const range = <T>(values: T[]) => values.slice(q.fromSeq, q.toSeq);
       const freeOf = new Map(availability.resources.map((r) => [r.code, range(r.free).every(Boolean)]));
-      const pool = (zoneCode: string | null) =>
+      const pool = (zoneCode: string | null, dimension = 'PERSONS') =>
         availability.pools.find(
           (p) =>
-            p.dimension === 'PERSONS' &&
+            p.dimension === dimension &&
             p.zoneCode === zoneCode &&
             (p.scope === 'ZONE') === (zoneCode !== null),
         );
+      const { passengerWeightKg } = await this.planner.settings(tx);
+      // Tolva compartida (10.4): caben las personas que admiten a la vez su cupo y los kilos que deja la carga. Sin el
+      // peso por persona de la empresa no se vende. En gramos: sin restos de coma flotante.
+      const grams = (kg: number) => Math.round(kg * 1000);
+      const freePersons = (zone: { code: string; kind: string }, persons: number[]): number => {
+        const limits = [Math.floor(Math.min(...range(persons)))];
+        if (zone.kind === 'TRUCK_BED') {
+          const kg = pool(zone.code, 'WEIGHT_KG');
+          limits.push(
+            kg && passengerWeightKg !== null
+              ? Math.floor(grams(Math.min(...range(kg.free))) / grams(Number(passengerWeightKg)))
+              : 0,
+          );
+        }
+        return Math.max(0, Math.min(...limits));
+      };
       const priceOf = async (priceClass: string) =>
         (await plan.fareOf(priceClass))?.amount.toFixed(2) ?? null;
       const out: DeskZone[] = [];
@@ -162,7 +178,7 @@ export class BookingDeskService {
           places,
           pooled: p
             ? {
-                free: Math.max(0, Math.floor(Math.min(...range(p.free)))),
+                free: freePersons(zone, p.free),
                 priceClassCode,
                 price: await priceOf(priceClassCode),
               }

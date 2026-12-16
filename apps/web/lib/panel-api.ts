@@ -75,7 +75,7 @@ import {
   DeskCustomerResponseSchema,
   DeskTripsResponseSchema,
   IDEMPOTENCY_KEY_HEADER,
-  type BookingSettings,
+  type UpdateBookingSettings,
   TicketLinkRevokedSchema,
   TicketLinkSchema,
   TicketViewSchema,
@@ -445,7 +445,7 @@ export const bookingsApi = {
   exchange: (id: string, key: string, input: ExchangeBookingRequest) =>
     send(BookingSchema, `/api/v1/bookings/${id}/exchange`, input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
   settings: () => get(BookingSettingsSchema, '/api/v1/booking-settings'),
-  saveSettings: (input: BookingSettings) =>
+  saveSettings: (input: UpdateBookingSettings) =>
     send(BookingSettingsSchema, '/api/v1/booking-settings', input, 'PUT'),
 };
 

@@ -218,7 +218,7 @@ Aprobada el 2026-12-11 (commit `8a9b691`; migración aplicada a `yebo_dev` con c
 
 Aprobada el 2026-12-12 (commit `d5d1254`; migración aplicada a `yebo_dev` con copia previa). La 10.3c se autorizó el mismo día.
 
-## Etapa 10.3c · Anulación con devolución y manifiesto: en revisión
+## Etapa 10.3c · Anulación con devolución y manifiesto: aprobada
 
 | Tema | Decisión |
 |---|---|
@@ -231,3 +231,23 @@ Aprobada el 2026-12-12 (commit `d5d1254`; migración aplicada a `yebo_dev` con c
 | Pasajeros | El manifiesto de pasajeros solo lista y lee los suyos: los de carga no se mezclan |
 | Base de datos | Migración `20261215010000_fase10_3c_cargo_cancel_manifest` (reversión en su cabecera): `cargo_cancellations` (una por pedido, solo se agrega; su guardián exige un pedido contratado o programado sin nada cargado y que lo cobrado sea lo de su venta; lo devuelto, de 0 a lo cobrado) con RLS forzado; el guardián del pedido admite `CONTRACTED` o `SCHEDULED` → `CANCELLED`; comprobación diferida: un pedido contratado y anulado tiene su anulación y ninguna venta activa; `manifests` gana el tipo `CARGO` y `cargo_line_count` (el de pasajeros, con pasajeros y sin renglones; el de carga, al revés); `personal_data_access_logs.cargo_order_party_id`. Aplicada solo a `yebo_test` |
 | Diferencias con el diccionario | Ver la nota «Fase 10.3c» en `data-dictionary.md` §10 y §11: un tipo `CARGO` para la carga y los vehículos (no `CARGO` y `VEHICLE`), sin `status` ni plantilla, como el de pasajeros |
+
+Aprobada el 2026-12-12 (commit `1cf646a`; migración aplicada a `yebo_dev` con copia previa).
+
+## Etapa 10.4 · Tolva compartida: en revisión
+
+Solo API y base de datos; las pantallas van en la 10.5.
+
+| Tema | Decisión |
+|---|---|
+| Zona (F10-Q12) | Tipo nuevo **`TRUCK_BED`** («Tolva»): se vende por cantidad y mide **personas y kilos, los dos obligatorios** (sin los kilos, pasajes y carga no compartirían cupo). Es una zona de pasajeros: la publica también una empresa sin carga. Clase de precio por defecto, `TOLVA`. Admite medidas máximas y aprobación manual, como las cubiertas. Los planos con la tolva partida en dos (6.6) siguen igual |
+| Pasaje | Ocupa una persona de la zona, el **peso por persona** de la empresa y el aforo de la unidad, todo o nada y por tramo. Un infante en brazos cuenta en el aforo (ejemplo H), pero no suma otra persona ni otro peso en la tolva |
+| Peso por persona | `passengerWeightKg` en `GET` y `PUT /booking-settings`: de 1 a 300 kg, con hasta 3 decimales. **Sin valor impuesto:** hasta que la empresa lo fija no se venden pasajes en la tolva (409 con el motivo), pero sí carga. Si el campo no viene al guardar, se queda como estaba |
+| Cambio del ajuste | Vale para las ventas nuevas. Lo vendido conserva los kilos que ocupó, y al anularlo o cambiarlo se sueltan esos mismos. Un cambio de boleto ocupa con el peso de hoy |
+| Carga | La **carga general** y las **motos**, con `POST /cargo-orders/:id/assignments` como en las demás zonas: ocupa su peso. Lo sobredimensionado, la maquinaria y los demás vehículos, no |
+| Mostrador | Las plazas libres de la tolva son las que admiten a la vez su cupo de personas y los kilos que deja la carga, en el peor tramo. Sin el peso por persona, 0 |
+| Retenciones vencidas | La carga libera las reservas sin pagar ya vencidas que ocupan la tolva, y el pasaje, los bloqueos vencidos de sus kilos |
+| Base de datos | Migración `20261216010000_fase10_4_shared_truck_bed` (reversión en su cabecera): valor `TRUCK_BED` en `zone_kind` y `tenant_settings.passenger_weight_kg` (CHECK de 1 a 300; `UPDATE` para `yebo_app`). Aplicada solo a las bases de prueba |
+| Pantallas (10.5) | El editor de planos aún no ofrece «Tolva» ni los ajustes de venta muestran el peso por persona: hoy solo por la API |
+| Motor de inventario (corrección) | Los cupos se sumaban en coma flotante y un grupo que cabía justo podía rechazarse (3 × 82,4 kg daba 247,20000000000002). Ahora se suman en milésimas enteras, la precisión de la base. Vale para todos los cupos |
+| Verificación | `truck-bed.int-spec.ts` (12), con 10 pasajes y 10 cargas a la vez por el último lugar. Integración 724/724 (61 suites); unitarias: API 168, contratos 134, web 109; E2E de venta 14/14. Mutaciones: 13 de 14 detectadas; la otra es equivalente (la cantidad se redondea de nuevo al escribirla). Se arregló una prueba intermitente de facturación (empate de fechas) |

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Put, Query, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
-  BookingSettingsSchema,
+  UpdateBookingSettingsSchema,
   BookingsQuerySchema,
   CancelBookingRequestSchema,
   ConfirmBookingRequestSchema,
@@ -11,6 +11,7 @@ import {
   IdempotencyKeySchema,
   type Booking,
   type BookingSettings,
+  type UpdateBookingSettings,
   type BookingsResponse,
   type ConfirmBookingRequest,
   type ExchangeBookingRequest,
@@ -26,7 +27,7 @@ class CreateBookingRequestDto extends createZodDto(CreateBookingRequestSchema) {
 class CancelBookingRequestDto extends createZodDto(CancelBookingRequestSchema) {}
 class ConfirmBookingRequestDto extends createZodDto(ConfirmBookingRequestSchema) {}
 class ExchangeBookingRequestDto extends createZodDto(ExchangeBookingRequestSchema) {}
-class BookingSettingsDto extends createZodDto(BookingSettingsSchema) {}
+class BookingSettingsDto extends createZodDto(UpdateBookingSettingsSchema) {}
 
 /**
  * Reservas y retenciones (Fase 8.2; módulo PASSENGERS). `bookings.manage` reserva, ve y anula retenciones;
@@ -147,7 +148,7 @@ export class BookingsController {
   @Put('booking-settings')
   @Protected('bookings.configure', 'CONFIGURE')
   updateSettings(@Body() body: BookingSettingsDto): Promise<BookingSettings> {
-    return this.service.updateSettings(body as BookingSettings);
+    return this.service.updateSettings(body as UpdateBookingSettings);
   }
 }
 

@@ -200,6 +200,9 @@ describe('fitCargo', () => {
     );
     expect(zoneTakesKind('TRUCK', { kind: 'CARGO_DECK', service: 'CARGO' })).toBe(true);
     expect(zoneTakesKind('CAR', { kind: 'SEATING', service: 'PASSENGER' })).toBe(false);
+    const bed = { kind: 'TRUCK_BED', service: 'PASSENGER' } as const;
+    expect([zoneTakesKind('GENERAL', bed), zoneTakesKind('MOTORCYCLE', bed)]).toEqual([true, true]);
+    expect([zoneTakesKind('OVERSIZED', bed), zoneTakesKind('CAR', bed)]).toEqual([false, false]);
     expect(failure(fitCargo(truck, hold, []))).toBe('La zona «Bodega» no recibe camión (el renglón 1)');
   });
 });

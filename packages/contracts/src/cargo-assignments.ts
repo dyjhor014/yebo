@@ -26,13 +26,13 @@ import {
 
 /**
  * La carga general va en una bodega de carga o en una cubierta de carga; la sobredimensionada, la maquinaria y los
- * vehículos, en una cubierta de carga o en una de vehículos.
+ * vehículos, en una cubierta de carga o en una de vehículos. En la tolva compartida (10.4), la carga general y las motos.
  */
 export const ZONES_FOR_KIND: Record<CargoItemKind, readonly ZoneKind[]> = {
-  GENERAL: ['HOLD', 'CARGO_DECK'],
+  GENERAL: ['HOLD', 'CARGO_DECK', 'TRUCK_BED'],
   OVERSIZED: ['CARGO_DECK', 'VEHICLE_DECK'],
   HEAVY_MACHINERY: ['CARGO_DECK', 'VEHICLE_DECK'],
-  MOTORCYCLE: ['VEHICLE_DECK', 'CARGO_DECK'],
+  MOTORCYCLE: ['VEHICLE_DECK', 'CARGO_DECK', 'TRUCK_BED'],
   CAR: ['VEHICLE_DECK', 'CARGO_DECK'],
   PICKUP: ['VEHICLE_DECK', 'CARGO_DECK'],
   TRUCK: ['VEHICLE_DECK', 'CARGO_DECK'],
