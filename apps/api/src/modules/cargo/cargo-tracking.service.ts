@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
+  CARGO_VEHICLE_LOAD_PHOTOS,
+  CargoFitSchema,
   cargoLabel,
   parseCargoCode,
   publicCargoStatus,
@@ -15,6 +17,8 @@ import type { RequestContextStore } from '../../infrastructure/context/request-c
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
 import { tenantPhase } from '../access/tenant-operation';
 import { FleetContext } from '../fleet/fleet-context';
+import { InventoryService } from '../inventory/inventory.service';
+import { tightest } from './tightest';
 
 const UUID = z.uuid();
 const ORDER_NOT_FOUND = () => new AppError('NOT_FOUND', 'Pedido de carga no encontrado', 404);
@@ -34,6 +38,7 @@ export class CargoTrackingService {
     private readonly db: TenantDbService,
     private readonly cls: ClsService<RequestContextStore>,
     private readonly ctx: FleetContext,
+    private readonly inventory: InventoryService,
   ) {}
 
   /**
@@ -159,12 +164,15 @@ export class CargoTrackingService {
   /** La carga activa del viaje (pendiente de aprobación o confirmada): qué se carga y qué se descarga en cada parada. */
   async trip(tripId: string): Promise<TripCargo> {
     if (!UUID.safeParse(tripId).success) throw TRIP_NOT_FOUND();
-    return this.db.transaction(async (tx) => {
+    const cargo = await this.db.transaction(async (tx) => {
       const trip = await tx.trip.findUnique({
         where: { id: tripId },
         select: {
           id: true,
           code: true,
+          status: true,
+          plannedDepartureAt: true,
+          vehicle: { select: { code: true } },
           stops: {
             orderBy: { seq: 'asc' },
             select: {
@@ -177,6 +185,10 @@ export class CargoTrackingService {
         },
       });
       if (!trip) throw TRIP_NOT_FOUND();
+      const settings = await tx.tenantSetting.findUniqueOrThrow({
+        where: { tenantId: this.ctx.tenantId() },
+        select: { cargoVehiclePhotosOnLoad: true },
+      });
       const rows = await tx.cargoAssignment.findMany({
         where: { tripId, status: { in: ['PLANNED', 'CONFIRMED'] } },
         orderBy: [{ fromSeq: 'asc' }, { toSeq: 'asc' }, { order: { code: 'asc' } }, { item: { seq: 'asc' } }],
@@ -184,13 +196,27 @@ export class CargoTrackingService {
           id: true,
           zoneCode: true,
           slotCodes: true,
+          fit: true,
           status: true,
           fromSeq: true,
           toSeq: true,
           loadedAt: true,
           unloadedAt: true,
           order: { select: { id: true, code: true } },
-          item: { select: { seq: true, kind: true, description: true, quantity: true, plate: true } },
+          item: {
+            select: {
+              seq: true,
+              kind: true,
+              description: true,
+              quantity: true,
+              unitWeightKg: true,
+              plate: true,
+              brand: true,
+              model: true,
+              color: true,
+            },
+          },
+          evidence: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } },
         },
       });
       const lines: TripCargoLine[] = rows.map((r) => ({
@@ -202,16 +228,31 @@ export class CargoTrackingService {
         description: r.item.description,
         quantity: r.item.quantity,
         plate: r.item.plate,
+        vehicle:
+          r.item.plate === null
+            ? null
+            : { brand: r.item.brand ?? '', model: r.item.model ?? '', color: r.item.color ?? '' },
+        totalWeightKg: r.item.unitWeightKg.mul(r.item.quantity).toFixed(3),
         zoneCode: r.zoneCode,
+        zoneName: CargoFitSchema.parse(r.fit).zone.name,
         slotCodes: r.slotCodes,
         status: r.status as TripCargoLine['status'],
         fromSeq: r.fromSeq,
         toSeq: r.toSeq,
         loadedAt: r.loadedAt?.toISOString() ?? null,
         unloadedAt: r.unloadedAt?.toISOString() ?? null,
+        photoIds: r.evidence.map((e) => e.id),
       }));
       return {
-        trip: { id: trip.id, code: trip.code },
+        trip: {
+          id: trip.id,
+          code: trip.code,
+          status: trip.status,
+          vehicleCode: trip.vehicle?.code ?? null,
+          plannedDepartureAt: trip.plannedDepartureAt.toISOString(),
+        },
+        vehiclePhotos: settings.cargoVehiclePhotosOnLoad ? CARGO_VEHICLE_LOAD_PHOTOS : 0,
+        zoneNames: new Map(lines.map((l) => [l.zoneCode, l.zoneName])),
         stops: trip.stops.map((s) => ({
           seq: s.seq,
           name: s.location.name,
@@ -222,5 +263,17 @@ export class CargoTrackingService {
         })),
       };
     });
+    const { zoneNames, ...rest } = cargo;
+    if (zoneNames.size === 0) return { ...rest, zones: [] };
+    const { segments, pools } = await this.inventory.availability(tripId);
+    const zones = [...zoneNames].flatMap(([code, name]) => {
+      const pool = pools.find(
+        (p) => p.scope === 'ZONE' && p.zoneCode === code && p.dimension === 'WEIGHT_KG',
+      );
+      if (!pool) return [];
+      const full = tightest(segments, pool.used, 0, segments.length);
+      return [{ code, name, capacityKg: pool.capacity, usedKg: full.used, tightest: full.segment }];
+    });
+    return { ...rest, zones };
   }
 }

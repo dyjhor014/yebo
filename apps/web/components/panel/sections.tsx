@@ -34,7 +34,9 @@ import { RatesView } from '@/components/parcels/rates-view';
 import { WarehousesView } from '@/components/parcels/warehouses-view';
 import { ApprovalsView } from '@/components/cargo/approvals-view';
 import { AssignView } from '@/components/cargo/assign-view';
+import { CargoManifestView } from '@/components/cargo/cargo-manifest-view';
 import { CargoSettingsView } from '@/components/cargo/cargo-settings-view';
+import { LoadingView } from '@/components/cargo/loading-view';
 import { NewOrderView } from '@/components/cargo/new-order-view';
 import { OrdersView } from '@/components/cargo/orders-view';
 import { QuickSaleView } from '@/components/cargo/quick-sale-view';
@@ -321,13 +323,38 @@ export function ExceptionsSection() {
   );
 }
 
-/** Salidas de los viajes y su carga (Fase 9.8), también sin el módulo de pasajeros. */
+/** Salidas de los viajes y su carga (Fases 9.8 y 10.5c), también sin el módulo de pasajeros. */
 export function DeparturesSection() {
+  const { hasModule } = usePanel();
+  const view = <DeparturesView />;
   return (
     <Guard permission="boarding.manage">
-      <ParcelsModule>
-        <DeparturesView />
-      </ParcelsModule>
+      {CARGO_MODULES.some(hasModule) ? view : <ParcelsModule>{view}</ParcelsModule>}
+    </Guard>
+  );
+}
+
+/** Cargar y descargar en el muelle, con el celular y a pantalla completa (Fase 10.5c). */
+export function CargoLoadingSection() {
+  return (
+    <Guard permission="cargo.load">
+      <Guard permission="cargo.read">
+        <CargoModule>
+          <LoadingView />
+        </CargoModule>
+      </Guard>
+    </Guard>
+  );
+}
+
+/** El manifiesto de carga y vehículos, para ver e imprimir (Fase 10.5c). */
+export function CargoManifestSection() {
+  const { id } = useParams<{ id: string }>();
+  return (
+    <Guard permission="cargo.manifest">
+      <CargoModule>
+        <CargoManifestView id={id} />
+      </CargoModule>
     </Guard>
   );
 }

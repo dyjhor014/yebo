@@ -377,3 +377,47 @@ Asignar, aprobar, rechazar y liberar usan las rutas de la 10.2b, que vuelven a c
 | P133 | Autorizar la 10.5c (carga del viaje, celular y manifiesto) | Sí, después de P131 |
 
 - P131 a P133 resueltas el 2026-12-16 («aprobado, continua»): 10.5b aprobada y en commit, la cubierta de vehículos del editor de planos se suma a la 10.5e, y 10.5c autorizada.
+
+## Etapa 10.5c · Carga del viaje, celular y manifiesto: aprobada
+
+Autorizada el 2026-12-16 (P133). Sin migración ni permisos nuevos.
+
+**API:**
+
+| Ruta | Qué cambia |
+|---|---|
+| `GET /trips/:id/cargo` | Trae el estado del viaje, la unidad y la hora; por renglón, vehículo, peso total, zona y fotos; cuántas fotos se exigen y la ocupación de cada zona |
+| Manifiesto de carga | «Lugar» lleva el nombre de la zona, no su código. Los ya emitidos no cambian |
+
+Cargar, deshacer, descargar, subir fotos y emitir usan las rutas de la 10.3.
+
+**Panel:**
+
+- **Salidas** (ahora también para empresas de carga): lo que sube y lo que baja, con peso, lugar y estado, y la ocupación de cada zona. Antes de registrar la salida dice cuánto sale y qué renglones pierden su lugar por no estar cargados o aprobados.
+- **Cargar y descargar con el celular** (`/panel/salidas/cargar`): fotos del vehículo cuando la empresa las exige, nota de cómo llega, deshacer con motivo, y bajar al registrarse la llegada. La lista se actualiza cada 30 segundos.
+- **Manifiesto de carga y vehículos:** por parada o de todo el viaje, con versiones; se imprime en A4 horizontal. Emitirlo y abrirlo queda registrado.
+
+**Límites conocidos:**
+
+- Las fotos no se pueden borrar ni repetir, y no guardan qué lado muestran: la pantalla solo guía el orden.
+- Las fotos todavía no se ven en la ficha del pedido.
+- Quien tiene permiso para cargar, pero no para registrar salidas, necesita que le pasen el enlace del viaje.
+- En «Embarque», registrar la salida también quita el lugar a la carga sin cargar, pero esa pantalla no lo avisa.
+- La lista de manifiestos muestra los renglones, no los vehículos ni los kilos.
+- El formato del manifiesto es provisional, por confirmar con la autoridad.
+
+**Verificación:**
+
+- E2E: `28-muelle` nuevo, 6 pruebas (fotos, cargar, deshacer, espera de aprobación, salida que deja carga, llegada, descarga, manifiesto e impresión en A4); axe, foco, modo oscuro y 390 px. Regresión completa: 177 pasan y 3 opcionales omitidas.
+- La regresión completa ya pasaba de los 10 minutos que dura el acceso de una sesión guardada, y `23-entregar` daba 401. Las pruebas que comparten sesión ahora la renuevan antes de empezar (`tests/e2e/support/session.ts`).
+- Integración de carga afectada: 31/31 (carga, entrega, mostrador y asignaciones) y 6/6 (anulación y manifiesto). No se corrió la integración completa.
+- Unitarias (contratos 134, API 168, web 151, plataforma 18), tipos, lint y formato en verde.
+- Impeccable (solo `detect`) sobre 16 capturas: dos avisos nuevos de recuadro dentro de recuadro, intencionales (mismo patrón que las confirmaciones).
+
+| Id | Pregunta | Recomendación |
+|---|---|---|
+| P134 | Aprobar la 10.5c y su commit local | Sí |
+| P135 | Avisar en «Embarque» de la carga que pierde su lugar, y mostrar las fotos en la ficha del pedido | Sí, como parte de la 10.5d |
+| P136 | Autorizar la 10.5d (entrega y seguimiento público) | Sí, después de P134 |
+
+- P134 a P136 resueltas el 2026-12-16 («aprobado todo, continua»): 10.5c aprobada y en commit, el aviso en «Embarque» y las fotos en la ficha se suman a la 10.5d, y 10.5d autorizada.

@@ -84,12 +84,12 @@ export const SECTIONS: readonly Section[] = [
     icon: 'boarding',
     group: 'ops',
   },
-  // Salidas sin pasajes (Fase 9.8): la salida y la llegada de los viajes, y la carga que llevan.
+  // Salidas sin pasajes (Fases 9.8 y 10.5c): la salida y la llegada de los viajes, y la carga que llevan.
   {
     href: '/panel/salidas',
     label: 'Salidas',
     permission: 'boarding.manage',
-    module: 'PARCELS',
+    module: ['PARCELS', ...CARGO_MODULES],
     icon: 'departure',
     group: 'ops',
   },
@@ -436,8 +436,9 @@ function Frame({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [path]);
-  // Escanear boletos (maqueta 8.6) y recibir un traslado (maqueta 9.6) usan toda la pantalla del celular: sin carril.
-  if (/^\/panel\/(embarque\/[^/]+|traslados)\/escanear$/.test(path)) {
+  // Escanear boletos (maqueta 8.6), recibir un traslado (9.6) y cargar en el muelle (10.5) usan toda la pantalla del
+  // celular: sin carril.
+  if (/^\/panel\/((embarque\/[^/]+|traslados)\/escanear|salidas\/cargar)$/.test(path)) {
     return <div className="min-h-dvh bg-canvas text-ink">{children}</div>;
   }
   return (

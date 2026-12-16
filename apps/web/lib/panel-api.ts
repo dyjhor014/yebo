@@ -5,11 +5,14 @@ import {
   CargoDeskBoardSchema,
   CargoDeskSchema,
   CargoDeskTripsResponseSchema,
+  CargoManifestSchema,
+  CargoManifestsResponseSchema,
   CargoOrderSchema,
   CargoOrdersResponseSchema,
   CargoPricingSchema,
   CargoSettingsSchema,
   CargoTrackingSchema,
+  TripCargoSchema,
   type AcceptCargoQuoteRequest,
   type CargoDeskLegQuery,
   type CargoOrdersQuery,
@@ -725,6 +728,30 @@ export const cargoApi = {
     cargoAction(id, `assignments/${assignmentId}/reject`, { reason }),
   release: (id: string, assignmentId: string, reason: string) =>
     cargoAction(id, `assignments/${assignmentId}/release`, { reason }),
+  // La carga del viaje y su manifiesto (10.3a, 10.3c y pantallas de la 10.5c)
+  onTrip: (tripId: string) => get(TripCargoSchema, `/api/v1/cargo-trips/${tripId}`),
+  load: (id: string, assignmentId: string, notes: string | null) =>
+    cargoAction(id, `assignments/${assignmentId}/load`, { notes }),
+  revertLoad: (id: string, assignmentId: string, reason: string) =>
+    cargoAction(id, `assignments/${assignmentId}/revert-load`, { reason }),
+  unload: (id: string, assignmentId: string, notes: string | null) =>
+    cargoAction(id, `assignments/${assignmentId}/unload`, { notes }),
+  /** Una foto del renglón al cargarlo (JPEG, ya reducida). */
+  loadPhoto: async (id: string, assignmentId: string, photo: Blob) =>
+    CargoOrderSchema.parse(
+      await (
+        await apiFetch(`/api/v1/cargo-orders/${id}/assignments/${assignmentId}/photos`, {
+          method: 'POST',
+          csrf: readCsrfCookie(),
+          body: photo,
+          headers: { 'Content-Type': 'image/jpeg' },
+        })
+      ).json(),
+    ),
+  manifests: (tripId: string) => get(CargoManifestsResponseSchema, `/api/v1/trips/${tripId}/cargo-manifests`),
+  manifest: (id: string) => get(CargoManifestSchema, `/api/v1/cargo-manifests/${id}`),
+  issueManifest: (tripId: string, stopSeq: number | null) =>
+    send(CargoManifestSchema, `/api/v1/trips/${tripId}/cargo-manifests`, { stopSeq }),
   cancel: (id: string, reason: string) => cargoAction(id, 'cancel', { reason }),
   refund: (id: string, input: RefundCargoOrderRequest) => cargoAction(id, 'refund', input),
   authorizePickup: (id: string, input: AuthorizePickupRequest) =>

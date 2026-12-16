@@ -16,7 +16,7 @@ import { ADMIN_URL, API_ENV, E2E, ROOT } from './support/env';
  *  - embarque: embarque en el escritorio y en el celular, y manifiesto (8.6c).
  *  - venta: Vender pasaje y Ajustes de venta en el panel (8.6a).
  *  - encomiendas: tarifario, almacenes y ajustes de una empresa solo de encomiendas (9.6a).
- *  - carga: pedidos, cotización, venta rápida, asignar y aprobar de una empresa solo de carga (10.5a y 10.5b).
+ *  - carga: pedidos, cotización, venta rápida, asignar, aprobar, cargar en el muelle y manifiesto de una empresa solo de carga (10.5a–c).
  *  - tolva: la tolva compartida en el editor, los ajustes, la venta y la carga (10.5b).
  *  - criterio8: el criterio de la Fase 8: mostrador, agencia y en línea compiten por el mismo lugar (8.7).
  *  - criterio7: el criterio de la Fase 7 con la ficha del viaje: capacidad por tramo de la lancha y el bus (7.7).
@@ -191,9 +191,9 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {
-      // 10.5a: pedidos de carga, venta rápida y ajustes, con una empresa solo de carga.
+      // 10.5a–c: pedidos, venta rápida, asignar, aprobar, cargar en el muelle y manifiesto, con una empresa solo de carga.
       name: 'carga',
-      testMatch: /26-.*\.spec\.ts/,
+      testMatch: /2[68]-.*\.spec\.ts/,
       dependencies: ['recorrido'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },

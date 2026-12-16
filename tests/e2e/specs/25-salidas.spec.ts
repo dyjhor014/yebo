@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { expectAccessible } from '../support/a11y';
 import { E2E, hostUrl } from '../support/env';
+import { renewSession } from '../support/session';
 
 /**
  * Fase 9.8 · Salidas sin pasajeros (maqueta aprobada), en la empresa solo de encomiendas de 20-tarifario-almacenes:
@@ -14,6 +15,7 @@ test.use({ storageState: '.auth/encomiendas.json', viewport: { width: 1440, heig
 
 const HOST = `solo-encomiendas.${E2E.baseDomain}`;
 const url = (path: string) => hostUrl(HOST, path);
+renewSession(hostUrl(HOST, ''), '.auth/encomiendas.json');
 const rail = (page: Page) => page.getByRole('navigation', { name: 'Secciones del panel' });
 
 const TRIP_ID = '0190a000-0000-7000-8000-000000000098';

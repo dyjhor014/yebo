@@ -10,6 +10,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import {
   CargoOrderSchema,
+  TripCargoSchema,
   PublicCargoTrackingSchema,
   emptyLayout,
   type CargoOrder,
@@ -1020,6 +1021,12 @@ describe('Fase 10.3b · entrega de la carga', () => {
       expectError(await step(o.id, truckId, 'load'), 409, 'CONFLICT', /\(van 3\)/);
       const body = CargoOrderSchema.parse(ok(await photo(path, loader)));
       expect(body.evidence.filter((e) => e.assignmentId === truckId)).toHaveLength(4);
+      // 10.5c: la carga del viaje dice cuántas fotos se piden y cuáles ya se tomaron, en orden.
+      const onTrip = TripCargoSchema.parse(ok(await as(a, 'get', `/api/v1/cargo-trips/${t.id}`)));
+      expect(onTrip.vehiclePhotos).toBe(4);
+      expect(onTrip.stops[0]?.load.find((l) => l.assignmentId === truckId)?.photoIds).toEqual(
+        body.evidence.filter((e) => e.assignmentId === truckId).map((e) => e.id),
+      );
       ok(await step(o.id, truckId, 'load'));
       // Hasta 8 por asignación, aun en paralelo.
       const all = await Promise.all(Array.from({ length: 6 }, () => photo(path, loader)));

@@ -843,7 +843,7 @@ describe('Fase 10.3c · anulación con devolución y manifiesto de la carga', ()
       goods?.zone,
       goods?.slots,
       goods?.vehicle,
-    ]).toEqual([40, '50.000', '2000.000', 'BODEGA', [], null]);
+    ]).toEqual([40, '50.000', '2000.000', 'Bodega', [], null]);
     const line = (plate: string) =>
       first.content.lines.find((l) => l.vehicle?.plate === plate) as CargoManifestLine;
     const [l1, l2, l3] = [line('MAN-001'), line('MAN-002'), line('MAN-003')];
@@ -851,7 +851,7 @@ describe('Fase 10.3c · anulación con devolución y manifiesto de la carga', ()
       'MAN-001',
       'Pucallpa',
       'Iquitos',
-      'VEHICULOS',
+      'Cubierta de vehículos',
       ['V4'],
       true,
     ]);

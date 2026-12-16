@@ -32,6 +32,7 @@ import { BRANCH_SELECT, toBranch } from '../shipments/shipment-branch';
 import { TenantDirectoryService } from '../tenancy/tenant-directory.service';
 import { cargoLeg } from './cargo-leg';
 import { ATTENDING_KINDS, CargoOrdersService } from './cargo-orders.service';
+import { tightest } from './tightest';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
 const UUID = z.uuid();
@@ -61,17 +62,6 @@ const TRIP = {
 const takesCargo = (zone: { kind: Parameters<typeof zoneTakesKind>[1]['kind']; service: string }) =>
   CARGO_ITEM_KINDS.some((kind) => zoneTakesKind(kind, zone));
 const isCargoDimension = (d: string) => CARGO_DIMENSIONS.some((x) => x === d);
-/** El tramo más lleno de un cupo entre dos paradas: lo ocupado ahí, y de dónde a dónde. */
-function tightest(
-  segments: readonly { seq: number; from: string; to: string }[],
-  used: readonly number[],
-  from: number,
-  to: number,
-) {
-  let at = from;
-  for (let i = from; i < to; i++) if ((used[i] ?? 0) > (used[at] ?? 0)) at = i;
-  return { used: used[at] ?? 0, segment: { from: segments[at]?.from ?? '', to: segments[at]?.to ?? '' } };
-}
 
 type TripRow = Prisma.TripGetPayload<{ select: typeof TRIP }>;
 

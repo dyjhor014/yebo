@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
+  CargoFitSchema,
   CargoManifestContentSchema,
   cargoLabel,
   isVehicleKind,
@@ -181,7 +182,7 @@ export class CargoManifestsService {
       select: {
         fromSeq: true,
         toSeq: true,
-        zoneCode: true,
+        fit: true,
         slotCodes: true,
         loadedAt: true,
         unloadedAt: true,
@@ -233,7 +234,8 @@ export class CargoManifestsService {
         recipient: party(a.order, 'RECIPIENT'),
         origin: name(a.fromSeq),
         destination: name(a.toSeq),
-        zone: a.zoneCode,
+        // El nombre de la zona, como lo lee quien revisa la carga (10.5c).
+        zone: CargoFitSchema.parse(a.fit).zone.name,
         slots: a.slotCodes,
         loaded: a.loadedAt !== null,
         unloaded: a.unloadedAt !== null,

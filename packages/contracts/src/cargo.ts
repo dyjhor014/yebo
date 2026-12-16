@@ -12,6 +12,7 @@ import {
   shipmentCheckChar,
   SHIPMENT_CODE_BODY,
 } from './shipments';
+import { TripStatusSchema } from './trips';
 import { PersonNameSchema, normalizeDocNumber } from './customers';
 import { ReceiverSchema } from './deliveries';
 import {
@@ -544,19 +545,43 @@ export const TripCargoLineSchema = z.object({
   description: z.string(),
   quantity: z.number().int(),
   plate: z.string().nullable(),
+  /** Fase 10.5c: cómo reconocerlo en el muelle (solo los vehículos) y cuánto pesa todo el renglón. */
+  vehicle: z.object({ brand: z.string(), model: z.string(), color: z.string() }).nullable(),
+  totalWeightKg: z.string(),
   zoneCode: z.string(),
+  zoneName: z.string(),
   slotCodes: z.array(z.string()),
   status: CargoAssignmentStatusSchema,
   fromSeq: z.number().int(),
   toSeq: z.number().int(),
   loadedAt: z.string().nullable(),
   unloadedAt: z.string().nullable(),
+  /** Las fotos ya tomadas al cargarlo, en orden. */
+  photoIds: z.array(z.string()),
 });
 export type TripCargoLine = z.infer<typeof TripCargoLineSchema>;
 
 /** La carga activa del viaje, parada por parada: qué se carga y qué se descarga en cada una. */
 export const TripCargoSchema = z.object({
-  trip: z.object({ id: z.string(), code: z.string() }),
+  trip: z.object({
+    id: z.string(),
+    code: z.string(),
+    status: TripStatusSchema,
+    vehicleCode: z.string().nullable(),
+    plannedDepartureAt: z.string(),
+  }),
+  /** Las fotos que la empresa pide antes de cargar un vehículo (0: ninguna). */
+  vehiclePhotos: z.number().int(),
+  /** El peso de cada zona con carga, en su tramo más lleno (cuenta todo lo que la ocupa). */
+  zones: z.array(
+    z.object({
+      code: z.string(),
+      name: z.string(),
+      capacityKg: z.number(),
+      usedKg: z.number(),
+      tightest: z.object({ from: z.string(), to: z.string() }),
+    }),
+  ),
   stops: z.array(
     z.object({
       seq: z.number().int(),

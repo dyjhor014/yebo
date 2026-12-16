@@ -1,11 +1,18 @@
 'use client';
 
-import type { BoardingTrip, BoardingView, TransferDeskTrip, TransferSummary } from '@yebo/contracts';
+import type {
+  BoardingTrip,
+  BoardingView,
+  TransferDeskTrip,
+  TransferSummary,
+  TripCargo,
+} from '@yebo/contracts';
 import { Alert, Input, PRIMARY, SECONDARY, Success } from '@yebo/ui/form';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { fmtInstant, fmtTime } from '@/components/boarding/boarding-kit';
+import { CargoManifests, TripCargoTables } from '@/components/cargo/trip-cargo';
 import {
   CARD,
   CARD_TITLE,
@@ -17,9 +24,21 @@ import {
   PageHeader,
   today,
 } from '@/components/panel/kit';
+import { CARGO_MODULES } from '@/components/panel/panel-shell';
 import { usePanel } from '@/components/panel/panel-session';
 import { TRIP_STATUS } from '@/components/trips/trip-kit';
 import { lastTime } from '@/lib/boarding-draft';
+import { renglones } from '@/lib/cargo-format';
+import {
+  allLines,
+  leaveButton,
+  leaving,
+  linesKilos,
+  loadHref,
+  loadingStop,
+  namesOf,
+  unloadingStops,
+} from '@/lib/cargo-trip';
 import {
   departing,
   holdLegs,
@@ -29,25 +48,33 @@ import {
   packagesText,
   readyText,
 } from '@/lib/departure-format';
-import { boardingApi, transfersApi } from '@/lib/panel-api';
+import { boardingApi, cargoApi, transfersApi } from '@/lib/panel-api';
 import { errorMessage } from '@/lib/site-api';
 import { TRANSFER_STATUS } from '@/lib/transfer-format';
 
 /** Otros equipos registran a la vez: la ficha se pone al día sola. */
 const REFRESH_MS = 30_000;
 
+const useWhatItCarries = () => {
+  const { can, hasModule } = usePanel();
+  return {
+    parcels: can('shipments.read') && hasModule('PARCELS'),
+    freight: can('cargo.read') && CARGO_MODULES.some(hasModule),
+  };
+};
+
 /**
  * Salidas (Fase 9.8, maqueta aprobada): los viajes del día, su salida y llegada, y la carga que llevan. Para la empresa
- * de encomiendas (con o sin pasajes): la salida despacha sus cargas listas (F9-Q12).
+ * de encomiendas (con o sin pasajes): la salida despacha sus cargas listas (F9-Q12). Con carga o vehículos (Fase
+ * 10.5c), también los pedidos que suben y bajan: los cargados salen y los demás pierden su lugar (F10-Q11).
  */
 export function DeparturesView() {
   const params = useSearchParams();
   const router = useRouter();
-  const { can } = usePanel();
-  const cargo = can('shipments.read');
+  const { parcels, freight } = useWhatItCarries();
   const [date, setDate] = useState(() => today());
   const [trips, setTrips] = useState<BoardingTrip[] | null>(null);
-  const [loads, setLoads] = useState<Record<string, number>>({});
+  const [loads, setLoads] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const selected = params.get('viaje');
 
@@ -60,11 +87,17 @@ export function DeparturesView() {
         const r = await boardingApi.trips(date);
         if (!live()) return;
         setTrips(r.trips);
-        if (cargo) {
+        if (parcels || freight) {
           const counts = await Promise.all(
             r.trips.map(async (t) => {
-              const { transfers } = await transfersApi.list({ tripId: t.id });
-              return [t.id, transfers.filter((x) => x.status !== 'CANCELLED').length] as const;
+              const [moves, orders] = await Promise.all([
+                parcels ? transfersApi.list({ tripId: t.id }) : null,
+                freight ? cargoApi.onTrip(t.id) : null,
+              ]);
+              const n = moves?.transfers.filter((x) => x.status !== 'CANCELLED').length ?? 0;
+              const lines = orders ? allLines(orders).length : 0;
+              const text = [n > 0 && loadsText(n), lines > 0 && renglones(lines)].filter(Boolean).join(' · ');
+              return [t.id, text || loadsText(0)] as const;
             }),
           );
           if (live()) setLoads(Object.fromEntries(counts));
@@ -73,7 +106,7 @@ export function DeparturesView() {
         if (live()) setError(errorMessage(e));
       }
     },
-    [date, cargo],
+    [date, parcels, freight],
   );
   useEffect(() => {
     if (!date) return;
@@ -89,7 +122,11 @@ export function DeparturesView() {
     <>
       <PageHeader
         title="Salidas"
-        subtitle="Registra la salida y la llegada de cada viaje. La salida despacha sus cargas."
+        subtitle={
+          parcels || !freight
+            ? 'Registra la salida y la llegada de cada viaje. La salida despacha sus cargas.'
+            : 'La carga de cada viaje, sus horas y su manifiesto'
+        }
       />
       <div className="flex w-full max-w-[96rem] flex-wrap items-start gap-5 px-4 py-6 sm:px-8 lg:px-10">
         <section aria-labelledby="h-trips" className={`${CARD} min-w-0 flex-[1_1_18rem] lg:max-w-[25rem]`}>
@@ -129,7 +166,7 @@ export function DeparturesView() {
                     </div>
                     <p className="text-sm text-ink-muted">
                       {t.origin} → {t.destination}
-                      {cargo && loads[t.id] !== undefined && ` · ${loadsText(loads[t.id] ?? 0)}`}
+                      {loads[t.id] && ` · ${loads[t.id]}`}
                     </p>
                   </li>
                 );
@@ -141,13 +178,7 @@ export function DeparturesView() {
           </p>
         </section>
         {selected ? (
-          <DepartureTrip
-            key={selected}
-            id={selected}
-            date={date}
-            cargo={cargo}
-            onChanged={() => void loadTrips()}
-          />
+          <DepartureTrip key={selected} id={selected} date={date} onChanged={() => void loadTrips()} />
         ) : (
           trips &&
           trips.length > 0 && (
@@ -161,21 +192,13 @@ export function DeparturesView() {
   );
 }
 
-function DepartureTrip({
-  id,
-  date,
-  cargo,
-  onChanged,
-}: {
-  id: string;
-  date: string;
-  cargo: boolean;
-  onChanged: () => void;
-}) {
+function DepartureTrip({ id, date, onChanged }: { id: string; date: string; onChanged: () => void }) {
   const { can } = usePanel();
+  const { parcels, freight } = useWhatItCarries();
   const [view, setView] = useState<BoardingView | null>(null);
   const [transfers, setTransfers] = useState<TransferSummary[] | null>(null);
   const [desk, setDesk] = useState<TransferDeskTrip | null>(null);
+  const [orders, setOrders] = useState<TripCargo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [status, setStatus] = useState('');
@@ -186,16 +209,18 @@ function DepartureTrip({
 
   const load = useCallback(async () => {
     const mine = (turn.current += 1);
-    const [fresh, list, deskTrips] = await Promise.all([
+    const [fresh, list, deskTrips, onTrip] = await Promise.all([
       boardingApi.view(id),
-      cargo ? transfersApi.list({ tripId: id }) : Promise.resolve(null),
-      cargo ? transfersApi.deskTrips(date).catch(() => null) : Promise.resolve(null),
+      parcels ? transfersApi.list({ tripId: id }) : Promise.resolve(null),
+      parcels ? transfersApi.deskTrips(date).catch(() => null) : Promise.resolve(null),
+      freight ? cargoApi.onTrip(id) : Promise.resolve(null),
     ]);
     if (turn.current !== mine) return;
     setView(fresh);
     setTransfers(list ? list.transfers.filter((t) => t.status !== 'CANCELLED') : null);
     setDesk(deskTrips?.trips.find((t) => t.id === id) ?? null);
-  }, [id, date, cargo]);
+    setOrders(onTrip);
+  }, [id, date, parcels, freight]);
   useEffect(() => {
     load().catch((e: unknown) => setError(errorMessage(e)));
     const timer = setInterval(() => {
@@ -218,6 +243,11 @@ function DepartureTrip({
   const last = lastTime(view);
   const goes = next?.kind === 'depart' && transfers ? departing(transfers, next.stop.seq) : null;
   const legs = desk ? holdLegs(desk) : [];
+  const out = next?.kind === 'depart' && orders ? leaving(orders, next.stop.seq) : null;
+  // Lo que se hace en el muelle ahora: subir donde está el viaje o bajar donde ya llegó.
+  const toLoad = (orders && loadingStop(orders)?.load.some((l) => !l.loadedAt)) ?? false;
+  const toUnload = orders ? unloadingStops(orders).some((s) => s.unload.some((l) => !l.unloadedAt)) : false;
+  const dock = can('cargo.load') && (toLoad || toUnload);
 
   const run = async (fn: () => Promise<BoardingView>, message: string) => {
     setBusy(true);
@@ -299,14 +329,18 @@ function DepartureTrip({
       {next && !asking && (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap gap-3">
+            {dock && <DockLinks tripId={trip.id} toLoad={toLoad} toUnload={toUnload} />}
             <button
               type="button"
-              className={PRIMARY}
+              className={dock ? SECONDARY : PRIMARY}
               disabled={busy}
               aria-busy={busy || undefined}
               onClick={() =>
                 next.kind === 'depart'
-                  ? setAsking(true)
+                  ? // Con lo último: otra persona puede estar cargando ahora mismo.
+                    void load()
+                      .catch(() => undefined)
+                      .then(() => setAsking(true))
                   : void run(
                       () => boardingApi.arrive(trip.id, next.stop.seq),
                       `Llegada a ${next.stop.name} registrada.`,
@@ -318,12 +352,22 @@ function DepartureTrip({
                 : `Registrar la llegada a ${next.stop.name}`}
             </button>
           </div>
-          {next.kind === 'depart' && (
+          {next.kind === 'depart' && parcels && (
             <p className="text-sm text-ink-muted">
               Al registrar la salida, las cargas listas salen con el viaje y sus encomiendas pasan a «En
               camino».
             </p>
           )}
+          {next.kind === 'depart' && out && out.left.length > 0 && (
+            <p className="text-sm text-ink-muted">
+              Lo que no esté cargado al salir pierde su lugar y su pedido vuelve a esperar viaje.
+            </p>
+          )}
+        </div>
+      )}
+      {!next && dock && (
+        <div className="flex flex-wrap gap-3">
+          <DockLinks tripId={trip.id} toLoad={toLoad} toUnload={toUnload} />
         </div>
       )}
 
@@ -341,7 +385,7 @@ function DepartureTrip({
           <div id="ask-depart-d" className="flex flex-col gap-3">
             <p className="text-[0.9375rem]">
               Hora: ahora.{' '}
-              {goes === null ? (
+              {!parcels ? null : goes === null ? (
                 'Las cargas listas que suben aquí salen con el viaje.'
               ) : goes.ready.length === 0 ? (
                 'No sale ninguna carga desde aquí.'
@@ -351,7 +395,35 @@ function DepartureTrip({
                   {packagesText(goes.packages)}.
                 </>
               )}
+              {out && (
+                <>
+                  {parcels && ' '}
+                  {out.going.length === 0 ? (
+                    'No sale ningún pedido de carga desde aquí.'
+                  ) : (
+                    <>
+                      {out.going.length === 1 ? 'Sale ' : 'Salen '}
+                      <strong>
+                        {renglones(out.going.length)} {out.going.length === 1 ? 'cargado' : 'cargados'}
+                      </strong>
+                      : {linesKilos(out.going)}.
+                    </>
+                  )}
+                </>
+              )}
             </p>
+            {out && out.left.length > 0 && (
+              <div className="flex flex-col gap-1 rounded-lg bg-warning-surface px-3 py-2.5 text-sm text-warning">
+                {out.unloaded.length > 0 && <p>Sin cargar: {namesOf(out.unloaded)}.</p>}
+                {out.pending.length > 0 && <p>Sin aprobar: {namesOf(out.pending)}.</p>}
+                <p>
+                  {out.left.length === 1
+                    ? 'Pierde su lugar y su pedido vuelve a esperar viaje.'
+                    : 'Pierden su lugar y sus pedidos vuelven a esperar viaje.'}{' '}
+                  Deshacer la salida no se lo devuelve.
+                </p>
+              </div>
+            )}
             {goes && goes.loading.length > 0 && (
               <p className="rounded-lg bg-warning-surface px-3 py-2.5 text-sm text-warning">
                 {goes.loading.map((t) => t.label).join(', ')}{' '}
@@ -376,7 +448,7 @@ function DepartureTrip({
                 )
               }
             >
-              Registrar salida
+              {leaveButton(out?.left.length ?? 0)}
             </button>
             <button type="button" className={SECONDARY} onClick={() => setAsking(false)}>
               Volver
@@ -390,6 +462,8 @@ function DepartureTrip({
           key={`${last.kind}-${last.stop.seq}-${last.at}`}
           what={`${last.kind === 'departure' ? 'la salida de' : 'la llegada a'} ${last.stop.name}`}
           departure={last.kind === 'departure'}
+          parcels={parcels}
+          freight={freight}
           busy={busy}
           onRevert={(reason) =>
             run(
@@ -400,9 +474,19 @@ function DepartureTrip({
         />
       )}
 
-      {cargo && (
+      {freight && (
         <>
-          <h3 className="pt-2 text-[0.9375rem] font-bold">Carga del viaje</h3>
+          <h3 className="pt-2 text-[0.9375rem] font-bold">Pedidos de carga</h3>
+          {orders ? <TripCargoTables cargo={orders} /> : <Loading what="los pedidos de carga" />}
+          {orders && can('cargo.manifest') && <CargoManifests cargo={orders} />}
+        </>
+      )}
+
+      {parcels && (
+        <>
+          <h3 className="pt-2 text-[0.9375rem] font-bold">
+            {freight ? 'Encomiendas del viaje' : 'Carga del viaje'}
+          </h3>
           {!transfers ? (
             <Loading what="la carga" />
           ) : transfers.length === 0 ? (
@@ -493,15 +577,37 @@ const EVENT: Record<BoardingView['timeEvents'][number]['event'], string> = {
   ARRIVAL_REVERTED: 'Se deshizo la llegada a',
 };
 
+/** Al celular del muelle, a lo que toca ahora (Fase 10.5c). */
+function DockLinks({ tripId, toLoad, toUnload }: { tripId: string; toLoad: boolean; toUnload: boolean }) {
+  return (
+    <>
+      {toUnload && (
+        <Link href={loadHref(tripId, 'descargar')} className={PRIMARY}>
+          Descargar con el celular
+        </Link>
+      )}
+      {toLoad && (
+        <Link href={loadHref(tripId)} className={toUnload ? SECONDARY : PRIMARY}>
+          Cargar con el celular
+        </Link>
+      )}
+    </>
+  );
+}
+
 /** Deshacer la última hora (P19, `boarding.correct`): plegado, con su motivo. */
 function RevertForm({
   what,
   departure,
+  parcels,
+  freight,
   busy,
   onRevert,
 }: {
   what: string;
   departure: boolean;
+  parcels: boolean;
+  freight: boolean;
   busy: boolean;
   onRevert: (reason: string) => Promise<void>;
 }) {
@@ -533,7 +639,12 @@ function RevertForm({
       </h3>
       <p className="text-[0.9375rem]">
         Es para una hora registrada por error.
-        {departure && ' Las cargas que salieron vuelven a «Listo» y sus encomiendas al almacén.'}
+        {departure &&
+          (parcels || !freight) &&
+          ' Las cargas que salieron vuelven a «Listo» y sus encomiendas al almacén.'}
+        {departure &&
+          freight &&
+          ' Los pedidos que salieron vuelven a «Cargado»; los que perdieron su lugar no lo recuperan.'}
       </p>
       <Input
         label="Motivo (obligatorio)"

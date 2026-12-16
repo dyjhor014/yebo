@@ -867,6 +867,29 @@ describe('Fase 10.3a · carga, descarga y seguimiento de la carga', () => {
     expect(body.stops[0]?.load[0]?.orderLabel).toMatch(/^YC-[A-Z0-9]{5}-[A-Z0-9]{5}$/);
     void short;
     void later;
+    // 10.5c: lo que la pantalla del muelle necesita sin abrir cada pedido.
+    expect([body.trip.code, body.trip.status, body.vehiclePhotos]).toEqual([t.code, 'OPEN_FOR_SALE', 0]);
+    expect(body.trip.vehicleCode).toMatch(/^MN-/);
+    expect(body.stops[0]?.load.find((x) => x.plate === 'PPP-001')).toMatchObject({
+      vehicle: { brand: 'Volvo', model: 'FH', color: 'Blanco' },
+      totalWeightKg: '18000.000',
+      zoneName: 'Cubierta de vehículos',
+      photoIds: [],
+    });
+    // Dos camiones en cada tramo: el segundo espacio se usa dos veces, en tramos distintos.
+    expect(body.zones).toEqual([
+      {
+        code: 'VEHICULOS',
+        name: 'Cubierta de vehículos',
+        capacityKg: 60000,
+        usedKg: 36000,
+        tightest: { from: 'Pucallpa', to: 'Contamana' },
+      },
+    ]);
+    const empty = await openTrip();
+    expect(TripCargoSchema.parse(ok(await as(a, 'get', `/api/v1/cargo-trips/${empty.id}`))).zones).toEqual(
+      [],
+    );
     expectError(await as(a, 'get', `/api/v1/cargo-trips/${randomUUID()}`), 404, 'NOT_FOUND');
   });
 

@@ -3,6 +3,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalScroll } from '../support/a11y';
 import { CAPTURAS, capture } from '../support/capture';
 import { E2E, hostUrl } from '../support/env';
+import { renewSession } from '../support/session';
 import { followHttpRedirects } from '../support/tenant-login';
 
 /**
@@ -23,6 +24,7 @@ const SUPERVISION = '.auth/encomiendas-supervision.json';
 /** `browser.newContext` toma las opciones de `test.use`: sin sesión, se dice. */
 const NO_SESSION = { cookies: [], origins: [] };
 const url = (path: string) => hostUrl(HOST, path);
+renewSession(hostUrl(HOST, ''), '.auth/encomiendas.json');
 const card = (page: Page) => page.getByRole('region', { name: /^YE-/ });
 /** PNG de 8×8: la foto que el equipo reduce y sube. */
 const PNG = Buffer.from(
