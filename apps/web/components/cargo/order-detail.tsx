@@ -1,7 +1,8 @@
 'use client';
 
 import type { CargoDesk, CargoOrder, CargoTracking, ShipmentParty } from '@yebo/contracts';
-import { Alert, DANGER_LINK, SECONDARY, Success } from '@yebo/ui/form';
+import { Alert, DANGER_LINK, PRIMARY, SECONDARY, Success } from '@yebo/ui/form';
+import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CARD, CARD_TITLE, Chip, DANGER_BUTTON, Empty, Loading } from '@/components/panel/kit';
 import { usePanel } from '@/components/panel/panel-session';
@@ -33,12 +34,14 @@ import {
   QuotePanel,
   RefundPanel,
   RejectQuotePanel,
+  ReleasePanel,
   RevokePanel,
 } from './order-actions';
 
 type Action =
   | { kind: 'quote' | 'reject' | 'authorize' | 'cancel' | 'refund' }
   | { kind: 'revoke'; authorizationId: string }
+  | { kind: 'release'; assignmentId: string }
   | null;
 type Data = { order: CargoOrder; tracking: CargoTracking; desk: CargoDesk };
 
@@ -120,6 +123,8 @@ export function OrderDetail({ id, onChanged }: { id: string; onChanged: () => vo
             <AuthorizePanel o={data.order} {...panel} />
           ) : action.kind === 'revoke' ? (
             <RevokePanel o={data.order} authorizationId={action.authorizationId} {...panel} />
+          ) : action.kind === 'release' ? (
+            <ReleasePanel o={data.order} assignmentId={action.assignmentId} {...panel} />
           ) : action.kind === 'cancel' ? (
             <CancelPanel o={data.order} {...panel} />
           ) : (
@@ -184,7 +189,7 @@ function Sheet({
         </p>
       )}
       <NextStep o={o} desk={desk} onStart={onStart} onDone={onDone} />
-      {contracted && open && <Placements o={o} />}
+      {contracted && open && <Placements o={o} onStart={onStart} />}
       <h3 className={H3}>Renglones</h3>
       <ul aria-label="Renglones" className="flex flex-col">
         {o.lines.map((l) => (
@@ -356,8 +361,9 @@ function PrintQuote({ o, version }: { o: CargoOrder; version: number }) {
   );
 }
 
-/** El viaje de cada renglón. Asignar llega con la 10.5b. */
-function Placements({ o }: { o: CargoOrder }) {
+/** El viaje de cada renglón, con su paso: asignarlo o liberarlo (10.5b). */
+function Placements({ o, onStart }: { o: CargoOrder; onStart: (a: Action) => void }) {
+  const { can } = usePanel();
   const rows = placements(o);
   return (
     <>
@@ -383,17 +389,35 @@ function Placements({ o }: { o: CargoOrder }) {
                     : 'Sin viaje'}
                 </span>
               </span>
-              {a?.unloadedAt ? (
-                <Chip tone="ok">Descargado</Chip>
-              ) : a?.loadedAt ? (
-                <Chip tone="ok">Cargado</Chip>
-              ) : (
-                <Chip tone={status?.tone ?? 'warn'}>{status?.label ?? 'Falta'}</Chip>
-              )}
+              <span className="flex shrink-0 flex-col items-end gap-1">
+                {a?.unloadedAt ? (
+                  <Chip tone="ok">Descargado</Chip>
+                ) : a?.loadedAt ? (
+                  <Chip tone="ok">Cargado</Chip>
+                ) : (
+                  <Chip tone={status?.tone ?? 'warn'}>{status?.label ?? 'Falta'}</Chip>
+                )}
+                {a && !a.loadedAt && can('cargo.assign') && (
+                  <button
+                    type="button"
+                    className={DANGER_LINK}
+                    onClick={() => onStart({ kind: 'release', assignmentId: a.id })}
+                  >
+                    Liberar<span className="sr-only"> {lineName(line)}</span>
+                  </button>
+                )}
+              </span>
             </li>
           );
         })}
       </ul>
+      {can('cargo.assign') &&
+        (o.status === 'CONTRACTED' || o.status === 'SCHEDULED') &&
+        rows.some((r) => r.assignment === null) && (
+          <Link href={`/panel/pedidos/asignar?pedido=${o.id}`} className={`${PRIMARY} self-start`}>
+            Asignar a un viaje
+          </Link>
+        )}
       {o.assignments.some((a) => !isActive(a)) && (
         <p className="text-sm text-ink-muted">
           Antes:{' '}

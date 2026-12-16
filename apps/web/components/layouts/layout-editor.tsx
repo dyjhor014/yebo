@@ -27,7 +27,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { CARD, CARD_TITLE, fmtNumber } from '@/components/panel/kit';
+import { CARD, CARD_TITLE, Check, fmtNumber } from '@/components/panel/kit';
 import {
   NEW_ZONE_KINDS,
   addBed,
@@ -45,7 +45,9 @@ import {
   removeDeck,
   removeElement,
   reshapeZone,
+  hasConstraints,
   setZoneCapacity,
+  setZoneConstraint,
   updateElement,
   updateZone,
   type NewZoneKind,
@@ -80,6 +82,12 @@ const DIM_LABEL: Record<CapacityDimension, string> = {
   VOLUME_M3: 'Volumen (m³)',
   LINEAR_M: 'Metros lineales',
 };
+const LIMITS = [
+  { key: 'maxLengthM', label: 'Largo máximo (m)', max: 40 },
+  { key: 'maxWidthM', label: 'Ancho máximo (m)', max: 10 },
+  { key: 'maxHeightM', label: 'Alto máximo (m)', max: 10 },
+  { key: 'maxUnitKg', label: 'Peso máximo por unidad (kg)', max: 200_000 },
+] as const;
 const SERVICE_NAME = {
   PASSENGER: 'Pasajeros',
   PARCEL: 'Encomiendas',
@@ -1112,6 +1120,44 @@ function ZoneProps({
               }
             />
           ))}
+        </fieldset>
+      )}
+      {zone.kind === 'TRUCK_BED' && (
+        <p className="text-[0.8125rem] leading-[1.125rem] text-ink-muted">
+          Las personas y la carga comparten los mismos kilos. Cada pasaje ocupa una persona y el peso por
+          persona de Ajustes de venta.
+        </p>
+      )}
+      {hasConstraints(zone.kind) && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm font-medium">Límites de la carga (opcional)</legend>
+          {LIMITS.map(({ key, label, max }) => (
+            <NumberInput
+              key={key}
+              inline
+              decimal
+              label={label}
+              value={zone.constraints?.[key] ?? null}
+              min={0}
+              max={max}
+              onCommit={(v) =>
+                commit(
+                  setZoneConstraint(doc, zone.code, { [key]: v }),
+                  `${zone.name}: ${label.toLowerCase()} ${v ?? 'sin máximo'}`,
+                )
+              }
+            />
+          ))}
+          <Check
+            label="Pedir la aprobación de otra persona para la carga"
+            checked={zone.constraints?.manualApproval ?? false}
+            onChange={(manualApproval) =>
+              commit(
+                setZoneConstraint(doc, zone.code, { manualApproval }),
+                `${zone.name}: ${manualApproval ? 'pide' : 'ya no pide'} aprobación`,
+              )
+            }
+          />
         </fieldset>
       )}
       <fieldset className="flex flex-col gap-2">

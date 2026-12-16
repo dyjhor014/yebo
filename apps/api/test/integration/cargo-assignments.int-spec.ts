@@ -10,6 +10,7 @@ import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import {
+  CargoApprovalsResponseSchema,
   CargoDeskBoardSchema,
   CargoDeskSchema,
   CargoDeskTripsResponseSchema,
@@ -1251,6 +1252,20 @@ describe('Fase 10.2b · asignación de la carga a un viaje', () => {
         ['LINEAR_M', 40, 30.5],
       ],
     ]);
+    expect(full.zones[0]?.pools[0]?.tightest).toEqual({ from: 'Contamana', to: 'Iquitos' });
+    // La lista dice lo mismo de cada zona, sin abrir el viaje (10.5b).
+    const space = async (from: string, to: string) =>
+      (await trips(from, to)).find((x) => x.id === t.id)?.space.map((z) => [z.code, z.slots, z.weight]);
+    expect(await space(branch.pcl, branch.iqt)).toEqual([
+      ['BODEGA', null, { free: 5000, capacity: 5000 }],
+      ['MAQUINARIA', null, { free: 50000, capacity: 50000 }],
+      ['VEHICULOS', { free: 5, total: 6 }, { free: 42000, capacity: 60000 }],
+    ]);
+    expect((await space(branch.pcl, branch.con))?.[2]).toEqual([
+      'VEHICULOS',
+      { free: 6, total: 6 },
+      { free: 60000, capacity: 60000 },
+    ]);
     expect(view(await board(branch.pcl, branch.con))).toEqual([
       [],
       [
@@ -1280,6 +1295,56 @@ describe('Fase 10.2b · asignación de la carga a un viaje', () => {
     );
     const nobody = await member('sin-carga@asignaciones-a.pe', ['trips.manage']);
     expectError(await as(a, 'get', '/api/v1/cargo-desk', undefined, nobody), 403, 'FORBIDDEN');
+  });
+
+  it('por aprobar (10.5b): quién pidió, qué ocupa y cuánto queda; lo propio va marcado; solo para quien aprueba', async () => {
+    const list = async (userId?: string) =>
+      CargoApprovalsResponseSchema.parse(
+        ok(await as(a, 'get', '/api/v1/cargo-desk/approvals', undefined, userId)),
+      );
+    const before = (await list()).total;
+    const t = await openTrip();
+    const o = await contracted([truck('APR-001'), excavator()]);
+    ok(await assign(o.id, t, [slot(1, 'VEHICULOS', 'V1'), slot(2, 'MAQUINARIA')]));
+    const approver = await member('aprueba-lista@asignaciones-a.pe', ['cargo.assignment.approve']);
+
+    const own = await list();
+    expect(own.total).toBe(before + 1);
+    // El camión no espera a nadie.
+    const mine = own.approvals.filter((x) => x.order.id === o.id);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({
+      order: { label: o.label, senderName: 'Rosa Pinedo', specialConditions: null },
+      item: { seq: 2, kind: 'HEAVY_MACHINERY', quantity: 1, unitWeightKg: '22000.000', plate: null },
+      requestedBy: { name: 'Gerencia General', mine: true },
+      trip: {
+        id: t.id,
+        code: t.code,
+        vehicleCode: 'MN-01',
+        originName: 'Pucallpa',
+        destinationName: 'Iquitos',
+      },
+      zoneName: 'Maquinaria',
+      slotCodes: [],
+      pools: [
+        { dimension: 'WEIGHT_KG', capacity: 50000, used: 22000, own: 22000 },
+        { dimension: 'LINEAR_M', capacity: 30, used: 9.8, own: 9.8 },
+      ],
+    });
+    const departures = own.approvals.map((x) => x.trip.departureAt);
+    expect(departures).toEqual([...departures].sort());
+    // Ni documentos ni teléfonos.
+    expect(JSON.stringify(own)).not.toMatch(/45678912|987654321/);
+
+    const theirs = (await list(approver)).approvals.find((x) => x.order.id === o.id);
+    expect(theirs?.requestedBy).toEqual({ name: 'Gerencia General', mine: false });
+    ok(await act(o.id, theirs?.id as string, 'approve', approver));
+    expect((await list(approver)).approvals.some((x) => x.order.id === o.id)).toBe(false);
+
+    expectError(await as(a, 'get', '/api/v1/cargo-desk/approvals', undefined, reader), 403, 'FORBIDDEN');
+    expect(
+      CargoApprovalsResponseSchema.parse(ok(await as(b, 'get', '/api/v1/cargo-desk/approvals'))),
+    ).toEqual({ approvals: [], total: 0 });
   });
 
   it('reglas de la base: ocupa lo suyo, no se borra, solo cambia su estado, cuatro ojos, una activa por renglón, programado', async () => {

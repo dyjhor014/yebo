@@ -5,7 +5,7 @@ import { ScrollRegion } from '@yebo/ui/form';
 import type { PlaceDraft, SlotOffer, ZoneOffer } from '@/lib/cargo-draft';
 import { meters } from '@/lib/cargo-format';
 
-const NAME = { free: 'Libre', busy: 'Ocupado', small: 'No cabe' } as const;
+const NAME = { free: 'Libre', busy: 'Ocupado', small: 'No cabe', taken: 'Otro renglón' } as const;
 const EDGES = { RIVER: ['Proa', 'Popa'], LAND: ['Frente', 'Atrás'] } as const;
 
 /** Dónde va un renglón (Fase 10.5a, maqueta aprobada): los espacios en su sitio del plano, o la zona sin espacios. */
@@ -29,11 +29,11 @@ export function ZonePlan({
           <section key={o.zone.code} aria-label={o.zone.name} className="flex flex-col gap-2">
             <h3 className="text-[0.9375rem] font-bold">{o.zone.name}</h3>
             {o.slots.length > 0 ? (
-              <Slots
+              <SlotPlan
                 offer={o}
-                edges={EDGES[modality]}
-                picked={here ? picked.slotCode : null}
-                onPick={onPick}
+                modality={modality}
+                picked={here && picked.slotCode ? [picked.slotCode] : []}
+                onPick={(slotCode) => onPick({ zoneCode: o.zone.code, slotCode })}
               />
             ) : (
               o.reason === null && (
@@ -68,17 +68,19 @@ export function ZonePlan({
 /** Columnas y filas del plano, por orden: la posición se reconoce sin dibujar la cubierta a escala. */
 const order = (values: number[]) => [...new Set(values)].sort((a, b) => a - b);
 
-function Slots({
+/** Los espacios de una zona, cada uno con su estado en palabras. */
+export function SlotPlan({
   offer,
-  edges,
+  modality,
   picked,
   onPick,
 }: {
   offer: ZoneOffer;
-  edges: readonly [string, string];
-  picked: string | null;
-  onPick: (place: PlaceDraft) => void;
+  modality: CargoDeskBoard['modality'];
+  picked: readonly string[];
+  onPick: (slotCode: string) => void;
 }) {
+  const edges = EDGES[modality];
   const cols = order(offer.slots.map((s) => s.slot.x));
   const rows = order(offer.slots.map((s) => s.slot.y));
   const slots = [...offer.slots].sort((a, b) => a.slot.y - b.slot.y || a.slot.x - b.slot.x);
@@ -98,7 +100,7 @@ function Slots({
           style={{ gridTemplateColumns: `repeat(${cols.length}, minmax(5.5rem, 1fr))` }}
         >
           {slots.map((s) => {
-            const on = s.slot.code === picked;
+            const on = picked.includes(s.slot.code);
             const state = on ? 'Elegido' : NAME[s.state];
             return (
               <li
@@ -109,11 +111,13 @@ function Slots({
                   type="button"
                   aria-pressed={on}
                   disabled={!on && (s.state !== 'free' || offer.reason !== null)}
-                  onClick={() => onPick({ zoneCode: offer.zone.code, slotCode: s.slot.code })}
+                  onClick={() => onPick(s.slot.code)}
                   className={`flex min-h-16 w-full flex-col items-center justify-center rounded-[var(--radius-control)] px-2 text-sm ${look(s, on)}`}
                 >
                   <span className="sr-only">Espacio </span>
-                  <strong className={`text-base ${s.state === 'busy' && !on ? 'line-through' : ''}`}>
+                  <strong
+                    className={`text-base ${(s.state === 'busy' || s.state === 'taken') && !on ? 'line-through' : ''}`}
+                  >
                     {s.slot.code}
                   </strong>{' '}
                   {state}

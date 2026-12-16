@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { CargoSettingsSchema } from './cargo';
+import { CargoDimensionsSchema, CargoSettingsSchema } from './cargo';
+import { CargoItemKindSchema } from './cargo-kinds';
 import { ModalitySchema } from './fleet';
 import {
   CapacityDimensionSchema,
@@ -77,7 +78,24 @@ export const CargoDeskTripSchema = z.object({
   arrivalAt: z.string().nullable(),
 });
 export type CargoDeskTrip = z.infer<typeof CargoDeskTripSchema>;
-export const CargoDeskTripsResponseSchema = z.object({ trips: z.array(CargoDeskTripSchema) });
+/** En la lista, con lo que queda libre en todo el tramo: espacios y kilos de cada zona que lleva carga o vehículos. */
+export const CargoDeskTripOfferSchema = CargoDeskTripSchema.extend({
+  space: z.array(
+    z.object({
+      code: z.string(),
+      name: z.string(),
+      kind: ZoneKindSchema,
+      service: z.string(),
+      slots: z.object({ free: z.number().int(), total: z.number().int() }).nullable(),
+      weight: z.object({ free: z.number(), capacity: z.number() }).nullable(),
+    }),
+  ),
+});
+export type CargoDeskTripOffer = z.infer<typeof CargoDeskTripOfferSchema>;
+export const CargoDeskTripsResponseSchema = z.object({ trips: z.array(CargoDeskTripOfferSchema) });
+
+/** El tramo más lleno entre el origen y el destino: de qué parada a cuál. */
+export const CargoSegmentSchema = z.object({ from: z.string(), to: z.string() });
 
 /** Una zona que puede llevar carga o vehículos, con lo libre en TODO el tramo. Las medidas del plano, en celdas. */
 export const CargoDeskZoneSchema = z.object({
@@ -96,7 +114,14 @@ export const CargoDeskZoneSchema = z.object({
       free: z.boolean(),
     }),
   ),
-  pools: z.array(z.object({ dimension: CapacityDimensionSchema, capacity: z.number(), free: z.number() })),
+  pools: z.array(
+    z.object({
+      dimension: CapacityDimensionSchema,
+      capacity: z.number(),
+      free: z.number(),
+      tightest: CargoSegmentSchema,
+    }),
+  ),
 });
 export type CargoDeskZone = z.infer<typeof CargoDeskZoneSchema>;
 
@@ -123,3 +148,58 @@ export const deskFitSlot = (slot: CargoDeskZone['slots'][number], cellCm: number
   code: slot.code,
   ...slotSize(slot, cellCm),
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fase 10.5b · Por aprobar
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Una asignación que espera la decisión de otra persona (F10-Q11), con lo necesario para decidir. */
+export const CargoApprovalSchema = z.object({
+  id: z.string(),
+  order: z.object({
+    id: z.string(),
+    label: z.string(),
+    senderName: z.string(),
+    specialConditions: z.string().nullable(),
+  }),
+  item: z.object({
+    seq: z.number().int(),
+    kind: CargoItemKindSchema,
+    description: z.string(),
+    quantity: z.number().int(),
+    unitWeightKg: z.string(),
+    dimensions: CargoDimensionsSchema.nullable(),
+    plate: z.string().nullable(),
+  }),
+  /** `mine`: la pidió quien consulta, y no puede decidirla. Sin nombre si la persona ya no está en la empresa. */
+  requestedBy: z.object({ name: z.string().nullable(), mine: z.boolean() }),
+  requestedAt: z.string(),
+  trip: z.object({
+    id: z.string(),
+    code: z.string(),
+    vehicleCode: z.string().nullable(),
+    departureAt: z.string().nullable(),
+    originName: z.string(),
+    destinationName: z.string(),
+  }),
+  zoneName: z.string(),
+  slotCodes: z.array(z.string()),
+  /** Los cupos de su zona en el tramo más lleno. `used` ya incluye `own`, lo que ocupa este renglón. */
+  pools: z.array(
+    z.object({
+      dimension: CapacityDimensionSchema,
+      capacity: z.number(),
+      used: z.number(),
+      own: z.number(),
+      tightest: CargoSegmentSchema,
+    }),
+  ),
+});
+export type CargoApproval = z.infer<typeof CargoApprovalSchema>;
+export const CARGO_APPROVALS_LIMIT = 50;
+export const CargoApprovalsResponseSchema = z.object({
+  approvals: z.array(CargoApprovalSchema),
+  /** Cuántas esperan en total (la lista muestra las más próximas a salir). */
+  total: z.number().int(),
+});
+export type CargoApprovalsResponse = z.infer<typeof CargoApprovalsResponseSchema>;

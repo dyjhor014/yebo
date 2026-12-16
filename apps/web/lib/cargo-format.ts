@@ -43,7 +43,7 @@ export const VIA_NAME: Record<QuoteAcceptanceVia, string> = {
 };
 
 const NBSP = '\u00a0';
-const groups = (v: string) => v.replace(/\B(?=(\d{3})+(?!\d))/g, NBSP);
+export const groups = (v: string) => v.replace(/\B(?=(\d{3})+(?!\d))/g, NBSP);
 /** «2676.00» → «S/ 2 676.00». */
 export function money(amount: string): string {
   const c = cents(amount);

@@ -33,7 +33,7 @@ import {
 } from '@/components/parcels/parcel-fields';
 import { Group, Panel, Reason, problem } from '@/components/parcels/shipment-actions';
 import { faresFor } from '@/lib/cargo-draft';
-import { VIA_NAME, isActive, money, pricingRows, signed } from '@/lib/cargo-format';
+import { VIA_NAME, isActive, lineName, money, pricingRows, signed } from '@/lib/cargo-format';
 import { cargoApi } from '@/lib/panel-api';
 import { plain } from '@/lib/rate-draft';
 import { cents, paymentInput, type PaymentDraft } from '@/lib/sale-draft';
@@ -618,6 +618,42 @@ export function RefundPanel({ o, onBack, onDone }: Props) {
           dinero se entrega por fuera hasta que exista la caja.
         </p>
       )}
+    </Panel>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Liberar el lugar de un renglón (10.5b)
+// ---------------------------------------------------------------------------------------------------------------
+
+export function ReleasePanel({ o, assignmentId, onBack, onDone }: Props & { assignmentId: string }) {
+  const [reason, setReason] = useState('');
+  const a = o.assignments.find((x) => x.id === assignmentId);
+  const line = o.lines.find((l) => l.seq === a?.itemSeq);
+  if (!a || !line) return null;
+  const name = lineName(line);
+  const place = a.slotCodes.length > 0 ? a.slotCodes.join(', ') : a.fit.zone.name;
+  return (
+    <Panel
+      title={`Liberar ${name}`}
+      onBack={onBack}
+      submitLabel={`Liberar ${place}`}
+      danger
+      onSubmit={async () => {
+        const parsed = ReasonRequestSchema.safeParse({ reason });
+        if (!parsed.success) return problem(parsed.error.issues[0]);
+        await onDone(
+          await cargoApi.release(o.id, a.id, parsed.data.reason),
+          `${name} quedó sin viaje. Su lugar en ${a.trip.code} está libre.`,
+        );
+        return null;
+      }}
+    >
+      <p className="text-sm">
+        Deja {a.slotCodes.length > 0 ? `${a.fit.zone.name}, ${place},` : `su lugar en ${place}`} para otro
+        pedido. El pedido vuelve a «Contratado» y hay que darle otro viaje.
+      </p>
+      <Reason value={reason} onChange={setReason} />
     </Panel>
   );
 }

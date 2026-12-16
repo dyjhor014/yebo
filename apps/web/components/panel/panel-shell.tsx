@@ -35,7 +35,8 @@ type Section = {
     | 'transfer'
     | 'deliver'
     | 'exception'
-    | 'order';
+    | 'order'
+    | 'approve';
   /** Grupo del carril (maquetas 7.5, 8.6, 9.6 y 10.5): la venta, las encomiendas, la carga, la operación diaria y la configuración de la empresa. */
   group: 'sales' | 'parcels' | 'cargo' | 'ops' | 'config';
 };
@@ -217,6 +218,14 @@ export const SECTIONS: readonly Section[] = [
     group: 'cargo',
   },
   {
+    href: '/panel/por-aprobar',
+    label: 'Por aprobar',
+    permission: 'cargo.assignment.approve',
+    module: CARGO_MODULES,
+    icon: 'approve',
+    group: 'cargo',
+  },
+  {
     href: '/panel/ajustes-carga',
     label: 'Ajustes de carga',
     permission: 'cargo.configure',
@@ -329,6 +338,12 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
   ),
   // Nuevo pedido de carga.
   order: <path d="M12 5v14M5 12h14" />,
+  approve: (
+    <>
+      <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" />
+      <path d="M8.5 12l2.5 2.5 4.5-5" />
+    </>
+  ),
   receive: (
     <>
       <path d="M3 8l9-5 9 5v8l-9 5-9-5z" />

@@ -18,6 +18,7 @@ import {
   type CargoVehicleFare,
   type CreateCargoOrderRequest,
   type FitItem,
+  type FitResult,
   type QuickCargoSaleRequest,
 } from '@yebo/contracts';
 import { lower } from './cargo-format';
@@ -306,7 +307,8 @@ export function fitItem(i: ItemDraft, seq = 1): FitItem | null {
 
 export type SlotOffer = {
   slot: CargoDeskZone['slots'][number];
-  state: 'free' | 'busy' | 'small';
+  /** `taken`: lo tomó otro renglón del mismo pedido. */
+  state: 'free' | 'busy' | 'small' | 'taken';
   size: { lengthCm: number; widthCm: number };
 };
 export type ZoneOffer = {
@@ -323,6 +325,22 @@ const LEFT = {
   PERSONS: (n: number) => `${n} personas`,
 } as const;
 
+/** Contra la zona sola, con espacios a la medida: si no cabe, el motivo es de la zona; si cabe, lo que ocupa. */
+export function fitZoneAlone(item: FitItem, zone: CargoDeskZone): FitResult {
+  const target = deskFitZone(zone);
+  return fitCargo(
+    item,
+    target,
+    target.hasSlots
+      ? Array.from({ length: item.quantity }, (_, n) => ({
+          code: `${n}`,
+          lengthCm: item.lengthCm ?? 0,
+          widthCm: item.widthCm ?? 0,
+        }))
+      : [],
+  );
+}
+
 /** Las zonas del viaje que reciben ese tipo, con lo que se puede elegir en cada una. La API vuelve a comprobarlo. */
 export function offers(board: CargoDeskBoard, item: FitItem, noApproval: boolean): ZoneOffer[] {
   return board.zones
@@ -331,21 +349,11 @@ export function offers(board: CargoDeskBoard, item: FitItem, noApproval: boolean
       const target = deskFitZone(zone);
       const slots = zone.slots.map((slot): SlotOffer => {
         const size = deskFitSlot(slot, board.cellCm);
-        const fits = fitCargo(item, target, [size]).ok;
+        // Cada unidad va en un espacio.
+        const fits = fitCargo({ ...item, quantity: 1 }, target, [size]).ok;
         return { slot, size, state: !slot.free ? 'busy' : fits ? 'free' : 'small' };
       });
-      // Contra la zona sola: un espacio a la medida, para saber si el motivo es de la zona.
-      const own = fitCargo(
-        item,
-        target,
-        target.hasSlots
-          ? Array.from({ length: item.quantity }, (_, n) => ({
-              code: `${n}`,
-              lengthCm: item.lengthCm ?? 0,
-              widthCm: item.widthCm ?? 0,
-            }))
-          : [],
-      );
+      const own = fitZoneAlone(item, zone);
       const reason = (): string | null => {
         if (noApproval && zone.constraints?.manualApproval)
           return 'Esta zona exige la aprobación de otra persona: registra un pedido y asígnalo.';
@@ -361,6 +369,9 @@ export function offers(board: CargoDeskBoard, item: FitItem, noApproval: boolean
           return slots.some((s) => s.state === 'small')
             ? 'No cabe en ninguno de los espacios libres.'
             : 'Todos los espacios están ocupados en ese tramo.';
+        const free = slots.filter((s) => s.state === 'free').length;
+        if (target.hasSlots && free < item.quantity)
+          return `Necesita ${item.quantity} espacios y solo ${free === 1 ? 'queda 1' : `quedan ${free}`} donde quepa.`;
         return null;
       };
       return { zone, reason: reason(), slots };

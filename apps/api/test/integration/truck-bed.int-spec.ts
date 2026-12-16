@@ -385,8 +385,8 @@ describe('Fase 10.4 · tolva compartida', () => {
       )?.used;
     return { persons: of('PERSONS'), kg: of('WEIGHT_KG') };
   };
-  /** Las plazas que el mostrador ofrece en la tolva. */
-  const offered = async (trip: Trip, leg: Leg = 'pcl-iqt') => {
+  /** La tolva como la ve el mostrador. */
+  const bedZone = async (trip: Trip, leg: Leg = 'pcl-iqt') => {
     const board = DeskBoardSchema.parse(
       ok(
         await as(
@@ -396,8 +396,11 @@ describe('Fase 10.4 · tolva compartida', () => {
         ),
       ),
     );
-    return board.zones.find((z) => z.code === 'TOLVA')?.pooled?.free;
+    expect(board.zones.find((z) => z.code === 'CABINA')?.bed).toBeNull();
+    return board.zones.find((z) => z.code === 'TOLVA');
   };
+  /** Las plazas que el mostrador ofrece en la tolva. */
+  const offered = async (trip: Trip, leg?: Leg) => (await bedZone(trip, leg))?.pooled?.free;
   let trips = 0;
   const openTrip = async (departure?: string, route = routeId): Promise<Trip> => {
     trips += 1;
@@ -611,6 +614,35 @@ describe('Fase 10.4 · tolva compartida', () => {
     expect(await offered(t)).toBe(3);
     expect((await book(t, 3)).status).toBe(201);
     expect(await used(t)).toEqual({ persons: [3, 3], kg: [500, 500] });
+    ok(await settings({ passengerWeightKg: '80.1' }));
+  });
+
+  it('el mostrador dice en qué se fueron los kilos, en el tramo con más peso (10.5b)', async () => {
+    ok(await settings({ passengerWeightKg: '80' }));
+    const trip = await openTrip();
+    expect((await bedZone(trip))?.bed).toEqual({
+      persons: { capacity: 6, free: 6 },
+      weight: { capacity: 500, free: 500 },
+      passengerKg: 80,
+      usedKg: { passengers: 0, cargo: 0, blocked: 0 },
+    });
+    ok(await book(trip, 2), 201);
+    ok(await ship('240.5', trip, 'pcl-con'));
+    expect(await bedZone(trip)).toMatchObject({
+      pooled: { free: 1 },
+      bed: {
+        persons: { capacity: 6, free: 4 },
+        weight: { capacity: 500, free: 99.5 },
+        usedKg: { passengers: 160, cargo: 240.5, blocked: 0 },
+      },
+    });
+    // En el segundo tramo la carga ya bajó.
+    expect((await bedZone(trip, 'con-iqt'))?.bed).toMatchObject({
+      weight: { free: 340 },
+      usedKg: { passengers: 160, cargo: 0 },
+    });
+    ok(await settings({ passengerWeightKg: null }));
+    expect((await bedZone(trip))?.bed?.passengerKg).toBeNull();
     ok(await settings({ passengerWeightKg: '80.1' }));
   });
 

@@ -2,10 +2,11 @@ import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   CargoDeskLegQuerySchema,
+  type CargoApprovalsResponse,
   type CargoDesk,
   type CargoDeskBoard,
   type CargoDeskLegQuery,
-  type CargoDeskTrip,
+  type CargoDeskTripOffer,
 } from '@yebo/contracts';
 import { AppError } from '../../../common/errors/app-error';
 import { Protected, RequiresModule } from '../../access/route-policy';
@@ -32,8 +33,15 @@ export class CargoDeskController {
     return this.service.desk();
   }
 
+  /** Lo que espera aprobación (10.5b): solo para quien puede decidir. */
+  @Get('approvals')
+  @Protected('cargo.assignment.approve', 'READ')
+  approvals(): Promise<CargoApprovalsResponse> {
+    return this.service.approvals();
+  }
+
   @Get('trips')
-  async trips(@Query() query: Record<string, unknown>): Promise<{ trips: CargoDeskTrip[] }> {
+  async trips(@Query() query: Record<string, unknown>): Promise<{ trips: CargoDeskTripOffer[] }> {
     return { trips: await this.service.trips(legOf(query)) };
   }
 

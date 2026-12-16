@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { expectAccessible, expectNoHorizontalScroll } from '../support/a11y';
 import { apiPost } from '../support/api';
 import { CAPTURAS, capture } from '../support/capture';
+import { CARGO, contractOrder, type Call } from '../support/cargo';
 import { limaDay } from '../support/db';
 import { E2E, hostUrl } from '../support/env';
 import { followHttpRedirects } from '../support/tenant-login';
@@ -14,6 +15,7 @@ import { followHttpRedirects } from '../support/tenant-login';
  *  - un pedido con un camión y una excavadora: registrar, cotizar (tarifa + metro lineal), cambiar el total con motivo,
  *    reemplazar la versión, aceptar, contratar, imprimir y anular con devolución;
  *  - venta rápida de un camión con su espacio, y el espacio que otra persona ocupa mientras se atiende;
+ *  - 10.5b: asignar a un viaje, el espacio que otra persona ocupa, aprobar y rechazar con otra persona, y liberar;
  *  - axe (WCAG 2.1 AA), teclado, modo oscuro y 390 px sin desplazamiento horizontal.
  */
 test.describe.configure({ mode: 'serial' });
@@ -110,8 +112,21 @@ const MOTONAVE = (() => {
   } as LayoutDocument;
 })();
 
-type Seed = { trip: string; route: string; channel: string; origin: string; destination: string };
+type Seed = {
+  trip: string;
+  later: { id: string; code: string };
+  route: string;
+  channel: string;
+  origin: string;
+  destination: string;
+};
 let seed: Seed;
+/** El pedido de las pruebas de asignar y aprobar (10.5b). */
+let assigned: { id: string; label: string };
+const callOf =
+  (page: Page): Call =>
+  (method, path, body, key) =>
+    tenantCall(page, method, path, body, key);
 
 async function asStaff<T>(browser: Browser, run: (page: Page) => Promise<T>): Promise<T> {
   const staff = await browser.newContext({
@@ -278,17 +293,23 @@ test('preparación: empresa solo de carga, con ruta, tarifas, motonave y viaje',
     validFrom: limaDay(),
     validTo: null,
   });
-  const trip = await post('trips', {
-    routeId: route.id,
-    departureLocal: `${limaDay(5)}T08:00`,
-    vehicleId: vehicle.id,
-    layout: null,
-    minPassengers: null,
-    confirmationDeadlineLocal: null,
-  });
-  await post(`trips/${trip.id}/open`);
+  const open = async (offset: number) => {
+    const trip = await post<{ id: string; code: string }>('trips', {
+      routeId: route.id,
+      departureLocal: `${limaDay(offset)}T08:00`,
+      vehicleId: vehicle.id,
+      layout: null,
+      minPassengers: null,
+      confirmationDeadlineLocal: null,
+    });
+    await post(`trips/${trip.id}/open`);
+    return trip;
+  };
+  const trip = await open(5);
+  const later = await open(12);
   seed = {
     trip: trip.id,
+    later: { id: later.id, code: later.code },
     route: route.id,
     channel: channels.find((c) => c.branchId === from.branch)?.id ?? '',
     origin: from.branch,
@@ -534,6 +555,176 @@ test.describe('con la sesión de la empresa', () => {
     await expect(page.getByText('No se encontró ningún pedido con esa búsqueda.')).toBeVisible();
   });
 
+  test('asignar: viaje, zona y espacio; si se lo ganan, avisa; la maquinaria espera aprobación', async ({
+    page,
+  }) => {
+    const call = callOf(page);
+    const order = await contractOrder(
+      call,
+      seed,
+      [CARGO.truck('ASG-001'), CARGO.excavator()],
+      'Con operador',
+    );
+    const rival = await contractOrder(call, seed, [CARGO.truck('RIV-001')]);
+    await page.goto(hostUrl(HOST, `/panel/pedidos?pedido=${order.id}`));
+    await sheet(page).getByRole('link', { name: 'Asignar a un viaje' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Asignar a un viaje' })).toBeVisible();
+    await expect(page.getByText(/Pucallpa → Iquitos · 40\s000\skg$/)).toBeVisible();
+    const trips = page.getByRole('list', { name: 'Viajes' }).getByRole('listitem');
+    await expect(trips).toHaveCount(2);
+    const trip = trips.filter({ hasText: seed.later.code });
+    await expect(trip).toContainText(/Cubierta de vehículos: 4 espacios y 60\s000\skg libres/);
+    await expect(trip).toContainText(/Maquinaria: 50\s000\skg libres/);
+    await trip.getByRole('button', { name: /^Elegir/ }).click();
+    await expect(trip.getByText('Elegido')).toBeVisible();
+
+    const truck = page.getByRole('group', { name: '1 · Camión ASG-001' });
+    const digger = page.getByRole('group', { name: '2 · Excavadora sobre orugas' });
+    const slot = (code: string) => truck.getByRole('button', { name: new RegExp(`^Espacio ${code}`) });
+    await expect(truck.getByLabel('Zona')).toHaveValue('VEHICULOS');
+    await expect(digger.getByLabel('Zona')).toHaveValue('MAQUINARIA');
+    await expect(digger.getByText(/pide la aprobación de otra persona/)).toBeVisible();
+    await expect(digger.getByRole('row', { name: /^Largo/ })).toContainText('12.00');
+    await expect(digger.getByRole('list', { name: 'Ocupación de Maquinaria' })).toContainText(
+      /Peso · Pucallpa → Iquitos\s*quedan 28\s000 de 50\s000\skg/,
+    );
+    // Falta el espacio.
+    await page.getByRole('button', { name: 'Asignar los 2 renglones' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'elige un espacio' })).toBeVisible();
+    await expect(slot('V4')).toBeDisabled();
+    await slot('V3').focus();
+    await page.keyboard.press('Enter');
+    await expect(slot('V3')).toHaveAttribute('aria-pressed', 'true');
+    await expect(truck.getByRole('row', { name: /^Largo/ })).toContainText('10.00');
+    await expectAccessible(page, 'asignar');
+    if (CAPTURAS) await capture(page, 'asignar');
+
+    // No cabe en la otra zona: lo dice y propone la que sí.
+    await digger.getByLabel('Zona').selectOption('Cubierta de vehículos');
+    await expect(digger.getByRole('status')).toContainText('mide 2.90 m de ancho y el máximo es 2.80 m');
+    await expect(digger.getByRole('row', { name: /^Ancho/ })).toContainText('No cabe');
+    // El espacio del otro renglón no se ofrece dos veces.
+    await expect(digger.getByRole('button', { name: 'Espacio V3 Otro renglón' })).toBeDisabled();
+    await expectAccessible(page, 'asignar, no cabe');
+    if (CAPTURAS) await capture(page, 'asignar-no-cabe');
+    await digger.getByRole('button', { name: 'Elegir Maquinaria' }).click();
+
+    // Otra persona ocupa V3 mientras tanto.
+    const won = await call<{ assignments: { id: string }[] }>(
+      'POST',
+      `cargo-orders/${rival.id}/assignments`,
+      {
+        tripId: seed.later.id,
+        items: [{ itemSeq: 1, zoneCode: 'VEHICULOS', slotCodes: ['V3'] }],
+      },
+    );
+    await page.getByRole('button', { name: 'Asignar los 2 renglones' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Alguien ocupó el espacio V3' })).toContainText(
+      'No se asignó ningún renglón.',
+    );
+    await expect(slot('V3')).toHaveAccessibleName('Espacio V3 Ocupado');
+    if (CAPTURAS) await capture(page, 'asignar-ocupado');
+    await slot('V2').click();
+    await page.getByRole('button', { name: 'Asignar los 2 renglones' }).click();
+    await expect(page.getByRole('heading', { level: 2, name: 'Viaje asignado' })).toBeFocused();
+    const list = page.getByRole('list', { name: 'Viaje de cada renglón' }).getByRole('listitem');
+    await expect(list.nth(0)).toContainText(/Cubierta de vehículos, V2.*Confirmado/);
+    await expect(list.nth(1)).toContainText(/lo aprueba otra persona.*Espera aprobación/);
+    await expect(page.getByText(/antes de que el viaje salga de Pucallpa, pierde su lugar/)).toBeVisible();
+    await expectAccessible(page, 'asignado');
+    if (CAPTURAS) await capture(page, 'asignado');
+    await call('POST', `cargo-orders/${rival.id}/assignments/${won.assignments[0]?.id}/release`, {
+      reason: 'Fin de la prueba',
+    });
+    await page.goto(hostUrl(HOST, `/panel/pedidos/asignar?pedido=${order.id}`));
+    await expect(page.getByText('Todos los renglones de este pedido ya tienen viaje.')).toBeVisible();
+
+    // Quien lo pidió lo ve, pero no lo decide.
+    await nav(page).getByRole('link', { name: 'Por aprobar', exact: true }).click();
+    const mine = page.getByRole('list', { name: 'Por aprobar' }).getByRole('listitem').first();
+    await expect(mine).toContainText('Lo pediste tú: lo tiene que aprobar otra persona.');
+    await expect(mine.getByRole('button')).toHaveCount(0);
+    assigned = order;
+  });
+
+  test('por aprobar: otra persona rechaza con motivo y luego aprueba; liberar el camión', async ({
+    page,
+    browser,
+  }) => {
+    const call = callOf(page);
+    const { roles } = await call<{ roles: { id: string; permissions: string[] }[] }>('GET', 'roles');
+    const { link } = await call<{ link: string }>('POST', 'invitations', {
+      email: `supervision@${SLUG}.pe`,
+      roleIds: [roles.find((r) => r.permissions.includes('cargo.assignment.approve'))?.id],
+    });
+    const ctx = await browser.newContext({
+      storageState: { cookies: [], origins: [] },
+      viewport: { width: 1440, height: 900 },
+    });
+    const boss = await ctx.newPage();
+    await boss.goto(hostUrl(E2E.hubHost, `/invitacion#${link.split('#')[1]}`));
+    await boss.getByLabel('Tu nombre completo').fill('Supervisión E2E');
+    await boss.getByLabel('Crea una contraseña').fill('rio-ucayali-tarde-2026');
+    await boss.getByLabel('Repite la contraseña').fill('rio-ucayali-tarde-2026');
+    await boss.getByRole('button', { name: 'Crear mi cuenta y aceptar' }).click();
+    await expect(boss.getByRole('heading', { name: 'Ya formas parte de Solo Carga' })).toBeVisible();
+    await followHttpRedirects(boss);
+    await boss.goto(hostUrl(HOST, '/panel'));
+    await boss.getByRole('link', { name: 'Iniciar sesión' }).click();
+    await expect(boss).toHaveURL(/\/panel\//);
+
+    await boss.goto(hostUrl(HOST, '/panel/por-aprobar'));
+    const row = boss.getByRole('listitem', { name: /^Excavadora sobre orugas/ });
+    await expect(row).toContainText(`${assigned.label} · Luis Ríos · pidió Gerencia E2E`);
+    await expect(row).toContainText('Con operador');
+    await expect(row).toContainText(/quedan 28\s000 de 50\s000\skg/);
+    await expectAccessible(boss, 'por aprobar');
+    if (CAPTURAS) await capture(boss, 'por-aprobar');
+    await row.getByRole('button', { name: 'Rechazar Excavadora sobre orugas' }).click();
+    await expect(row.getByLabel('Motivo')).toBeFocused();
+    await boss.keyboard.press('Escape');
+    await expect(row.getByRole('button', { name: 'Rechazar Excavadora sobre orugas' })).toBeFocused();
+    await boss.keyboard.press('Enter');
+    await row.getByLabel('Motivo').fill('La rampa está en reparación');
+    await expectAccessible(boss, 'por aprobar, rechazar');
+    if (CAPTURAS) await capture(boss, 'por-aprobar-rechazar');
+    await row.getByRole('button', { name: 'Rechazar', exact: true }).click();
+    await expect(boss.getByText('Excavadora sobre orugas: rechazado. Su lugar quedó libre.')).toBeVisible();
+    await expect(boss.getByText(/^No hay nada por aprobar\./)).toBeVisible();
+    await expectAccessible(boss, 'por aprobar, vacío');
+
+    // El pedido dice por qué, y se le puede dar viaje otra vez.
+    await page.goto(hostUrl(HOST, `/panel/pedidos?pedido=${assigned.id}`));
+    await expect(sheet(page).getByText(/rechazado \(La rampa está en reparación\)/)).toBeVisible();
+    await expect(sheet(page).getByRole('link', { name: 'Asignar a un viaje' })).toBeVisible();
+    const again = { tripId: seed.later.id, items: [{ itemSeq: 2, zoneCode: 'MAQUINARIA', slotCodes: [] }] };
+    await call('POST', `cargo-orders/${assigned.id}/assignments`, again);
+    await boss.reload();
+    await row.getByRole('button', { name: 'Aprobar Excavadora sobre orugas' }).click();
+    await expect(boss.getByText(/^Excavadora sobre orugas: aprobado\. Va en el viaje del /)).toBeVisible();
+    await ctx.close();
+
+    await page.reload();
+    const box = sheet(page);
+    await expect(box.getByText('Programado', { exact: true }).first()).toBeVisible();
+    await box.getByRole('button', { name: 'Liberar Camión ASG-001' }).click();
+    await expect(box.getByText(/Deja Cubierta de vehículos, V2, para otro pedido/)).toBeVisible();
+    await box.getByLabel('Motivo').fill('El remitente pidió viajar el sábado');
+    await expectAccessible(page, 'liberar');
+    if (CAPTURAS) await capture(page, 'liberar');
+    await box.getByRole('button', { name: 'Liberar V2' }).click();
+    await expect(box.getByText(/^Camión ASG-001 quedó sin viaje\./)).toBeVisible();
+    await expect(box.getByRole('link', { name: 'Asignar a un viaje' })).toBeVisible();
+    await expectAccessible(page, 'pedido con un renglón sin viaje');
+    if (CAPTURAS) await capture(page, 'ficha-viaje');
+    // Queda otra por aprobar para las pantallas en oscuro y en el celular.
+    const next = await contractOrder(call, seed, [CARGO.excavator()]);
+    await call('POST', `cargo-orders/${next.id}/assignments`, {
+      ...again,
+      items: [{ itemSeq: 1, zoneCode: 'MAQUINARIA', slotCodes: [] }],
+    });
+  });
+
   for (const [name, use] of [
     ['oscuro', { colorScheme: 'dark' as const, viewport: { width: 1440, height: 900 } }],
     ['390 px', { colorScheme: 'light' as const, viewport: { width: 390, height: 844 } }],
@@ -565,6 +756,13 @@ test.describe('con la sesión de la empresa', () => {
         await page.goto(hostUrl(HOST, href ?? ''));
         await expect(page.getByRole('article').first()).toBeVisible();
         await check('cotizacion');
+        await page.goto(hostUrl(HOST, `/panel/pedidos/asignar?pedido=${assigned.id}`));
+        await page.getByRole('button', { name: new RegExp(`^Elegir el viaje .*${seed.later.code}`) }).click();
+        await page.getByRole('button', { name: 'Espacio V1 Libre' }).click();
+        await check('asignar');
+        await page.goto(hostUrl(HOST, '/panel/por-aprobar'));
+        await expect(page.getByText(/^Lo pediste tú/)).toBeVisible();
+        await check('por aprobar');
         await page.goto(hostUrl(HOST, '/panel/ajustes-carga'));
         await expect(page.getByLabel(/^Días que vale/)).toHaveValue('7');
         await check('ajustes');

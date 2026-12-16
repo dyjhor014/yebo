@@ -13,6 +13,7 @@ import {
   removeElement,
   reshapeZone,
   setZoneCapacity,
+  setZoneConstraint,
   updateElement,
 } from './layout-editor';
 
@@ -144,6 +145,25 @@ describe('editor de planos (6.4c)', () => {
     ]);
   });
 
+  it('tolva: nace con personas y kilos; sus máximos y la aprobación se fijan y se quitan', () => {
+    const { doc } = addZone(emptyLayout('LAND', 50), 0, 'TRUCK_BED', 2);
+    const zone = () => doc.zones.at(-1)!;
+    expect(zone()).toMatchObject({ kind: 'TRUCK_BED', service: 'PASSENGER', constraints: null });
+    expect(zone().capacity.map((c) => c.dimension)).toEqual(['PERSONS', 'WEIGHT_KG']);
+    expect(validateLayout(doc).filter((i) => i.path.startsWith('zones'))).toEqual([]);
+    const limited = setZoneConstraint(doc, zone().code, { maxLengthM: 1.5 });
+    expect(limited.zones.at(-1)?.constraints).toEqual({
+      maxLengthM: 1.5,
+      maxWidthM: null,
+      maxHeightM: null,
+      maxUnitKg: null,
+      manualApproval: false,
+    });
+    const approved = setZoneConstraint(limited, zone().code, { manualApproval: true });
+    expect(approved.zones.at(-1)?.constraints).toMatchObject({ maxLengthM: 1.5, manualApproval: true });
+    const none = setZoneConstraint(approved, zone().code, { manualApproval: false, maxLengthM: null });
+    expect(none.zones.at(-1)?.constraints).toBeNull();
+  });
   it('de un problema de validateLayout a lo que hay que seleccionar', () => {
     const boat = boatTemplate();
     const i = boat.elements.findIndex((e) => e.code === '3B');

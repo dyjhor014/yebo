@@ -32,6 +32,8 @@ import { ExceptionsView } from '@/components/parcels/exceptions-view';
 import { TransfersView } from '@/components/parcels/transfers-view';
 import { RatesView } from '@/components/parcels/rates-view';
 import { WarehousesView } from '@/components/parcels/warehouses-view';
+import { ApprovalsView } from '@/components/cargo/approvals-view';
+import { AssignView } from '@/components/cargo/assign-view';
 import { CargoSettingsView } from '@/components/cargo/cargo-settings-view';
 import { NewOrderView } from '@/components/cargo/new-order-view';
 import { OrdersView } from '@/components/cargo/orders-view';
@@ -450,6 +452,30 @@ export function OrdersSection() {
     <Guard permission="cargo.read">
       <CargoModule>
         <OrdersView />
+      </CargoModule>
+    </Guard>
+  );
+}
+
+/** Dar viaje a un pedido contratado (Fase 10.5b). */
+export function AssignSection() {
+  return (
+    <Guard permission="cargo.assign">
+      <Guard permission="cargo.read">
+        <CargoModule>
+          <AssignView />
+        </CargoModule>
+      </Guard>
+    </Guard>
+  );
+}
+
+/** Aprobar o rechazar lo que otra persona asignó (Fase 10.5b). */
+export function ApprovalsSection() {
+  return (
+    <Guard permission="cargo.assignment.approve">
+      <CargoModule>
+        <ApprovalsView />
       </CargoModule>
     </Guard>
   );

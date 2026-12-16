@@ -91,6 +91,18 @@ export const DeskZoneSchema = z.object({
   pooled: z
     .object({ free: z.number().int(), priceClassCode: z.string(), price: z.string().nullable() })
     .nullable(),
+  /**
+   * Tolva compartida (10.4): lo que queda de sus personas y de sus kilos en el tramo más lleno de cada uno, y en qué se
+   * fueron esos kilos. Sin `passengerKg` (el peso por persona de la empresa) no se venden pasajes en ella.
+   */
+  bed: z
+    .object({
+      persons: z.object({ capacity: z.number(), free: z.number() }),
+      weight: z.object({ capacity: z.number(), free: z.number() }),
+      passengerKg: z.number().nullable(),
+      usedKg: z.object({ passengers: z.number(), cargo: z.number(), blocked: z.number() }),
+    })
+    .nullable(),
 });
 export type DeskZone = z.infer<typeof DeskZoneSchema>;
 

@@ -148,6 +148,26 @@ export class BookingDeskService {
         }
         return Math.max(0, Math.min(...limits));
       };
+      /** Lo que queda en la tolva y en qué se fueron sus kilos, en el tramo con más peso (10.5b). */
+      const bedOf = async (zone: { code: string; kind: string }): Promise<DeskZone['bed']> => {
+        const people = pool(zone.code);
+        const kg = pool(zone.code, 'WEIGHT_KG');
+        if (zone.kind !== 'TRUCK_BED' || !people || !kg) return null;
+        let seq = q.fromSeq;
+        for (let i = q.fromSeq; i < q.toSeq; i++) if ((kg.used[i] ?? 0) > (kg.used[seq] ?? 0)) seq = i;
+        const use = await this.inventory.poolUse(kg.id, seq);
+        const sum = (a = 0, b = 0) => (grams(a) + grams(b)) / 1000;
+        return {
+          persons: { capacity: people.capacity, free: Math.max(0, Math.min(...range(people.free))) },
+          weight: { capacity: kg.capacity, free: Math.max(0, grams(Math.min(...range(kg.free))) / 1000) },
+          passengerKg: passengerWeightKg === null ? null : Number(passengerWeightKg),
+          usedKg: {
+            passengers: sum(use.BOOKING_ITEM),
+            cargo: sum(use.CARGO_ASSIGNMENT, use.TRANSFER),
+            blocked: sum(use.BLOCK),
+          },
+        };
+      };
       const priceOf = async (priceClass: string) =>
         (await plan.fareOf(priceClass))?.amount.toFixed(2) ?? null;
       const out: DeskZone[] = [];
@@ -183,6 +203,7 @@ export class BookingDeskService {
                 price: await priceOf(priceClassCode),
               }
             : null,
+          bed: await bedOf(zone),
         });
       }
       const unit = pool(null);

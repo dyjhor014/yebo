@@ -1,13 +1,6 @@
 'use client';
 
-import {
-  CARGO_ITEM_KIND_NAME,
-  isVehicleKind,
-  type CargoDesk,
-  type CargoDeskBoard,
-  type CargoDeskTrip,
-  type CargoOrder,
-} from '@yebo/contracts';
+import { CARGO_ITEM_KIND_NAME, isVehicleKind, type CargoDesk, type CargoOrder } from '@yebo/contracts';
 import { Alert, PRIMARY, SECONDARY, Select, Warning } from '@yebo/ui/form';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -52,6 +45,7 @@ import { when } from '@/lib/shipment-format';
 import { errorMessage } from '@/lib/site-api';
 import { useIdempotencyKey } from '@/lib/use-idempotency-key';
 import { ChannelSelect, QuickVehicleFields, RouteFields } from './cargo-fields';
+import { tripName, useBoard, useTrips } from './use-cargo-trips';
 import { ZonePlan } from './zone-plan';
 
 /** Venta rápida de un vehículo (Fase 10.5a, maqueta aprobada; F10-Q2): precio, pago y espacio en una pantalla. */
@@ -81,9 +75,6 @@ export function QuickSaleView() {
     </>
   );
 }
-
-const tripName = (t: CargoDeskTrip) =>
-  [t.departureAt && when(t.departureAt), t.vehicle?.code ?? 'sin unidad', t.code].filter(Boolean).join(' · ');
 
 function QuickSale({
   desk,
@@ -200,7 +191,7 @@ function QuickSale({
       return setError(errorMessage(e) + (order ? kept : ''));
     const fresh = await cargoApi.desk().catch(() => null);
     if (fresh) onDesk(fresh);
-    reloadBoard();
+    void reloadBoard();
     const now = fresh && quickFare(fresh, d, trip);
     if (fare && now && now.amount !== fare.amount) {
       return setNotice(
@@ -457,56 +448,6 @@ function QuickSale({
       </div>
     </>
   );
-}
-
-/** Los viajes del trayecto. */
-function useTrips(originId: string, destinationId: string) {
-  const [state, setState] = useState<{ leg: string; trips: CargoDeskTrip[] | null; error: string | null }>({
-    leg: '',
-    trips: null,
-    error: null,
-  });
-  const leg = originId && destinationId ? `${originId}:${destinationId}` : '';
-  useEffect(() => {
-    if (!leg) return;
-    let active = true;
-    cargoApi
-      .trips({ originBranchId: originId, destinationBranchId: destinationId })
-      .then(({ trips }) => active && setState({ leg, trips, error: null }))
-      .catch((e: unknown) => active && setState({ leg, trips: null, error: errorMessage(e) }));
-    return () => {
-      active = false;
-    };
-  }, [leg]);
-  const current = leg !== '' && state.leg === leg ? state : null;
-  return { trips: current?.trips ?? null, tripsError: current?.error ?? null };
-}
-
-/** Lo libre del viaje elegido; `reloadBoard` lo vuelve a leer. */
-function useBoard(originId: string, destinationId: string, tripId: string) {
-  const [state, setState] = useState<{ id: string; board: CargoDeskBoard | null; error: string | null }>({
-    id: '',
-    board: null,
-    error: null,
-  });
-  const [nonce, setNonce] = useState(0);
-  useEffect(() => {
-    if (!tripId) return;
-    let active = true;
-    cargoApi
-      .board(tripId, { originBranchId: originId, destinationBranchId: destinationId })
-      .then((board) => active && setState({ id: tripId, board, error: null }))
-      .catch((e: unknown) => active && setState({ id: tripId, board: null, error: errorMessage(e) }));
-    return () => {
-      active = false;
-    };
-  }, [tripId, originId, destinationId, nonce]);
-  const current = tripId !== '' && state.id === tripId ? state : null;
-  return {
-    board: current?.board ?? null,
-    boardError: current?.error ?? null,
-    reloadBoard: () => setNonce((n) => n + 1),
-  };
 }
 
 function Done({

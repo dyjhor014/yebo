@@ -15,6 +15,7 @@ import {
   type LayoutZone,
   type Rect,
   type TransportService,
+  type ZoneConstraints,
   type ZoneKind,
 } from '@yebo/contracts';
 
@@ -173,7 +174,7 @@ export function addBed(doc: LayoutDocument, zone: LayoutZone): Result {
 export const NEW_ZONE_KINDS: Record<
   Extract<
     ZoneKind,
-    'SEATING' | 'VIP' | 'CABINS' | 'FREE_ZONE' | 'HAMMOCK' | 'LUGGAGE' | 'HOLD' | 'CARGO_DECK'
+    'SEATING' | 'VIP' | 'CABINS' | 'FREE_ZONE' | 'HAMMOCK' | 'LUGGAGE' | 'HOLD' | 'CARGO_DECK' | 'TRUCK_BED'
   >,
   { label: string; name: string; prefix: string; service: TransportService; capacity: LayoutZone['capacity'] }
 > = {
@@ -231,6 +232,17 @@ export const NEW_ZONE_KINDS: Record<
     capacity: [
       { dimension: 'WEIGHT_KG', value: 5000 },
       { dimension: 'LINEAR_M', value: 10 },
+    ],
+  },
+  // Fase 10.4: los pasajes y la carga comparten sus kilos. Cada empresa ajusta los dos con la ficha del vehículo.
+  TRUCK_BED: {
+    label: 'Tolva (personas y carga)',
+    name: 'Tolva',
+    prefix: 'TOLVA',
+    service: 'PASSENGER',
+    capacity: [
+      { dimension: 'PERSONS', value: 6 },
+      { dimension: 'WEIGHT_KG', value: 500 },
     ],
   },
 };
@@ -365,6 +377,36 @@ export function setZoneCapacity(
         ...z,
         capacity: capacity.sort((a, b) => order.indexOf(a.dimension) - order.indexOf(b.dimension)),
       };
+    }),
+  };
+}
+
+/** Zonas que llevan carga o vehículos: admiten medidas máximas y aprobación de otra persona. */
+export const hasConstraints = (kind: ZoneKind) =>
+  kind === 'CARGO_DECK' || kind === 'VEHICLE_DECK' || kind === 'TRUCK_BED';
+
+/** Cambia un límite de la zona; sin ninguno ni aprobación, la zona queda sin límites. */
+export function setZoneConstraint(
+  doc: LayoutDocument,
+  code: string,
+  patch: Partial<ZoneConstraints>,
+): LayoutDocument {
+  return {
+    ...doc,
+    zones: doc.zones.map((z) => {
+      if (z.code !== code) return z;
+      const next: ZoneConstraints = {
+        maxLengthM: null,
+        maxWidthM: null,
+        maxHeightM: null,
+        maxUnitKg: null,
+        manualApproval: false,
+        ...z.constraints,
+        ...patch,
+      };
+      const { manualApproval, ...limits } = next;
+      const none = !manualApproval && Object.values(limits).every((v) => v === null);
+      return { ...z, constraints: none ? null : next };
     }),
   };
 }

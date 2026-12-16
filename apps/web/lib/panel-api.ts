@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  CargoApprovalsResponseSchema,
   CargoDeskBoardSchema,
   CargoDeskSchema,
   CargoDeskTripsResponseSchema,
@@ -47,6 +48,7 @@ import {
   ShipmentSettingsSchema,
   ShipmentsResponseSchema,
   TrackingResponseSchema,
+  type AssignCargoRequest,
   type AuthorizePickupRequest,
   type CreateShipmentRequest,
   type PartyDocument,
@@ -698,6 +700,7 @@ export const cargoApi = {
     get(CargoDeskTripsResponseSchema, `/api/v1/cargo-desk/trips?${search(leg)}`),
   board: (tripId: string, leg: CargoDeskLegQuery) =>
     get(CargoDeskBoardSchema, `/api/v1/cargo-desk/trips/${tripId}?${search(leg)}`),
+  approvals: () => get(CargoApprovalsResponseSchema, '/api/v1/cargo-desk/approvals'),
   settings: () => get(CargoSettingsSchema, '/api/v1/cargo-settings'),
   saveSettings: (input: CargoSettings) => send(CargoSettingsSchema, '/api/v1/cargo-settings', input, 'PUT'),
   create: (key: string, input: CreateCargoOrderRequest) =>
@@ -716,6 +719,12 @@ export const cargoApi = {
     cargoAction(id, 'contract', input, key),
   quickSale: (id: string, key: string, input: QuickCargoSaleRequest) =>
     cargoAction(id, 'quick-sale', input, key),
+  assign: (id: string, input: AssignCargoRequest) => cargoAction(id, 'assignments', input),
+  approve: (id: string, assignmentId: string) => cargoAction(id, `assignments/${assignmentId}/approve`, {}),
+  decline: (id: string, assignmentId: string, reason: string) =>
+    cargoAction(id, `assignments/${assignmentId}/reject`, { reason }),
+  release: (id: string, assignmentId: string, reason: string) =>
+    cargoAction(id, `assignments/${assignmentId}/release`, { reason }),
   cancel: (id: string, reason: string) => cargoAction(id, 'cancel', { reason }),
   refund: (id: string, input: RefundCargoOrderRequest) => cargoAction(id, 'refund', input),
   authorizePickup: (id: string, input: AuthorizePickupRequest) =>

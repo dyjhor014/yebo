@@ -334,3 +334,46 @@ No deciden nada: cotizar, contratar y asignar vuelven a comprobarlo todo. La pan
 | P130 | Autorizar la 10.5b (asignar, aprobar y tolva) | Sí, después de P128 |
 
 - P128 a P130 resueltas el 2026-12-16 («aprobado, continua»): 10.5a aprobada y en commit, los precios de carga en el panel van como 10.5e antes del cierre 10.6, y 10.5b autorizada.
+
+## Etapa 10.5b · Asignar, aprobar y tolva: aprobada
+
+Autorizada el 2026-12-16 (P130). Sin migración ni permisos nuevos.
+
+**API (solo lecturas):**
+
+| Ruta | Qué cambia |
+|---|---|
+| `GET /cargo-desk/trips` | Cada viaje trae el espacio libre de sus zonas en todo el tramo: espacios y kilos |
+| `GET /cargo-desk/trips/:tripId?…` | Cada cupo dice entre qué paradas está más lleno |
+| `GET /cargo-desk/approvals` (nueva, con `cargo.assignment.approve`) | Hasta 50 asignaciones por aprobar, primero lo que sale antes, con quién la pidió, medidas y ocupación |
+| Plano del mostrador de pasajes | La tolva dice cuántos kilos ocupan las personas, la carga y los bloqueos, y el peso por persona |
+
+Asignar, aprobar, rechazar y liberar usan las rutas de la 10.2b, que vuelven a comprobarlo todo.
+
+**Panel:**
+
+- **Asignar a un viaje** (desde la ficha del pedido): viajes con su espacio libre; por renglón, zona, espacio en el plano, medidas contra los máximos y barras de ocupación. Si no cabe, dice por qué y propone la zona donde sí. Si otra persona ocupa el espacio, no se asigna ningún renglón y el plano se actualiza.
+- **Por aprobar** (grupo «Carga»): aprobar o rechazar con motivo. Quien pidió el lugar lo ve, pero no lo decide.
+- **Ficha del pedido:** «Liberar», con motivo, por renglón.
+- **Editor de planos:** zona «Tolva (personas y carga)», y límites por unidad y aprobación para la tolva y la cubierta de carga.
+- **Ajustes de venta:** peso por persona, sin valor propuesto por YEBO.
+- **Vender:** la tolva muestra personas y kilos, qué los ocupa y cuántas personas más caben. Sin el peso por persona, explica por qué no se vende.
+
+**Diferencias con la maqueta:** «Liberar» está en la ficha, no en la pantalla de asignar; con varios renglones, cada uno tiene la casilla «Va en este viaje»; lo aprobado sale de la lista con un aviso; la ocupación de la tolva va dentro de su zona, y en kg, no en toneladas.
+
+**Hueco encontrado:** el editor de planos no permite crear una cubierta de vehículos ni dibujar sus espacios (V1, V2…). Por la API sí se puede. Sin eso, una empresa no puede preparar por su cuenta una motonave que lleve camiones. No estaba en la maqueta, así que no se implementó.
+
+**Verificación:**
+
+- E2E: `26-carga` ampliado (asignar, espacio ganado por otra persona, aprobar y rechazar con una segunda persona, liberar) y `27-tolva` nuevo (editor, peso por persona, venta con carga a bordo); axe, teclado, modo oscuro y 390 px. Regresión completa: 171 pasan y 3 opcionales omitidas. Con las capturas activadas, el recorrido es más lento y un caso de `23-entregar` puede fallar con 401, porque reutiliza una sesión guardada cuyo acceso dura 10 minutos; sin capturas pasa.
+- Integración de carga, tolva, mostrador, inventario y criterio de la fase 8: 134/134.
+- Unitarias (contratos 134, API 168, web 144, plataforma 18), tipos, lint y formato en verde.
+- Impeccable (solo `detect`) sobre 21 capturas: sin defectos nuevos; los avisos de contraste son falsos (axe mide el fondo real). Corregidos a la vista: la tabla de medidas cortada en el celular y el error de Ajustes de venta que seguía visible después de corregirlo.
+
+| Id | Pregunta | Recomendación |
+|---|---|---|
+| P131 | Aprobar la 10.5b y su commit local | Sí |
+| P132 | Cubierta de vehículos y sus espacios en el editor de planos | Sí, como parte de la 10.5e, antes del cierre 10.6 |
+| P133 | Autorizar la 10.5c (carga del viaje, celular y manifiesto) | Sí, después de P131 |
+
+- P131 a P133 resueltas el 2026-12-16 («aprobado, continua»): 10.5b aprobada y en commit, la cubierta de vehículos del editor de planos se suma a la 10.5e, y 10.5c autorizada.
