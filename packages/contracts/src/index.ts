@@ -34,6 +34,7 @@ export * from './cargo';
 export * from './cargo-assignments';
 export * from './cargo-manifests';
 export * from './shipments';
+export * from './cargo-desk';
 export * from './transfers';
 export * from './tracking';
 export * from './deliveries';

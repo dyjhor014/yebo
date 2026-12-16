@@ -9,7 +9,15 @@
 import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
-import { CargoOrderSchema, emptyLayout, type CargoOrder, type LayoutDocument } from '@yebo/contracts';
+import {
+  CargoDeskBoardSchema,
+  CargoDeskSchema,
+  CargoDeskTripsResponseSchema,
+  CargoOrderSchema,
+  emptyLayout,
+  type CargoOrder,
+  type LayoutDocument,
+} from '@yebo/contracts';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import request from 'supertest';
@@ -1166,6 +1174,112 @@ describe('Fase 10.2b · asignación de la carga a un viaje', () => {
       'CONFLICT',
       'La venta rápida es solo para vehículos: la carga se cotiza y se contrata aparte',
     );
+  });
+
+  it('lecturas del mostrador (10.5a): canales, tarifas de hoy, viajes del trayecto y lo libre en todo el tramo', async () => {
+    const desk = CargoDeskSchema.parse(ok(await as(a, 'get', '/api/v1/cargo-desk', undefined, reader)));
+    expect(desk.settings.quoteValidDays).toBe(7);
+    expect(desk.channels.map((c) => [c.kind, c.branchId]).sort()).toEqual(
+      [branch.pcl, branch.con, branch.iqt].map((id) => ['COUNTER', id]).sort(),
+    );
+    expect(desk.origins.map((b) => b.code)).toEqual(['CON', 'PCL']);
+    expect(desk.destinations.map((b) => [b.code, b.locationId])).toEqual([
+      ['CON', loc.contamana],
+      ['IQT', loc.iquitos],
+    ]);
+    expect(desk.rateTables).toEqual([
+      { id: tableId, name: 'Carga fluvial', chargeBasis: 'LINEAR', needsDimensions: true },
+    ]);
+    expect(
+      desk.vehicleFares
+        .filter((f) => f.originLocationId === loc.pucallpa && f.destinationLocationId === loc.iquitos)
+        .map((f) => [f.routeCode, f.priceClassCode, f.amount]),
+    ).toEqual([
+      ['PCL-IQT', 'AUTO', '400.00'],
+      ['PCL-IQT', 'CAMION', '1500.00'],
+    ]);
+    expect(desk.company.legalName).toBe('asignaciones-a SAC');
+
+    const t = await openTrip();
+    const o = await contracted([truck('OOO-001')], 'con-iqt');
+    ok(await assign(o.id, t, [slot(1, 'VEHICULOS', 'V3')]));
+    const leg = (from: string, to: string) => `originBranchId=${from}&destinationBranchId=${to}`;
+    const trips = async (from: string, to: string) =>
+      CargoDeskTripsResponseSchema.parse(
+        ok(await as(a, 'get', `/api/v1/cargo-desk/trips?${leg(from, to)}`, undefined, reader)),
+      ).trips;
+    const whole = await trips(branch.pcl, branch.iqt);
+    expect(whole.find((x) => x.id === t.id)).toMatchObject({
+      code: t.code,
+      routeId,
+      fromSeq: 0,
+      toSeq: 2,
+      vehicle: { code: 'MN-01', name: 'Motonave Amazonas' },
+    });
+    expect(whole.map((x) => x.departureAt)).toEqual([...whole.map((x) => x.departureAt)].sort());
+    // En el sentido contrario no para ninguno.
+    expect(await trips(branch.iqt, branch.pcl)).toEqual([]);
+
+    const board = async (from: string, to: string) =>
+      CargoDeskBoardSchema.parse(
+        ok(await as(a, 'get', `/api/v1/cargo-desk/trips/${t.id}?${leg(from, to)}`, undefined, reader)),
+      );
+    const view = (b: Awaited<ReturnType<typeof board>>) => {
+      const deck = b.zones.find((z) => z.code === 'VEHICULOS');
+      return [
+        deck?.slots.filter((s) => !s.free).map((s) => s.code),
+        deck?.pools.map((p) => [p.dimension, p.capacity, p.free]),
+      ];
+    };
+    const full = await board(branch.pcl, branch.iqt);
+    expect([
+      full.cellCm,
+      full.zones.map((z) => [z.code, z.slots.length, z.constraints?.manualApproval]),
+    ]).toEqual([
+      50,
+      [
+        ['VEHICULOS', 6, false],
+        ['MAQUINARIA', 0, true],
+        ['BODEGA', 0, undefined],
+      ],
+    ]);
+    // De Pucallpa a Iquitos manda el tramo más ocupado; hasta Contamana, la cubierta está vacía.
+    expect(view(full)).toEqual([
+      ['V3'],
+      [
+        ['WEIGHT_KG', 60000, 42000],
+        ['LINEAR_M', 40, 30.5],
+      ],
+    ]);
+    expect(view(await board(branch.pcl, branch.con))).toEqual([
+      [],
+      [
+        ['WEIGHT_KG', 60000, 60000],
+        ['LINEAR_M', 40, 40],
+      ],
+    ]);
+
+    expectError(await as(a, 'get', '/api/v1/cargo-desk/trips'), 400, 'VALIDATION_FAILED');
+    expectError(
+      await as(a, 'get', `/api/v1/cargo-desk/trips/${t.id}?${leg(branch.iqt, branch.pcl)}`),
+      404,
+      'NOT_FOUND',
+    );
+    // Otra empresa: ni las sucursales ni el viaje; y sin cargo.read, nada.
+    expect(CargoDeskSchema.parse(ok(await as(b, 'get', '/api/v1/cargo-desk')))).toMatchObject({
+      channels: [],
+      origins: [],
+      rateTables: [],
+      vehicleFares: [],
+    });
+    expectError(
+      await as(b, 'get', `/api/v1/cargo-desk/trips/${t.id}?${leg(branch.pcl, branch.iqt)}`),
+      400,
+      'VALIDATION_FAILED',
+      'Una de las sucursales no es de la empresa',
+    );
+    const nobody = await member('sin-carga@asignaciones-a.pe', ['trips.manage']);
+    expectError(await as(a, 'get', '/api/v1/cargo-desk', undefined, nobody), 403, 'FORBIDDEN');
   });
 
   it('reglas de la base: ocupa lo suyo, no se borra, solo cambia su estado, cuatro ojos, una activa por renglón, programado', async () => {

@@ -1,12 +1,20 @@
 'use client';
 
-import { PARTY_DOC_TYPES, PARTY_DOC_TYPE_NAME, SALE_MAX_PAYMENTS, type PartyDocType } from '@yebo/contracts';
+import {
+  PARTY_DOC_TYPES,
+  PARTY_DOC_TYPE_NAME,
+  SALE_MAX_PAYMENTS,
+  type PartyDocType,
+  type PaymentMode,
+} from '@yebo/contracts';
 import { INPUT, Input, SECONDARY, Select } from '@yebo/ui/form';
 import { useId } from 'react';
 import { PAY_OPTIONS, cents, paidCents, soles, type PayOption, type PaymentDraft } from '@/lib/sale-draft';
-import { newPayment } from '@/lib/shipment-draft';
+import { newPayment, type PartyDraft } from '@/lib/shipment-draft';
 
-/** Campos que comparten recibir y la ficha de una encomienda (Fase 9.6b). */
+/** Campos que comparten recibir y la ficha de una encomienda (Fase 9.6b) y los pedidos de carga (10.5a). */
+export const FIELDSET = 'flex min-w-0 flex-col gap-4 rounded-xl border border-divider p-4';
+export const LEGEND = 'px-2 font-bold';
 
 export type DocDraft = { docType: PartyDocType; docNumber: string };
 export const PERSON_DOC_TYPES = PARTY_DOC_TYPES.filter((t) => t !== 'RUC');
@@ -221,5 +229,87 @@ export function PaymentFields({
         {paid === total && cents(payments[0]?.amount ?? '') !== null ? ', completo' : ''}
       </p>
     </div>
+  );
+}
+
+/** Remitente, destinatario o consignatario: con RUC, la razón social. */
+export function PartyFields({
+  legend,
+  p,
+  onChange,
+}: {
+  legend: string;
+  p: PartyDraft;
+  onChange: (p: PartyDraft) => void;
+}) {
+  return (
+    <fieldset className={FIELDSET}>
+      <legend className={LEGEND}>{legend}</legend>
+      <DocFields value={p} onChange={(doc) => onChange({ ...p, ...doc })} />
+      {p.docType === 'RUC' ? (
+        <Input
+          label="Razón social"
+          value={p.givenNames}
+          onChange={(e) => onChange({ ...p, givenNames: e.target.value })}
+          required
+          maxLength={80}
+          autoComplete="off"
+        />
+      ) : (
+        <NameFields
+          givenNames={p.givenNames}
+          lastNames={p.lastNames}
+          onChange={(names) => onChange({ ...p, ...names })}
+        />
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input
+          label="Teléfono"
+          type="tel"
+          value={p.phone}
+          onChange={(e) => onChange({ ...p, phone: e.target.value })}
+          required
+          maxLength={25}
+          autoComplete="off"
+        />
+      </div>
+    </fieldset>
+  );
+}
+
+/** Quién paga, si la empresa admite el pago en destino. */
+export function PayerFields({
+  mode,
+  recipient = 'destinatario',
+  onChange,
+}: {
+  mode: PaymentMode;
+  recipient?: string;
+  onChange: (mode: PaymentMode) => void;
+}) {
+  return (
+    <fieldset className="flex flex-col">
+      <legend className="text-sm font-medium">Quién paga</legend>
+      {(
+        [
+          ['ORIGIN', 'El remitente, ahora', 'Pago completo'],
+          ['DESTINATION', `El ${recipient}, al recoger`, 'No se entrega sin cobrar'],
+        ] as const
+      ).map(([value, label, hint]) => (
+        <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3 py-1.5">
+          <input
+            type="radio"
+            name="payer"
+            className="size-5 shrink-0"
+            checked={mode === value}
+            onChange={() => onChange(value)}
+          />
+          <span className="flex flex-col">
+            <span className="text-[0.9375rem]">{label}</span>
+            <span className="text-sm text-ink-muted">{hint}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
   );
 }

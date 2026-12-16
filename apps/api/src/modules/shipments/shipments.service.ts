@@ -158,20 +158,7 @@ export class ShipmentsService {
     const tables = await this.rates.list('PARCEL');
     return this.db.transaction(async (tx) => {
       const settings = await this.settingsIn(tx);
-      const rows = await tx.salesChannel.findMany({
-        where: { isActive: true, kind: { in: [...RECEIVING_KINDS] } },
-        orderBy: { name: 'asc' },
-        select: { id: true, name: true },
-      });
-      const channels: ShipmentDesk['channels'] = [];
-      for (const row of rows) {
-        try {
-          const c = await this.channels.load(tx, row.id);
-          channels.push({ id: row.id, name: row.name, kind: c.kind, branchId: c.branchId });
-        } catch (e) {
-          if (!(e instanceof AppError)) throw e; // Un canal que esta persona no usa no se ofrece.
-        }
-      }
+      const channels = await this.channels.usable(tx, RECEIVING_KINDS);
       const branches = await tx.branch.findMany({
         where: { archivedAt: null, location: { archivedAt: null } },
         orderBy: { name: 'asc' },

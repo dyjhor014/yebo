@@ -32,6 +32,12 @@ import { ExceptionsView } from '@/components/parcels/exceptions-view';
 import { TransfersView } from '@/components/parcels/transfers-view';
 import { RatesView } from '@/components/parcels/rates-view';
 import { WarehousesView } from '@/components/parcels/warehouses-view';
+import { CargoSettingsView } from '@/components/cargo/cargo-settings-view';
+import { NewOrderView } from '@/components/cargo/new-order-view';
+import { OrdersView } from '@/components/cargo/orders-view';
+import { QuickSaleView } from '@/components/cargo/quick-sale-view';
+import { QuotePrintView } from '@/components/cargo/quote-print-view';
+import { CARGO_MODULES } from './panel-shell';
 import { usePanel } from './panel-session';
 
 /** Sin el permiso de la sección: lo explica (la API también lo rechaza). */
@@ -387,5 +393,85 @@ function PassengersModule({ children }: { children: ReactNode }) {
     <p className="px-4 py-10 text-ink-muted sm:px-8 lg:px-10">
       Tu empresa aún no tiene el módulo de pasajeros. Si quieres vender pasajes, pídelo a YEBO.
     </p>
+  );
+}
+
+/** Carga y vehículos (Fase 10.5): la empresa necesita el módulo de carga o el de transporte de vehículos. */
+function CargoModule({
+  modules = CARGO_MODULES,
+  children,
+}: {
+  modules?: readonly string[];
+  children: ReactNode;
+}) {
+  const { hasModule } = usePanel();
+  if (modules.some(hasModule)) return <>{children}</>;
+  return (
+    <p className="px-4 py-10 text-ink-muted sm:px-8 lg:px-10">
+      Tu empresa aún no tiene el módulo de {modules.length > 1 ? 'carga ni el de ' : ''}transporte de
+      vehículos. Si lo necesitas, pídelo a YEBO.
+    </p>
+  );
+}
+
+/** Registrar un pedido de carga (Fase 10.5a). */
+export function NewOrderSection() {
+  return (
+    <Guard permission="cargo.quote">
+      <Guard permission="cargo.read">
+        <CargoModule>
+          <NewOrderView />
+        </CargoModule>
+      </Guard>
+    </Guard>
+  );
+}
+
+/** Venta rápida de un vehículo (Fase 10.5a): cotiza, contrata y asigna a la vez. */
+export function QuickSaleSection() {
+  return (
+    <Guard permission="cargo.quote">
+      <Guard permission="cargo.contract">
+        <Guard permission="cargo.assign">
+          <Guard permission="cargo.read">
+            <CargoModule modules={['VEHICLE_TRANSPORT']}>
+              <QuickSaleView />
+            </CargoModule>
+          </Guard>
+        </Guard>
+      </Guard>
+    </Guard>
+  );
+}
+
+/** Buscar pedidos de carga y su ficha (Fase 10.5a). */
+export function OrdersSection() {
+  return (
+    <Guard permission="cargo.read">
+      <CargoModule>
+        <OrdersView />
+      </CargoModule>
+    </Guard>
+  );
+}
+
+/** La cotización impresa (Fase 10.5a). */
+export function QuotePrintSection() {
+  return (
+    <Guard permission="cargo.read">
+      <CargoModule>
+        <QuotePrintView />
+      </CargoModule>
+    </Guard>
+  );
+}
+
+export function CargoSettingsSection() {
+  return (
+    <Guard permission="cargo.configure">
+      <CargoModule>
+        <CargoSettingsView />
+      </CargoModule>
+    </Guard>
   );
 }

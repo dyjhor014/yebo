@@ -21,6 +21,7 @@ import { TenantDbService } from '../../infrastructure/database/tenant-db.service
 import { EffectiveModulesService } from '../access/effective-modules.service';
 import { FleetContext } from '../fleet/fleet-context';
 import { InventoryService, type HolderDemand } from '../inventory/inventory.service';
+import { cargoLeg } from './cargo-leg';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
 const UUID = z.uuid();
@@ -171,14 +172,9 @@ export class CargoAssignmentsService {
     });
     const origin = order.origin.location;
     const destination = order.destination.location;
-    const last = trip.stops.length - 1;
-    const from = trip.stops.find((s) => s.locationId === origin.id && s.allowsBoarding && s.seq < last);
-    const to = from
-      ? trip.stops.find((s) => s.seq > from.seq && s.locationId === destination.id && s.allowsAlighting)
-      : undefined;
-    if (!from || !to) {
-      throw conflict(`El viaje ${trip.code} no lleva carga de ${origin.name} a ${destination.name}`);
-    }
+    const leg = cargoLeg(trip.stops, origin.id, destination.id);
+    if (!leg) throw conflict(`El viaje ${trip.code} no lleva carga de ${origin.name} a ${destination.name}`);
+    const { from, to } = leg;
     if (from.actualDepartureAt) throw conflict(`El viaje ya salió de ${from.location.name}`);
     if (!trip.layoutVersionId) {
       throw conflict(`El viaje ${trip.code} no tiene plano: no hay dónde llevar la carga`);

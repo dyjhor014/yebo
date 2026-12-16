@@ -11,8 +11,8 @@ type Section = {
   href: string;
   label: string;
   permission: string;
-  /** Módulo que la empresa necesita además del permiso (sin él, la sección no aparece). */
-  module?: string;
+  /** Módulo que la empresa necesita además del permiso; con varios, basta uno (sin él, la sección no aparece). */
+  module?: string | readonly string[];
   icon:
     | 'site'
     | 'pin'
@@ -34,18 +34,23 @@ type Section = {
     | 'search'
     | 'transfer'
     | 'deliver'
-    | 'exception';
-  /** Grupo del carril (maquetas 7.5, 8.6 y 9.6): la venta, las encomiendas, la operación diaria y la configuración de la empresa. */
-  group: 'sales' | 'parcels' | 'ops' | 'config';
+    | 'exception'
+    | 'order';
+  /** Grupo del carril (maquetas 7.5, 8.6, 9.6 y 10.5): la venta, las encomiendas, la carga, la operación diaria y la configuración de la empresa. */
+  group: 'sales' | 'parcels' | 'cargo' | 'ops' | 'config';
 };
 
 /** Grupos del carril, en el orden en que se muestran. */
 const GROUPS: readonly { id: Section['group']; label: string }[] = [
   { id: 'sales', label: 'Venta' },
   { id: 'parcels', label: 'Encomiendas' },
+  { id: 'cargo', label: 'Carga' },
   { id: 'ops', label: 'Operación' },
   { id: 'config', label: 'Configuración' },
 ];
+
+/** La carga general y la maquinaria usan CARGO; los vehículos, VEHICLE_TRANSPORT: cualquiera abre sus secciones. */
+export const CARGO_MODULES = ['CARGO', 'VEHICLE_TRANSPORT'] as const;
 
 /**
  * Secciones del carril, según el permiso (y el módulo) de cada una: sin enlaces a lo que no se puede usar. El orden
@@ -194,6 +199,31 @@ export const SECTIONS: readonly Section[] = [
     icon: 'settings',
     group: 'config',
   },
+  // Carga y vehículos (Fase 10.5, maqueta aprobada)
+  {
+    href: '/panel/nuevo-pedido',
+    label: 'Nuevo pedido',
+    permission: 'cargo.quote',
+    module: CARGO_MODULES,
+    icon: 'order',
+    group: 'cargo',
+  },
+  {
+    href: '/panel/pedidos',
+    label: 'Pedidos',
+    permission: 'cargo.read',
+    module: CARGO_MODULES,
+    icon: 'search',
+    group: 'cargo',
+  },
+  {
+    href: '/panel/ajustes-carga',
+    label: 'Ajustes de carga',
+    permission: 'cargo.configure',
+    module: CARGO_MODULES,
+    icon: 'settings',
+    group: 'config',
+  },
 ];
 
 /** La persona puede usar la sección: tiene el permiso y la empresa, el módulo. */
@@ -201,7 +231,9 @@ export const canOpen = (
   s: Section,
   can: (permission: string) => boolean,
   hasModule: (module: string) => boolean,
-) => can(s.permission) && (!s.module || hasModule(s.module));
+) =>
+  can(s.permission) &&
+  (!s.module || (typeof s.module === 'string' ? hasModule(s.module) : s.module.some(hasModule)));
 
 const ICON_PATHS: Record<Section['icon'], ReactNode> = {
   site: (
@@ -295,6 +327,8 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
       <circle cx="7.5" cy="7.5" r="1.5" />
     </>
   ),
+  // Nuevo pedido de carga.
+  order: <path d="M12 5v14M5 12h14" />,
   receive: (
     <>
       <path d="M3 8l9-5 9 5v8l-9 5-9-5z" />

@@ -8,7 +8,7 @@ import {
   type ShipmentDesk,
 } from '@yebo/contracts';
 import { Alert, Input, PRIMARY, SECONDARY, Select } from '@yebo/ui/form';
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   CARD,
   CARD_TITLE,
@@ -23,6 +23,7 @@ import {
   useLoad,
 } from '@/components/panel/kit';
 import { usePanel } from '@/components/panel/panel-session';
+import { Steps, SummaryRow } from '@/components/panel/steps';
 import { AuthRequestError } from '@/lib/auth-client';
 import { shipmentsApi } from '@/lib/panel-api';
 import { cents } from '@/lib/sale-draft';
@@ -41,14 +42,13 @@ import {
   stepProblem,
   withChannel,
   type PackageDraft,
-  type PartyDraft,
   type ReceiveStep,
   type ShipmentDraft,
 } from '@/lib/shipment-draft';
 import { SHIPMENT_STATUS, bultos } from '@/lib/shipment-format';
 import { errorMessage } from '@/lib/site-api';
 import { useIdempotencyKey } from '@/lib/use-idempotency-key';
-import { DocFields, NameFields, PaymentFields, PinFields } from './parcel-fields';
+import { FIELDSET, LEGEND, PartyFields, PayerFields, PaymentFields, PinFields } from './parcel-fields';
 import { PrintLink } from './print-link';
 
 const branchName = (b: ShipmentBranch) => `${b.name} · ${b.locationName}`;
@@ -240,7 +240,13 @@ function Receive({
         ) : (
           <div className="flex flex-wrap items-start gap-5">
             <div className="flex min-w-0 flex-[999_1_32rem] flex-col gap-4">
-              <Steps step={step} done={done !== null} onGo={go} />
+              <Steps
+                label="Pasos de la recepción"
+                names={RECEIVE_STEPS}
+                step={step}
+                done={done !== null}
+                onGo={(s) => go(s as ReceiveStep)}
+              />
               {error && (
                 <div ref={alert}>
                   <Alert>{error}</Alert>
@@ -275,17 +281,17 @@ function Receive({
                 Resumen
               </h2>
               <dl className="flex flex-col gap-2 text-sm">
-                <Row label="Trayecto">
+                <SummaryRow label="Trayecto">
                   {origin && destination
                     ? `${origin.locationName} → ${destination.locationName}`
                     : 'Por elegir'}
-                </Row>
-                <Row label="Bultos">{packagesText(d.packages)}</Row>
+                </SummaryRow>
+                <SummaryRow label="Bultos">{packagesText(d.packages)}</SummaryRow>
                 {quote &&
                   quoteRows(quote, category).map((r, i) => (
-                    <Row key={i} label={r.label}>
+                    <SummaryRow key={i} label={r.label}>
                       {r.value}
-                    </Row>
+                    </SummaryRow>
                   ))}
               </dl>
               <p role="status" className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
@@ -375,49 +381,7 @@ function useQuote(d: ShipmentDraft) {
   };
 }
 
-function Steps({ step, done, onGo }: { step: ReceiveStep; done: boolean; onGo: (s: ReceiveStep) => void }) {
-  return (
-    <ol aria-label="Pasos de la recepción" className="flex flex-wrap gap-2">
-      {RECEIVE_STEPS.map((name, i) => {
-        const current = i === step;
-        const back = i < step && !done;
-        const look = `inline-flex min-h-11 items-center rounded-[var(--radius-control)] border px-3.5 text-sm font-semibold ${
-          current
-            ? 'border-control-strong bg-ink text-canvas'
-            : back
-              ? 'border-control bg-raised text-ink hover:border-control-strong'
-              : 'border-divider text-ink-muted'
-        }`;
-        return (
-          <li key={name} aria-current={current ? 'step' : undefined}>
-            {back ? (
-              <button type="button" className={look} onClick={() => onGo(i as ReceiveStep)}>
-                {i + 1}. {name}
-              </button>
-            ) : (
-              <span className={look}>
-                {i + 1}. {name}
-              </span>
-            )}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex justify-between gap-4">
-      <dt className="text-ink-muted">{label}</dt>
-      <dd className="min-w-0 text-right break-words">{children}</dd>
-    </div>
-  );
-}
-
 type StepProps = { d: ShipmentDraft; desk: ShipmentDesk; onChange: (patch: Partial<ShipmentDraft>) => void };
-const FIELDSET = 'flex min-w-0 flex-col gap-4 rounded-xl border border-divider p-4';
-const LEGEND = 'px-2 font-bold';
 
 function RouteStep({ d, desk, factor, onChange }: StepProps & { factor: number | null }) {
   const origins = originsFor(desk, d.channelId);
@@ -612,50 +576,6 @@ function PeopleStep({ d, onChange }: Omit<StepProps, 'desk'>) {
   );
 }
 
-function PartyFields({
-  legend,
-  p,
-  onChange,
-}: {
-  legend: string;
-  p: PartyDraft;
-  onChange: (p: PartyDraft) => void;
-}) {
-  return (
-    <fieldset className={FIELDSET}>
-      <legend className={LEGEND}>{legend}</legend>
-      <DocFields value={p} onChange={(doc) => onChange({ ...p, ...doc })} />
-      {p.docType === 'RUC' ? (
-        <Input
-          label="Razón social"
-          value={p.givenNames}
-          onChange={(e) => onChange({ ...p, givenNames: e.target.value })}
-          required
-          maxLength={80}
-          autoComplete="off"
-        />
-      ) : (
-        <NameFields
-          givenNames={p.givenNames}
-          lastNames={p.lastNames}
-          onChange={(names) => onChange({ ...p, ...names })}
-        />
-      )}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Input
-          label="Teléfono"
-          type="tel"
-          value={p.phone}
-          onChange={(e) => onChange({ ...p, phone: e.target.value })}
-          required
-          maxLength={25}
-          autoComplete="off"
-        />
-      </div>
-    </fieldset>
-  );
-}
-
 function ContentStep({ d, desk, onChange }: StepProps) {
   const refused = desk.categories.filter((c) => !c.accepted).map((c) => c.name);
   const { version, text } = desk.declaration;
@@ -737,34 +657,15 @@ function PayStep({ d, desk, total, onChange }: StepProps & { total: number }) {
       )}
       <h3 className="font-bold">Cobro</h3>
       {allowPayAtDestination && (
-        <fieldset className="flex flex-col">
-          <legend className="text-sm font-medium">Quién paga</legend>
-          {(
-            [
-              ['ORIGIN', 'El remitente, ahora', 'Pago completo'],
-              ['DESTINATION', 'El destinatario, al recoger', 'No se entrega sin cobrar'],
-            ] as const
-          ).map(([value, label, hint]) => (
-            <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3 py-1.5">
-              <input
-                type="radio"
-                name="payer"
-                className="size-5 shrink-0"
-                checked={d.paymentMode === value}
-                onChange={() =>
-                  onChange({
-                    paymentMode: value,
-                    payments: [newPayment(value === 'ORIGIN' ? (total / 100).toFixed(2) : '')],
-                  })
-                }
-              />
-              <span className="flex flex-col">
-                <span className="text-[0.9375rem]">{label}</span>
-                <span className="text-sm text-ink-muted">{hint}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
+        <PayerFields
+          mode={d.paymentMode}
+          onChange={(paymentMode) =>
+            onChange({
+              paymentMode,
+              payments: [newPayment(paymentMode === 'ORIGIN' ? (total / 100).toFixed(2) : '')],
+            })
+          }
+        />
       )}
       {origin && (
         <PaymentFields payments={d.payments} total={total} onChange={(payments) => onChange({ payments })} />

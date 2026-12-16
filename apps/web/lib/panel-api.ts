@@ -1,6 +1,24 @@
 'use client';
 
 import {
+  CargoDeskBoardSchema,
+  CargoDeskSchema,
+  CargoDeskTripsResponseSchema,
+  CargoOrderSchema,
+  CargoOrdersResponseSchema,
+  CargoPricingSchema,
+  CargoSettingsSchema,
+  CargoTrackingSchema,
+  type AcceptCargoQuoteRequest,
+  type CargoDeskLegQuery,
+  type CargoOrdersQuery,
+  type CargoQuoteRequest,
+  type CargoSettings,
+  type ContractCargoOrderRequest,
+  type CreateCargoOrderRequest,
+  type IssueCargoQuoteRequest,
+  type QuickCargoSaleRequest,
+  type RefundCargoOrderRequest,
   DeliveryDeskSchema,
   ExceptionalDeliveriesResponseSchema,
   PickupOptionsSchema,
@@ -661,4 +679,47 @@ export const deliveriesApi = {
   pickupOptions: (id: string) => get(PickupOptionsSchema, `/api/v1/shipments/${id}/pickup-branches`),
   changePickup: (id: string, input: ChangePickupRequest) =>
     send(ShipmentSchema, `/api/v1/shipments/${id}/pickup-branch`, input),
+};
+
+// Carga y vehículos (API de la 10.1 a la 10.3 y lecturas de la 10.5a)
+const cargoAction = (id: string, action: string, body: unknown, key?: string) =>
+  send(
+    CargoOrderSchema,
+    `/api/v1/cargo-orders/${id}/${action}`,
+    body,
+    'POST',
+    key === undefined ? undefined : { [IDEMPOTENCY_KEY_HEADER]: key },
+  );
+const search = (q: Record<string, string | undefined>) =>
+  new URLSearchParams(Object.entries(q).flatMap(([k, v]) => (v ? [[k, v]] : []))).toString();
+export const cargoApi = {
+  desk: () => get(CargoDeskSchema, '/api/v1/cargo-desk'),
+  trips: (leg: CargoDeskLegQuery) =>
+    get(CargoDeskTripsResponseSchema, `/api/v1/cargo-desk/trips?${search(leg)}`),
+  board: (tripId: string, leg: CargoDeskLegQuery) =>
+    get(CargoDeskBoardSchema, `/api/v1/cargo-desk/trips/${tripId}?${search(leg)}`),
+  settings: () => get(CargoSettingsSchema, '/api/v1/cargo-settings'),
+  saveSettings: (input: CargoSettings) => send(CargoSettingsSchema, '/api/v1/cargo-settings', input, 'PUT'),
+  create: (key: string, input: CreateCargoOrderRequest) =>
+    send(CargoOrderSchema, '/api/v1/cargo-orders', input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
+  list: (q: CargoOrdersQuery) => get(CargoOrdersResponseSchema, `/api/v1/cargo-orders?${search(q)}`),
+  get: (id: string) => get(CargoOrderSchema, `/api/v1/cargo-orders/${id}`),
+  tracking: (id: string) => get(CargoTrackingSchema, `/api/v1/cargo-orders/${id}/tracking`),
+  preview: (id: string, input: CargoQuoteRequest) =>
+    send(CargoPricingSchema, `/api/v1/cargo-orders/${id}/quotes/preview`, input),
+  issue: (id: string, input: IssueCargoQuoteRequest) => cargoAction(id, 'quotes', input),
+  accept: (id: string, version: number, input: AcceptCargoQuoteRequest) =>
+    cargoAction(id, `quotes/${version}/accept`, input),
+  reject: (id: string, version: number, reason: string) =>
+    cargoAction(id, `quotes/${version}/reject`, { reason }),
+  contract: (id: string, key: string, input: ContractCargoOrderRequest) =>
+    cargoAction(id, 'contract', input, key),
+  quickSale: (id: string, key: string, input: QuickCargoSaleRequest) =>
+    cargoAction(id, 'quick-sale', input, key),
+  cancel: (id: string, reason: string) => cargoAction(id, 'cancel', { reason }),
+  refund: (id: string, input: RefundCargoOrderRequest) => cargoAction(id, 'refund', input),
+  authorizePickup: (id: string, input: AuthorizePickupRequest) =>
+    cargoAction(id, 'pickup-authorizations', input),
+  revokePickup: (id: string, authorizationId: string, sender: PartyDocument) =>
+    cargoAction(id, `pickup-authorizations/${authorizationId}/revoke`, sender),
 };

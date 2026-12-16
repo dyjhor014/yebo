@@ -56,7 +56,7 @@ const SCOPE = 'cargo.create';
 const CONTRACT_SCOPE = 'cargo.contract';
 const QUICK_SCOPE = 'cargo.quick_sale';
 /** Canales que atienden en persona: el mostrador de una sucursal o una agencia externa. */
-const ATTENDING_KINDS = ['COUNTER', 'EXTERNAL_AGENCY'] as const;
+export const ATTENDING_KINDS = ['COUNTER', 'EXTERNAL_AGENCY'] as const;
 const PARTIES_TABLE = 'cargo_order_parties';
 const human = (d: string) => d.split('-').reverse().join('/');
 const addDays = (d: string, days: number) => {

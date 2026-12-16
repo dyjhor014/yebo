@@ -291,3 +291,46 @@ Son lecturas con los permisos que ya existen; no se esperan migraciones (se conf
 | P127 | Autorizar la 10.5a | Después de P124 a P126 |
 
 - P124 a P127 resueltas el 2026-12-16 («aprobado»): maqueta aprobada, lecturas nuevas de la API con cada parte, código en 10.5a–10.5d y 10.5a autorizada.
+
+## Etapa 10.5a · Pedidos, cotización, contratación y venta rápida: aprobada
+
+Autorizada el 2026-12-16 (P127). Sin migración ni permisos nuevos.
+
+**API (solo lecturas, con `cargo.read`):**
+
+| Ruta | Qué devuelve |
+|---|---|
+| `GET /cargo-desk` | Ajustes, canales por los que atiende la persona, sucursales de origen y destino, tarifarios de carga y tarifas de vehículos vigentes hoy, categorías, y razón social y RUC para los impresos |
+| `GET /cargo-desk/trips?originBranchId&destinationBranchId` | Hasta 30 viajes a la venta que hacen el trayecto y no han salido del origen |
+| `GET /cargo-desk/trips/:tripId?…` | Las zonas de carga y de vehículos, con sus límites, sus espacios y cupos libres en todo el tramo |
+
+No deciden nada: cotizar, contratar y asignar vuelven a comprobarlo todo. La pantalla usa la misma función de compatibilidad que el servidor (`fitCargo`).
+
+**Panel:** grupo «Carga» en el carril (Nuevo pedido, Pedidos) y «Ajustes de carga» en Configuración; aparecen con el módulo de carga o con el de transporte de vehículos.
+
+- **Nuevo pedido:** cuatro pasos, hasta 50 renglones, medidas en metros. Propone un mostrador que sí reciba carga y la clase de tarifa del tipo de vehículo; avisa si el trayecto no tiene tarifa.
+- **Pedidos:** búsqueda por código, documento y estado; la ficha muestra el paso que sigue (cotizar, anotar la aceptación, contratar) y permite emitir otra versión, anotar que no se aceptó, autorizar a quien recoge, anular antes de contratar y anular con devolución.
+- **Venta rápida:** precio, espacio y cobro en una pantalla. No ofrece zonas que exigen aprobación. Si otra persona ocupa el espacio o cambia el precio, no se cobra ni se reserva nada, se dice qué cambió y se sigue con el mismo pedido, que ya quedó registrado.
+- **Cotización A4:** solo el total final; nunca documentos ni teléfonos. Una versión reemplazada, vencida o rechazada dice «Sin valor».
+- **Ajustes de carga:** vigencia, términos, pago en destino y fotos al cargar.
+
+**Cambios en lo que ya existía:** los montos del panel separan los miles («S/ 2 676.00») también en ventas y encomiendas; los pasos, el resumen y los campos de personas y pagos de encomiendas pasaron a piezas compartidas.
+
+**Diferencias con la maqueta:** la ficha de un pedido anulado no dice quién lo anuló (la API no lo devuelve); «Asignar» no tiene botón hasta la 10.5b.
+
+**Hueco encontrado:** una empresa solo de carga no puede configurar sus precios en el panel. «Tarifario» exige el módulo de encomiendas y no maneja el cobro por metro lineal; «Tarifas» exige el de pasajeros. Por la API sí se puede. No estaba en la maqueta, así que no se implementó.
+
+**Verificación:**
+
+- E2E nuevo `26-carga` (empresa solo de carga): pedido con camión y excavadora de principio a fin, venta rápida con el espacio que otra persona ocupa, búsqueda, ajustes e impresión en una hoja A4; axe, teclado, modo oscuro y 390 px. Regresión completa: 163 pasan y 3 opcionales omitidas.
+- Integración de carga, encomiendas, reservas y accesos: 117/117; las lecturas nuevas, repetidas tras el último cambio.
+- Unitarias, tipos, lint y formato en verde. `importTrace` (Fase 7.1) mide tiempo y puede fallar con todas las suites en paralelo; sola pasa.
+- Impeccable (solo `detect`) sobre 25 capturas: sin defectos nuevos; los avisos de contraste son falsos (axe mide el fondo real).
+
+| Id | Pregunta | Recomendación |
+|---|---|---|
+| P128 | Aprobar la 10.5a y su commit local | Sí |
+| P129 | Precios de carga en el panel: abrir «Tarifario» y «Tarifas» a las empresas de carga, con el metro lineal | Sí, como parte propia (10.5e) antes del cierre 10.6: sin ella, una empresa solo de carga depende de la API |
+| P130 | Autorizar la 10.5b (asignar, aprobar y tolva) | Sí, después de P128 |
+
+- P128 a P130 resueltas el 2026-12-16 («aprobado, continua»): 10.5a aprobada y en commit, los precios de carga en el panel van como 10.5e antes del cierre 10.6, y 10.5b autorizada.

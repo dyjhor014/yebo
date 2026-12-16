@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { AppError } from '../../common/errors/app-error';
+import type { SalesChannelKind } from '../../generated/prisma/client';
 import type { RequestContextStore } from '../../infrastructure/context/request-context';
 import type { TenantDbService } from '../../infrastructure/database/tenant-db.service';
 import { EffectiveModulesService } from '../access/effective-modules.service';
@@ -52,5 +53,24 @@ export class SalesChannelAccess {
       }
     }
     return channel;
+  }
+
+  /** Los canales activos de esos tipos que la persona puede usar, por nombre. */
+  async usable(tx: Tx, kinds: readonly SalesChannelKind[]) {
+    const rows = await tx.salesChannel.findMany({
+      where: { isActive: true, kind: { in: [...kinds] } },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true },
+    });
+    const usable: { id: string; name: string; kind: SalesChannelKind; branchId: string | null }[] = [];
+    for (const { id, name } of rows) {
+      try {
+        const { kind, branchId } = await this.load(tx, id);
+        usable.push({ id, name, kind, branchId });
+      } catch (e) {
+        if (!(e instanceof AppError)) throw e; // Un canal que esta persona no usa no se ofrece.
+      }
+    }
+    return usable;
   }
 }

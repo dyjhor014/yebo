@@ -225,7 +225,9 @@ export function cents(amount: string): number | null {
   const v = amount.trim().replace(',', '.');
   return /^\d{1,10}(\.\d{1,2})?$/.test(v) ? Math.round(Number(v) * 100) : null;
 }
-export const soles = (c: number): string => `S/ ${(c / 100).toFixed(2)}`;
+/** «S/ 2 676.00»: los miles, separados por un espacio que no se parte. */
+export const soles = (c: number): string =>
+  `S/ ${(c / 100).toFixed(2).replace(/\B(?=(\d{3})+\.)/g, '\u00a0')}`;
 
 export function paidCents(payments: PaymentDraft[]): number | null {
   let total = 0;
