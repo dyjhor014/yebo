@@ -234,7 +234,7 @@ Aprobada el 2026-12-12 (commit `d5d1254`; migración aplicada a `yebo_dev` con c
 
 Aprobada el 2026-12-12 (commit `1cf646a`; migración aplicada a `yebo_dev` con copia previa).
 
-## Etapa 10.4 · Tolva compartida: en revisión
+## Etapa 10.4 · Tolva compartida: aprobada
 
 Solo API y base de datos; las pantallas van en la 10.5.
 
@@ -251,3 +251,43 @@ Solo API y base de datos; las pantallas van en la 10.5.
 | Pantallas (10.5) | El editor de planos aún no ofrece «Tolva» ni los ajustes de venta muestran el peso por persona: hoy solo por la API |
 | Motor de inventario (corrección) | Los cupos se sumaban en coma flotante y un grupo que cabía justo podía rechazarse (3 × 82,4 kg daba 247,20000000000002). Ahora se suman en milésimas enteras, la precisión de la base. Vale para todos los cupos |
 | Verificación | `truck-bed.int-spec.ts` (12), con 10 pasajes y 10 cargas a la vez por el último lugar. Integración 724/724 (61 suites); unitarias: API 168, contratos 134, web 109; E2E de venta 14/14. Mutaciones: 13 de 14 detectadas; la otra es equivalente (la cantidad se redondea de nuevo al escribirla). Se arregló una prueba intermitente de facturación (empate de fechas) |
+
+Aprobada el 2026-12-16 (commit `ee251b7`; migración aplicada a `yebo_dev` con copia previa), con sus tres reglas confirmadas: el infante en brazos no suma persona ni peso en la tolva; entran la carga general y las motos; sin el peso por persona no se venden pasajes en ella, pero sí se lleva carga.
+
+## Etapa 10.5 · Pantallas: maqueta aprobada
+
+Autorizada el 2026-12-16: solo la maqueta, sin código. Lienzo privado nuevo, [Carga y vehículos · maqueta 10.5](https://claude.ai/artifact/BzvTsY4oqdbQmbGXF2BdmF) (el de las etapas 7.5 a 9.8 no se abre desde la cuenta actual). Catorce piezas, de una empresa solo de carga y vehículos, salvo la tolva, de una con pasajes:
+
+1. **Nuevo pedido:** trayecto y personas, renglones (vehículos y carga), revisar y listo.
+2. **Venta rápida de vehículo** (F10-Q2) en una pantalla: cambió el precio, espacio ocupado y vendido.
+3. **Pedidos:** búsqueda y ficha; cotizar, otro total con motivo, aceptación, contratar, autorizar, anular con devolución y anulado.
+4. **Asignar a un viaje:** viaje, zona, plano de la cubierta, compatibilidad por medida y ocupación; no cabe, se ocupó, asignado y liberar.
+5. **Por aprobar:** aprobar, rechazar y lo que pidió uno mismo (cuatro ojos).
+6. **Carga del viaje**, dentro de «Salidas»: lo que sube y baja, la salida que deja algo sin cargar y el manifiesto con sus versiones.
+7. **Celular** (390 × 844): cargar con 4 fotos, deshacer, esperar aprobación y descargar.
+8. **Entregar carga:** cobro en destino, placa distinta, documento distinto y entregada.
+9. **Ajustes de carga.** 10. **Tolva:** zona en el editor de planos, peso por persona, venta y sin peso fijado.
+11. **Seguimiento público** en PC y 12. en el celular: la misma página para `YE-…` y `YC-…`.
+13. **Cotización A4** y 14. **manifiesto A4 horizontal**. Los términos y el formato del manifiesto son provisionales (P5 y normativa fluvial).
+
+**Revisión con Impeccable** (solo `detect`, telemetría apagada) y propia, sobre 66 estados y 114 capturas (escritorio y 390 px): el detector solo da el aviso conocido de la fuente de marca; contraste mínimo 5,00:1; controles de 44 px; sin desbordes. Corregidos a la vista: un pedido pagado que aparecía por cobrar, la pestaña activa y el conteo del celular, los desplegables sin indicador y los códigos partidos en el manifiesto.
+
+**Lo que las pantallas necesitan de la API y hoy no existe (P125):**
+
+- **Mostrador de carga:** canales, sucursales, tarifarios de carga, rutas y clases de tarifa de vehículos, sin exigir permisos de configuración.
+- **Viajes para asignar:** los que hacen el trayecto del pedido, con sus zonas, espacios libres y ocupados y lo que queda de cada cupo por tramo.
+- **Por aprobar:** la lista de asignaciones pendientes y quién pidió cada una (hoy la respuesta no lo dice).
+- **Entregar:** buscar por sucursal de destino; hoy solo por código, documento y estado.
+- **Carga del viaje:** peso de cada renglón, vehículo y fotos ya tomadas, para no abrir cada pedido.
+- **Impresos:** razón social y RUC.
+
+Son lecturas con los permisos que ya existen; no se esperan migraciones (se confirma al implementarlas).
+
+| Id | Pregunta | Recomendación |
+|---|---|---|
+| P124 | Aprobar la maqueta 10.5 | Sí, con los cambios que se pidan |
+| P125 | Agregar esas lecturas a la API, con cada parte | Sí |
+| P126 | Partir el código | **10.5a** pedidos, cotización, contratación, venta rápida, ajustes y cotización impresa; **10.5b** asignar, aprobar y tolva; **10.5c** carga del viaje, celular y manifiesto; **10.5d** entrega y seguimiento público. Cada una con sus E2E y su revisión |
+| P127 | Autorizar la 10.5a | Después de P124 a P126 |
+
+- P124 a P127 resueltas el 2026-12-16 («aprobado»): maqueta aprobada, lecturas nuevas de la API con cada parte, código en 10.5a–10.5d y 10.5a autorizada.
