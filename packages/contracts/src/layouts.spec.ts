@@ -1,9 +1,11 @@
+import { layoutPriceClasses } from './fares';
 import {
   bed,
   boatTemplate,
   busTemplate,
   cabin,
   fastBoatTemplate,
+  pooledZone,
   seat,
   seatRows,
   zone,
@@ -171,6 +173,34 @@ describe('validateLayout', () => {
     expect(messages({ ...bus, elements: bus.elements.filter((e) => e.kind !== 'SEAT') })).toEqual([
       'La zona «Salón» no tiene ningún elemento que vender',
     ]);
+  });
+
+  it('tolva compartida (10.4): personas y kg, las dos; admite medidas máximas', () => {
+    const tolva = (capacity: LayoutDocument['zones'][number]['capacity']) => ({
+      ...bus,
+      zones: bus.zones.map((z) =>
+        z.code === 'BODEGA'
+          ? {
+              ...pooledZone('TOLVA', 'Tolva', 'TRUCK_BED', 'PASSENGER', z.rect, capacity),
+              constraints: {
+                maxLengthM: 2,
+                maxWidthM: null,
+                maxHeightM: null,
+                maxUnitKg: null,
+                manualApproval: false,
+              },
+            }
+          : z,
+      ),
+    });
+    const persons = { dimension: 'PERSONS' as const, value: 6 };
+    const kg = { dimension: 'WEIGHT_KG' as const, value: 500 };
+    expect(messages(tolva([persons, kg]))).toEqual([]);
+    expect(messages(tolva([persons]))).toEqual(['La zona «Tolva» necesita también su capacidad en kg']);
+    expect(messages(tolva([kg]))).toEqual(['La zona «Tolva» necesita también su capacidad en personas']);
+    expect(messages(tolva([]))).toEqual(['La zona «Tolva» necesita su capacidad (personas, kg)']);
+    expect(layoutPriceClasses(tolva([persons, kg]), 'PASSENGER')).toEqual(['GENERAL', 'TOLVA']);
+    expect(deriveInventory(tolva([persons, kg])).summary.pooledPersons).toBe(6);
   });
 
   it('camarotes: capacidad = suma de sus camas; camas dentro y de 1 o 2; vender completo solo con camas', () => {

@@ -52,6 +52,16 @@ export interface BatchAllocationRequest {
   holders: HolderDemand[];
 }
 
+/** Lo libre de un viaje en un tramo (`legSpace`). */
+export interface LegSpace {
+  tripId: string;
+  slots: { zoneCode: string; total: number; free: number }[];
+  pools: { zoneCode: string; dimension: string; capacity: number; free: number }[];
+}
+
+/** En milésimas enteras (la precisión de la base): sin restos de coma flotante. */
+const milli = (n: number) => Math.round(n * 1000);
+
 type PoolAllocationRow = { id: string; pool_id: string; lo: number; hi: number; qty: string };
 type Segment = { seq: number; from: string; to: string };
 
@@ -366,6 +376,70 @@ export class InventoryService {
     return this.segments(tx, tripId);
   }
 
+  /**
+   * Lo libre de varios viajes a la vez, cada uno en su tramo (Fase 10.5b): por zona, los espacios de vehículos libres en
+   * todo el tramo y, de cada cupo, lo que queda en la parte más llena. Las mismas reglas que `availability`.
+   */
+  async legSpace(legs: readonly { tripId: string; fromSeq: number; toSeq: number }[]): Promise<LegSpace[]> {
+    if (legs.length === 0) return [];
+    const now = this.ctx.now();
+    const [ids, lows, highs] = [
+      legs.map((l) => l.tripId),
+      legs.map((l) => l.fromSeq),
+      legs.map((l) => l.toSeq),
+    ];
+    return this.db.transaction(async (tx) => {
+      const slots = await tx.$queryRaw<{ trip_id: string; zone_code: string; total: number; free: number }[]>`
+        SELECT l.trip_id::text, r.zone_code, count(*)::int AS total,
+               (count(*) FILTER (WHERE NOT EXISTS (
+                  SELECT 1 FROM resource_allocations a
+                   WHERE a.trip_resource_id = r.id AND a.stop_range && int4range(l.lo, l.hi) AND a.status <> 'RELEASED'
+                     AND NOT (a.status = 'HELD' AND a.hold_expires_at < ${now}))))::int AS free
+          FROM unnest(${ids}::uuid[], ${lows}::int[], ${highs}::int[]) AS l(trip_id, lo, hi)
+          JOIN trip_resources r ON r.trip_id = l.trip_id AND r.kind = 'VEHICLE_SLOT'
+         GROUP BY l.trip_id, r.zone_code`;
+      const pools = await tx.$queryRaw<
+        { trip_id: string; zone_code: string; dimension: string; capacity: string; used: string }[]
+      >`
+        SELECT l.trip_id::text, p.zone_code, p.dimension::text AS dimension, p.capacity::text,
+               (SELECT max(x.used) FROM (
+                  SELECT coalesce(sum(a.quantity), 0) AS used
+                    FROM generate_series(l.lo, l.hi - 1) AS s(seq)
+                    LEFT JOIN pool_allocations a
+                           ON a.pool_id = p.id AND a.stop_range @> s.seq AND a.status <> 'RELEASED'
+                          AND NOT (a.status = 'HELD' AND a.hold_expires_at < ${now})
+                   GROUP BY s.seq) x)::text AS used
+          FROM unnest(${ids}::uuid[], ${lows}::int[], ${highs}::int[]) AS l(trip_id, lo, hi)
+          JOIN trip_capacity_pools p ON p.trip_id = l.trip_id AND p.scope = 'ZONE'`;
+      return legs.map(({ tripId }) => ({
+        tripId,
+        slots: slots
+          .filter((r) => r.trip_id === tripId)
+          .map((r) => ({ zoneCode: r.zone_code, total: r.total, free: r.free })),
+        pools: pools
+          .filter((r) => r.trip_id === tripId)
+          .map((r) => {
+            const capacity = Number(r.capacity);
+            const free = Math.max(0, milli(capacity) - milli(Number(r.used))) / 1000;
+            return { zoneCode: r.zone_code, dimension: r.dimension, capacity, free };
+          }),
+      }));
+    });
+  }
+
+  /** Lo que ocupa cada tipo de titular en un cupo, en un tramo (Fase 10.5b): de quién son los kilos de la tolva. */
+  async poolUse(poolId: string, seq: number): Promise<Partial<Record<HolderType, number>>> {
+    const now = this.ctx.now();
+    const rows = await this.db.transaction(
+      (tx) => tx.$queryRaw<{ holder: HolderType; used: string }[]>`
+        SELECT holder_type::text AS holder, sum(quantity)::text AS used FROM pool_allocations
+         WHERE pool_id = ${poolId}::uuid AND stop_range @> ${seq}::int AND status <> 'RELEASED'
+           AND NOT (status = 'HELD' AND hold_expires_at < ${now})
+         GROUP BY 1`,
+    );
+    return Object.fromEntries(rows.map((r) => [r.holder, Number(r.used)]));
+  }
+
   private async segments(tx: Tx, tripId: string): Promise<Segment[]> {
     const stops = await tx.tripStop.findMany({
       where: { tripId },
@@ -461,18 +535,22 @@ export class InventoryService {
     results: Map<string, AllocationResult>,
   ): Promise<void> {
     // Demanda por titular y pool (un mismo pool pedido dos veces se suma) y demanda total por pool.
+    // En milésimas enteras, la precisión de los cupos (numeric(14,3)): sumar decimales en coma flotante pasaba el cupo
+    // por una fracción (3 × 82.4 = 247.20000000000002) y rechazaba a quien sí cabía (10.4).
+    const milli = (quantity: number) => Math.round(quantity * 1000);
+    const decimal = (thousandths: number) => (thousandths / 1000).toFixed(3);
     const perHolder = new Map<string, number>();
     const byPool = new Map<string, number>();
     for (const h of req.holders) {
       for (const d of h.pools ?? []) {
         const key = `${h.holderId}|${d.poolId}`;
-        perHolder.set(key, (perHolder.get(key) ?? 0) + d.quantity);
-        byPool.set(d.poolId, (byPool.get(d.poolId) ?? 0) + d.quantity);
+        perHolder.set(key, (perHolder.get(key) ?? 0) + milli(d.quantity));
+        byPool.set(d.poolId, (byPool.get(d.poolId) ?? 0) + milli(d.quantity));
       }
     }
     const demands = [...byPool].sort(([a], [b]) => a.localeCompare(b));
     const poolIds = demands.map(([id]) => id);
-    const quantities = demands.map(([, q]) => String(q));
+    const quantities = demands.map(([, q]) => decimal(q));
     if (poolIds.some((id) => !UUID.safeParse(id).success))
       throw invalid('Uno de los cupos no es de este viaje');
     const pools = await tx.$queryRaw<
@@ -521,7 +599,7 @@ export class InventoryService {
     // 4) Registro de cada asignación (una por titular y pool), para liberarla exactamente.
     const rowsIn = [...perHolder].map(([key, qty]) => {
       const [holderId, poolId] = key.split('|') as [string, string];
-      return { holderId, poolId, qty: String(qty) };
+      return { holderId, poolId, qty: decimal(qty) };
     });
     const rows = await tx.$queryRaw<{ id: string; holder_id: string }[]>`
       INSERT INTO pool_allocations (id, tenant_id, pool_id, stop_range, quantity, status, hold_expires_at,

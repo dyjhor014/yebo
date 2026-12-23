@@ -11,8 +11,8 @@ type Section = {
   href: string;
   label: string;
   permission: string;
-  /** Módulo que la empresa necesita además del permiso (sin él, la sección no aparece). */
-  module?: string;
+  /** Módulo que la empresa necesita además del permiso; con varios, basta uno (sin él, la sección no aparece). */
+  module?: string | readonly string[];
   icon:
     | 'site'
     | 'pin'
@@ -34,18 +34,24 @@ type Section = {
     | 'search'
     | 'transfer'
     | 'deliver'
-    | 'exception';
-  /** Grupo del carril (maquetas 7.5, 8.6 y 9.6): la venta, las encomiendas, la operación diaria y la configuración de la empresa. */
-  group: 'sales' | 'parcels' | 'ops' | 'config';
+    | 'exception'
+    | 'order'
+    | 'approve';
+  /** Grupo del carril (maquetas 7.5, 8.6, 9.6 y 10.5): la venta, las encomiendas, la carga, la operación diaria y la configuración de la empresa. */
+  group: 'sales' | 'parcels' | 'cargo' | 'ops' | 'config';
 };
 
 /** Grupos del carril, en el orden en que se muestran. */
 const GROUPS: readonly { id: Section['group']; label: string }[] = [
   { id: 'sales', label: 'Venta' },
   { id: 'parcels', label: 'Encomiendas' },
+  { id: 'cargo', label: 'Carga' },
   { id: 'ops', label: 'Operación' },
   { id: 'config', label: 'Configuración' },
 ];
+
+/** La carga general y la maquinaria usan CARGO; los vehículos, VEHICLE_TRANSPORT: cualquiera abre sus secciones. */
+export const CARGO_MODULES = ['CARGO', 'VEHICLE_TRANSPORT'] as const;
 
 /**
  * Secciones del carril, según el permiso (y el módulo) de cada una: sin enlaces a lo que no se puede usar. El orden
@@ -78,12 +84,12 @@ export const SECTIONS: readonly Section[] = [
     icon: 'boarding',
     group: 'ops',
   },
-  // Salidas sin pasajes (Fase 9.8): la salida y la llegada de los viajes, y la carga que llevan.
+  // Salidas sin pasajes (Fases 9.8 y 10.5c): la salida y la llegada de los viajes, y la carga que llevan.
   {
     href: '/panel/salidas',
     label: 'Salidas',
     permission: 'boarding.manage',
-    module: 'PARCELS',
+    module: ['PARCELS', ...CARGO_MODULES],
     icon: 'departure',
     group: 'ops',
   },
@@ -96,12 +102,12 @@ export const SECTIONS: readonly Section[] = [
     group: 'ops',
   },
   { href: '/panel/rutas', label: 'Rutas', permission: 'routes.manage', icon: 'route', group: 'ops' },
-  // Tarifas de pasajes: sin el módulo de pasajeros no aparece (P101).
+  // Tarifas de pasajes (P101) y de vehículos (10.5e): sin ninguno de los dos módulos no aparece.
   {
     href: '/panel/tarifas',
     label: 'Tarifas',
     permission: 'fares.manage',
-    module: 'PASSENGERS',
+    module: ['PASSENGERS', 'VEHICLE_TRANSPORT'],
     icon: 'fare',
     group: 'ops',
   },
@@ -174,7 +180,8 @@ export const SECTIONS: readonly Section[] = [
     href: '/panel/tarifario',
     label: 'Tarifario',
     permission: 'rates.manage',
-    module: 'PARCELS',
+    // Los tarifarios de encomiendas y los de carga (10.5e).
+    module: ['PARCELS', 'CARGO'],
     icon: 'rate',
     group: 'config',
   },
@@ -194,6 +201,47 @@ export const SECTIONS: readonly Section[] = [
     icon: 'settings',
     group: 'config',
   },
+  // Carga y vehículos (Fase 10.5, maqueta aprobada)
+  {
+    href: '/panel/nuevo-pedido',
+    label: 'Nuevo pedido',
+    permission: 'cargo.quote',
+    module: CARGO_MODULES,
+    icon: 'order',
+    group: 'cargo',
+  },
+  {
+    href: '/panel/pedidos',
+    label: 'Pedidos',
+    permission: 'cargo.read',
+    module: CARGO_MODULES,
+    icon: 'search',
+    group: 'cargo',
+  },
+  {
+    href: '/panel/por-aprobar',
+    label: 'Por aprobar',
+    permission: 'cargo.assignment.approve',
+    module: CARGO_MODULES,
+    icon: 'approve',
+    group: 'cargo',
+  },
+  {
+    href: '/panel/entregar-carga',
+    label: 'Entregar carga',
+    permission: 'cargo.deliver',
+    module: CARGO_MODULES,
+    icon: 'deliver',
+    group: 'cargo',
+  },
+  {
+    href: '/panel/ajustes-carga',
+    label: 'Ajustes de carga',
+    permission: 'cargo.configure',
+    module: CARGO_MODULES,
+    icon: 'settings',
+    group: 'config',
+  },
 ];
 
 /** La persona puede usar la sección: tiene el permiso y la empresa, el módulo. */
@@ -201,7 +249,9 @@ export const canOpen = (
   s: Section,
   can: (permission: string) => boolean,
   hasModule: (module: string) => boolean,
-) => can(s.permission) && (!s.module || hasModule(s.module));
+) =>
+  can(s.permission) &&
+  (!s.module || (typeof s.module === 'string' ? hasModule(s.module) : s.module.some(hasModule)));
 
 const ICON_PATHS: Record<Section['icon'], ReactNode> = {
   site: (
@@ -293,6 +343,14 @@ const ICON_PATHS: Record<Section['icon'], ReactNode> = {
     <>
       <path d="M20 12l-8 8-9-9V3h8z" />
       <circle cx="7.5" cy="7.5" r="1.5" />
+    </>
+  ),
+  // Nuevo pedido de carga.
+  order: <path d="M12 5v14M5 12h14" />,
+  approve: (
+    <>
+      <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" />
+      <path d="M8.5 12l2.5 2.5 4.5-5" />
     </>
   ),
   receive: (
@@ -387,8 +445,9 @@ function Frame({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [path]);
-  // Escanear boletos (maqueta 8.6) y recibir un traslado (maqueta 9.6) usan toda la pantalla del celular: sin carril.
-  if (/^\/panel\/(embarque\/[^/]+|traslados)\/escanear$/.test(path)) {
+  // Escanear boletos (maqueta 8.6), recibir un traslado (9.6) y cargar en el muelle (10.5) usan toda la pantalla del
+  // celular: sin carril.
+  if (/^\/panel\/((embarque\/[^/]+|traslados)\/escanear|salidas\/cargar)$/.test(path)) {
     return <div className="min-h-dvh bg-canvas text-ink">{children}</div>;
   }
   return (

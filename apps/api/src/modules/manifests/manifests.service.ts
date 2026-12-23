@@ -39,7 +39,7 @@ const SUMMARY_SELECT = {
 type SummaryRow = Prisma.ManifestGetPayload<{ select: typeof SUMMARY_SELECT }>;
 
 /**
- * Manifiesto de pasajeros (Fase 8.5; F8-Q9). Lista a quien viaja: los boletos vigentes de paradas que aún no salen y los
+ * Manifiesto de pasajeros (Fase 8.5; F8-Q9); el de carga (10.3c, tipo CARGO) está en el módulo de carga. Lista a quien viaja: los boletos vigentes de paradas que aún no salen y los
  * embarcados de las que ya salieron (ni no presentados ni denegados). El contenido, con los documentos completos, se
  * guarda cifrado y ligado a su fila; emitirlo o verlo deja una fila por pasajero en el registro de accesos.
  */
@@ -70,7 +70,7 @@ export class ManifestsService {
       const { content, customerIds } = await this.build(tx, tripId, input, company);
       if (content.passengers.length === 0) throw conflict('No hay pasajeros que listar en el manifiesto');
       const last = await tx.manifest.findFirst({
-        where: { tripId, stopSeq: input.stopSeq },
+        where: { tripId, type: 'PASSENGER', stopSeq: input.stopSeq },
         orderBy: { version: 'desc' },
         select: { version: true },
       });
@@ -106,7 +106,7 @@ export class ManifestsService {
     return this.db.transaction(async (tx) => {
       if (!(await tx.trip.findFirst({ where: { id: tripId }, select: { id: true } }))) throw TRIP_NOT_FOUND();
       const rows = await tx.manifest.findMany({
-        where: { tripId },
+        where: { tripId, type: 'PASSENGER' },
         orderBy: [{ issuedAt: 'desc' }, { version: 'desc' }],
         select: SUMMARY_SELECT,
       });
@@ -121,7 +121,7 @@ export class ManifestsService {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
     return this.db.transaction(async (tx) => {
       const row = await tx.manifest.findFirst({
-        where: { id },
+        where: { id, type: 'PASSENGER' },
         select: { ...SUMMARY_SELECT, contentCiphertext: true, keyVersion: true },
       });
       if (!row) throw NOT_FOUND();
@@ -133,7 +133,7 @@ export class ManifestsService {
         ),
       );
       const newer = await tx.manifest.count({
-        where: { tripId: row.tripId, stopSeq: row.stopSeq, version: { gt: row.version } },
+        where: { tripId: row.tripId, type: 'PASSENGER', stopSeq: row.stopSeq, version: { gt: row.version } },
       });
       // A quién corresponde cada boleto listado, para el registro de accesos (el contenido no lleva ids de clientes).
       const items = await tx.bookingItem.findMany({

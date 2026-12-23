@@ -29,6 +29,7 @@ export const ZONE_KINDS = [
   'HOLD',
   'CARGO_DECK',
   'VEHICLE_DECK',
+  'TRUCK_BED',
 ] as const;
 export const ZoneKindSchema = z.enum(ZONE_KINDS);
 export type ZoneKind = z.infer<typeof ZoneKindSchema>;
@@ -76,6 +77,8 @@ export const ZONE_RULES: Record<
     dimensions: readonly CapacityDimension[];
     /** POOLED: exige al menos una regla de capacidad. */
     needsCapacity: boolean;
+    /** Exige TODAS sus dimensiones, no solo una (la tolva: sin el peso, personas y carga no compartirían cupo). */
+    needsEveryDimension?: boolean;
     priceClass: string;
   }
 > = {
@@ -152,6 +155,17 @@ export const ZONE_RULES: Record<
     dimensions: ['WEIGHT_KG', 'LINEAR_M'],
     needsCapacity: false,
     priceClass: 'VEHICULO',
+  },
+  // Fase 10.4 (F10-Q12): la tolva de una camioneta lleva personas y carga con el mismo cupo de peso. Se vende como
+  // pasaje (una persona y el peso por persona que fija la empresa) y recibe carga (solo su peso).
+  TRUCK_BED: {
+    mode: 'POOLED',
+    services: ['PASSENGER'],
+    elements: [],
+    dimensions: ['PERSONS', 'WEIGHT_KG'],
+    needsCapacity: true,
+    needsEveryDimension: true,
+    priceClass: 'TOLVA',
   },
 };
 
@@ -384,8 +398,18 @@ export function validateLayout(doc: LayoutDocument): LayoutIssue[] {
         `La zona «${z.name}» necesita su capacidad (${rules.dimensions.map((d) => DIMENSION_LABEL[d]).join(', ')})`,
       );
     }
-    if (z.constraints && z.kind !== 'VEHICLE_DECK' && z.kind !== 'CARGO_DECK') {
-      add(`${p}.constraints`, 'Las medidas máximas solo aplican a cubiertas de carga o de vehículos');
+    const missing = rules.dimensions.filter((d) => !seen.has(d));
+    if (rules.needsEveryDimension && z.capacity.length > 0 && missing.length > 0) {
+      add(
+        `${p}.capacity`,
+        `La zona «${z.name}» necesita también su capacidad en ${missing.map((d) => DIMENSION_LABEL[d]).join(', ')}`,
+      );
+    }
+    if (z.constraints && !['VEHICLE_DECK', 'CARGO_DECK', 'TRUCK_BED'].includes(z.kind)) {
+      add(
+        `${p}.constraints`,
+        'Las medidas máximas solo aplican a cubiertas de carga o de vehículos y a tolvas',
+      );
     }
   });
   doc.zones.forEach((a, i) =>

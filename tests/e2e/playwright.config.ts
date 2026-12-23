@@ -16,6 +16,8 @@ import { ADMIN_URL, API_ENV, E2E, ROOT } from './support/env';
  *  - embarque: embarque en el escritorio y en el celular, y manifiesto (8.6c).
  *  - venta: Vender pasaje y Ajustes de venta en el panel (8.6a).
  *  - encomiendas: tarifario, almacenes y ajustes de una empresa solo de encomiendas (9.6a).
+ *  - carga: pedidos, cotización, venta rápida, asignar, aprobar, cargar en el muelle y manifiesto de una empresa solo de carga (10.5a–c).
+ *  - tolva: la tolva compartida en el editor, los ajustes, la venta y la carga (10.5b).
  *  - criterio8: el criterio de la Fase 8: mostrador, agencia y en línea compiten por el mismo lugar (8.7).
  *  - criterio7: el criterio de la Fase 7 con la ficha del viaje: capacidad por tramo de la lancha y el bus (7.7).
  */
@@ -186,6 +188,27 @@ export default defineConfig({
       name: 'salidas',
       testMatch: /25-.*\.spec\.ts/,
       dependencies: ['criterio9'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      // 10.5a–e: pedidos, venta rápida, asignar, aprobar, cargar en el muelle, manifiesto, entregar, seguimiento y precios, con una empresa solo de carga.
+      name: 'carga',
+      testMatch: /(2[689]|30)-.*\.spec\.ts/,
+      dependencies: ['recorrido'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      // Criterio de la Fase 10, con la empresa solo de carga, después de todo lo suyo.
+      name: 'criterio10',
+      testMatch: /31-.*\.spec\.ts/,
+      dependencies: ['carga'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
+      // 10.5b: la tolva compartida, con una empresa terrestre de pasajeros y carga.
+      name: 'tolva',
+      testMatch: /27-.*\.spec\.ts/,
+      dependencies: ['recorrido'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {

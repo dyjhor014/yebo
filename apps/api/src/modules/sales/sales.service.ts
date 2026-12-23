@@ -11,14 +11,16 @@ const invalid = (message: string) => new AppError('VALIDATION_FAILED', message, 
 /** Alfabeto de los códigos legibles: sin 0, O, 1 ni I. */
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
-/** Una línea de la venta con su origen tipado: un pasajero de una reserva o un envío (9.2). */
+/** Una línea de la venta con su origen tipado: un pasajero de una reserva, un envío (9.2) o un pedido de carga (10.2a). */
 export type SaleLineInput = {
   description: string;
   unitPrice: Prisma.Decimal;
   discount: Prisma.Decimal;
   discountReason: string | null;
 } & (
-  { concept: 'PASSENGER_FARE'; bookingItemId: string } | { concept: 'PARCEL_FREIGHT'; shipmentId: string }
+  | { concept: 'PASSENGER_FARE'; bookingItemId: string }
+  | { concept: 'PARCEL_FREIGHT'; shipmentId: string }
+  | { concept: 'CARGO_FREIGHT'; cargoOrderId: string }
 );
 
 export interface RecordSaleInput {
@@ -83,6 +85,7 @@ export class SalesService {
         lineTotal: l.unitPrice.minus(l.discount),
         bookingItemId: l.concept === 'PASSENGER_FARE' ? l.bookingItemId : null,
         shipmentId: l.concept === 'PARCEL_FREIGHT' ? l.shipmentId : null,
+        cargoOrderId: l.concept === 'CARGO_FREIGHT' ? l.cargoOrderId : null,
       })),
     });
     for (const p of input.payments) {
@@ -127,10 +130,19 @@ export class SalesService {
 
   /** Anula la línea activa de un envío (9.4b), si la tiene, y su venta si se queda sin líneas. Los pagos no cambian. */
   async cancelShipmentLineIn(tx: Tx, shipmentId: string): Promise<void> {
-    const line = await tx.saleLine.findFirst({
-      where: { shipmentId, status: 'ACTIVE' },
-      select: { id: true, saleId: true },
-    });
+    await this.cancelLineWhere(tx, { shipmentId, status: 'ACTIVE' });
+  }
+
+  /** Anula la línea activa de un pedido de carga (10.3c), si la tiene, y su venta si se queda sin líneas. */
+  async cancelCargoLineIn(tx: Tx, cargoOrderId: string): Promise<void> {
+    await this.cancelLineWhere(tx, { cargoOrderId, status: 'ACTIVE' });
+  }
+
+  private async cancelLineWhere(
+    tx: Tx,
+    where: { shipmentId: string; status: 'ACTIVE' } | { cargoOrderId: string; status: 'ACTIVE' },
+  ): Promise<void> {
+    const line = await tx.saleLine.findFirst({ where, select: { id: true, saleId: true } });
     if (!line) return;
     await tx.saleLine.updateMany({ where: { id: line.id }, data: { status: 'CANCELLED' } });
     if ((await tx.saleLine.count({ where: { saleId: line.saleId, status: 'ACTIVE' } })) === 0) {

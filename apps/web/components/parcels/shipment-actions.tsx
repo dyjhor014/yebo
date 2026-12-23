@@ -55,7 +55,8 @@ export function Panel({
   children,
 }: {
   title: string;
-  onBack: () => void;
+  /** Sin él (el paso que sigue, a la vista en la ficha) no hay «Volver» ni se mueve el foco. */
+  onBack?: () => void;
   onSubmit?: () => Promise<string | null>;
   submitLabel?: string;
   danger?: boolean;
@@ -67,7 +68,9 @@ export function Panel({
   const alert = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => {
+    if (onBack) heading.current?.focus();
+  }, []);
   useEffect(() => {
     if (error) alert.current?.scrollIntoView({ block: 'nearest' });
   }, [error]);
@@ -89,7 +92,7 @@ export function Panel({
       role="group"
       aria-labelledby={id}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') onBack();
+        if (e.key === 'Escape') onBack?.();
       }}
       className="rounded-xl border-2 border-control-strong p-4"
     >
@@ -114,16 +117,18 @@ export function Panel({
               {busy ? 'Un momento…' : submitLabel}
             </button>
           )}
-          <button type="button" className={SECONDARY} disabled={busy} onClick={onBack}>
-            Volver
-          </button>
+          {onBack && (
+            <button type="button" className={SECONDARY} disabled={busy} onClick={onBack}>
+              Volver
+            </button>
+          )}
         </div>
       </form>
     </div>
   );
 }
 
-function Group({ legend, children }: { legend: string; children: ReactNode }) {
+export function Group({ legend, children }: { legend: string; children: ReactNode }) {
   return (
     <fieldset className="flex min-w-0 flex-col gap-4">
       <legend className="pb-2 font-semibold">{legend}</legend>

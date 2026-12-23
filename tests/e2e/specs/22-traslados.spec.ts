@@ -3,6 +3,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalScroll } from '../support/a11y';
 import { CAPTURAS, capture } from '../support/capture';
 import { E2E, hostUrl } from '../support/env';
+import { renewSession } from '../support/session';
 
 /**
  * Fase 9.6c · Traslados en el escritorio y recibir en el celular (maqueta 9.6), con la empresa solo de encomiendas de
@@ -18,6 +19,7 @@ test.use({ storageState: '.auth/encomiendas.json', viewport: { width: 1440, heig
 
 const HOST = `solo-encomiendas.${E2E.baseDomain}`;
 const url = (path: string) => hostUrl(HOST, path);
+renewSession(hostUrl(HOST, ''), '.auth/encomiendas.json');
 const dialog = (page: Page) => page.locator('dialog[open]');
 const detail = (page: Page) => page.getByRole('region', { name: /^TR-/ });
 /** PNG de 8×8: una foto del daño que el celular reduce y sube. */

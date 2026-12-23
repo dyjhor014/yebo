@@ -60,6 +60,7 @@ export class BookingPlanner {
         passengerRequiredFields: true,
         infantFareAmount: true,
         counterGraceMinutes: true,
+        passengerWeightKg: true,
       },
     });
     if (!row) throw new Error('La empresa no tiene ajustes');
@@ -68,7 +69,23 @@ export class BookingPlanner {
       requiredPassengerFields: row.passengerRequiredFields as PassengerOptionalField[],
       infantFareAmount: row.infantFareAmount.toFixed(2),
       counterGraceMinutes: row.counterGraceMinutes,
+      passengerWeightKg: row.passengerWeightKg?.toFixed(3) ?? null,
     };
+  }
+
+  /**
+   * Los cupos que puede ocupar un pasajero en esos lugares: los de personas y, en la tolva compartida (10.4), el de
+   * peso de su zona. Para liberar antes las retenciones vencidas que estorban.
+   */
+  async poolsToFree(tx: Tx, tripId: string, places: BookingPlace[]): Promise<{ id: string }[]> {
+    const zoneCodes = places.flatMap((p) => ('zoneCode' in p ? [p.zoneCode] : []));
+    return tx.tripCapacityPool.findMany({
+      where: {
+        tripId,
+        OR: [{ dimension: 'PERSONS' }, { dimension: 'WEIGHT_KG', zoneCode: { in: zoneCodes } }],
+      },
+      select: { id: true },
+    });
   }
 
   /** El viaje y su tramo, con sus lugares y tarifas. `codes`: los recursos que se van a pedir. */
@@ -121,20 +138,39 @@ export class BookingPlanner {
       {
         id: string;
         scope: string;
+        dimension: string;
         zone_code: string | null;
         kind: string | null;
         service: string | null;
         price_class_code: string | null;
       }[]
     >`
-      SELECT p.id::text, p.scope::text AS scope, p.zone_code, z.kind::text AS kind, z.service::text AS service,
-             z.price_class_code
+      SELECT p.id::text, p.scope::text AS scope, p.dimension::text AS dimension, p.zone_code, z.kind::text AS kind,
+             z.service::text AS service, z.price_class_code
         FROM trip_capacity_pools p
         LEFT JOIN layout_zones z ON z.layout_version_id = ${trip.layoutVersionId}::uuid AND z.code = p.zone_code
-       WHERE p.trip_id = ${trip.id}::uuid AND p.dimension = 'PERSONS'`;
-    const zonePool = new Map(
-      pools.filter((p) => p.scope === 'ZONE' && p.zone_code).map((p) => [p.zone_code as string, p]),
-    );
+       WHERE p.trip_id = ${trip.id}::uuid
+         AND (p.dimension = 'PERSONS' OR (p.dimension = 'WEIGHT_KG' AND z.kind = 'TRUCK_BED'))`;
+    const zonePools = (dimension: string) =>
+      new Map(
+        pools
+          .filter((p) => p.scope === 'ZONE' && p.zone_code && p.dimension === dimension)
+          .map((p) => [p.zone_code as string, p]),
+      );
+    const zonePool = zonePools('PERSONS');
+    const weightPool = zonePools('WEIGHT_KG');
+    // Tolva compartida (10.4): cada pasajero suma también el peso por persona de la empresa.
+    const weightDemand = async (zoneCode: string): Promise<PlannedPlace['pools']> => {
+      const pool = weightPool.get(zoneCode);
+      if (!pool) return [];
+      const { passengerWeightKg } = await this.settings(tx);
+      if (passengerWeightKg === null) {
+        throw conflict(
+          `La zona ${zoneCode} comparte su peso con la carga: fija el peso por persona en los ajustes de venta`,
+        );
+      }
+      return [{ poolId: pool.id, quantity: Number(passengerWeightKg) }];
+    };
 
     // Precio de cada clase pedida: la tarifa vigente del par en la fecha del viaje.
     const fares = new Map<string, PlannedPlace['fare']>();
@@ -200,7 +236,7 @@ export class BookingPlanner {
           resourceCode: null,
           zoneCode: place.zoneCode,
           priceClassCode,
-          pools: [{ poolId: z.id, quantity: 1 }],
+          pools: [{ poolId: z.id, quantity: 1 }, ...(await weightDemand(place.zoneCode))],
           fare: await fareFor(priceClassCode),
         };
       },

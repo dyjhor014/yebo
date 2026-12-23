@@ -1,5 +1,6 @@
 import {
   BookingSettingsSchema,
+  UpdateBookingSettingsSchema,
   ExchangeBookingRequestSchema,
   CreateBookingRequestSchema,
   IdempotencyKeySchema,
@@ -129,12 +130,14 @@ describe('reservas', () => {
         requiredPassengerFields: ['phone'],
         infantFareAmount: '10',
         counterGraceMinutes: 0,
+        passengerWeightKg: '80.5',
       }),
     ).toEqual({
       holdMinutes: 15,
       requiredPassengerFields: ['phone'],
       infantFareAmount: '10.00',
       counterGraceMinutes: 0,
+      passengerWeightKg: '80.500',
     });
     expect(
       BookingSettingsSchema.safeParse({
@@ -142,6 +145,7 @@ describe('reservas', () => {
         requiredPassengerFields: [],
         infantFareAmount: '0',
         counterGraceMinutes: 0,
+        passengerWeightKg: '80.5',
       }).success,
     ).toBe(false);
     expect(
@@ -150,8 +154,24 @@ describe('reservas', () => {
         requiredPassengerFields: ['phone', 'phone'],
         infantFareAmount: '0',
         counterGraceMinutes: 0,
+        passengerWeightKg: '80.5',
       }).success,
     ).toBe(false);
+  });
+
+  it('peso por persona en la tolva (10.4): de 1 a 300 kg, o sin fijar; al guardar es opcional', () => {
+    const base = {
+      holdMinutes: 15,
+      requiredPassengerFields: [],
+      infantFareAmount: '0',
+      counterGraceMinutes: 0,
+    };
+    const weight = (passengerWeightKg: unknown) =>
+      BookingSettingsSchema.safeParse({ ...base, passengerWeightKg });
+    for (const ok of ['1', '80.125', '300', null]) expect(weight(ok).success).toBe(true);
+    for (const bad of ['0.999', '300.001', '80.1234', '', 80]) expect(weight(bad).success).toBe(false);
+    expect(BookingSettingsSchema.safeParse(base).success).toBe(false);
+    expect(UpdateBookingSettingsSchema.parse(base)).not.toHaveProperty('passengerWeightKg');
   });
 
   it('cambio (8.4): tramo, pasajeros y lugares sin repetir, y motivo', () => {

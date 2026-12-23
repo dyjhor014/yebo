@@ -32,7 +32,7 @@ const board: DeskBoard = {
   travelDate: '2026-11-30',
   personsFree: 40,
   zones: [
-    { code: 'SALON', name: 'Salón', deck: 1, places: [place('1A'), place('1B')], pooled: null },
+    { code: 'SALON', name: 'Salón', deck: 1, places: [place('1A'), place('1B')], pooled: null, bed: null },
     {
       code: 'CAMAROTES',
       name: 'Camarotes',
@@ -43,6 +43,7 @@ const board: DeskBoard = {
         place('C1-B2', { kind: 'BED', parentCode: 'C1' }),
       ],
       pooled: null,
+      bed: null,
     },
     {
       code: 'LIBRE',
@@ -50,6 +51,7 @@ const board: DeskBoard = {
       deck: 2,
       places: [],
       pooled: { free: 10, priceClassCode: 'GENERAL', price: '60.00' },
+      bed: null,
     },
   ],
 };

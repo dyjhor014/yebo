@@ -3,12 +3,13 @@
 import {
   AMOUNT_STEPS,
   BASES_WITH_VOLUME,
-  CHARGE_BASES,
+  LINEAR_STEPS,
   VOLUME_STEPS,
   WEIGHT_STEPS,
   type ChargeBasis,
   type GoodsCategory,
   type Place,
+  type RateService,
   type RateVersion,
 } from '@yebo/contracts';
 import { Dialog } from '@yebo/ui/dialog';
@@ -18,6 +19,7 @@ import { DANGER_BUTTON, Empty, ROW_ACTION } from '@/components/panel/kit';
 import {
   BASIS_NAME,
   PRICE_NAME,
+  basesOf,
   newRule,
   pairLabel,
   plain,
@@ -36,19 +38,23 @@ const TD = 'px-3 py-2.5 align-middle text-sm';
 const step = (v: string, unit: string, exact: string) => (v === exact ? 'Exacto' : `${trimZeros(v)} ${unit}`);
 const weightStep = (v: string) => step(v, 'kg', WEIGHT_STEPS[0]);
 const volumeStep = (v: string) => step(v, 'm³', VOLUME_STEPS[0]);
+const linearStep = (v: string) => step(v, 'm', LINEAR_STEPS[0]);
+/** El peso no cuenta cuando se cobra solo el volumen o solo el largo. */
+const weighs = (basis: ChargeBasis) => basis !== 'VOLUME' && basis !== 'LINEAR';
 
 /** «Factor 6000 cm³ por kg · el total se redondea a S/ 0.10 · mínimo S/ 10.00». */
-export function settingsSummary(v: RateVersion): string {
+export function settingsSummary(v: RateVersion, service: RateService): string {
   return [
     v.volumetricFactor !== null && `factor ${v.volumetricFactor} cm³ por kg`,
-    v.chargeBasis !== 'VOLUME' &&
-      v.weightStep !== WEIGHT_STEPS[0] &&
-      `el peso sube a ${weightStep(v.weightStep)}`,
+    weighs(v.chargeBasis) && v.weightStep !== WEIGHT_STEPS[0] && `el peso sube a ${weightStep(v.weightStep)}`,
     BASES_WITH_VOLUME.includes(v.chargeBasis) &&
       v.volumeStep !== VOLUME_STEPS[0] &&
       `el volumen sube a ${volumeStep(v.volumeStep)}`,
+    v.chargeBasis === 'LINEAR' &&
+      v.linearStep !== LINEAR_STEPS[0] &&
+      `el largo sube a ${linearStep(v.linearStep)}`,
     `el total se redondea a S/ ${v.amountStep}`,
-    v.minCharge !== null && `mínimo por envío S/ ${v.minCharge}`,
+    v.minCharge !== null && `mínimo por ${service === 'CARGO' ? 'pedido' : 'envío'} S/ ${v.minCharge}`,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -139,12 +145,14 @@ export function RulesTable({
 }
 
 export function RateDraftForm({
+  service,
   form,
   onChange,
   places,
   categories,
   badRule,
 }: {
+  service: RateService;
   form: RateForm;
   onChange: (f: RateForm) => void;
   places: Place[];
@@ -164,7 +172,7 @@ export function RateDraftForm({
           value={form.basis}
           onChange={(e) => set({ basis: e.target.value as ChargeBasis })}
         >
-          {CHARGE_BASES.map((b) => (
+          {basesOf(service).map((b) => (
             <option key={b} value={b}>
               {BASIS_NAME[b]}
             </option>
@@ -176,10 +184,10 @@ export function RateDraftForm({
             inputMode="numeric"
             value={form.factor}
             onChange={(e) => set({ factor: e.target.value })}
-            hint="Lo decide tu empresa: YEBO no propone ninguno. Se compara bulto por bulto."
+            hint="Lo decide tu empresa: YEBO no propone ninguno. Se compara unidad por unidad."
           />
         )}
-        {form.basis !== 'VOLUME' && (
+        {weighs(form.basis) && (
           <Select
             label="El peso sube a"
             value={form.weightStep}
@@ -205,6 +213,20 @@ export function RateDraftForm({
             ))}
           </Select>
         )}
+        {form.basis === 'LINEAR' && (
+          <Select
+            label="El largo sube a"
+            value={form.linearStep}
+            onChange={(e) => set({ linearStep: e.target.value as RateForm['linearStep'] })}
+            hint="Se suma el largo de cada unidad: lo que ocupa en la cubierta."
+          >
+            {LINEAR_STEPS.map((s) => (
+              <option key={s} value={s}>
+                {linearStep(s)}
+              </option>
+            ))}
+          </Select>
+        )}
         <Select
           label="El total se redondea a"
           value={form.amountStep}
@@ -217,7 +239,7 @@ export function RateDraftForm({
           ))}
         </Select>
         <Input
-          label="Mínimo por envío (S/), opcional"
+          label={`Mínimo por ${service === 'CARGO' ? 'pedido' : 'envío'} (S/), opcional`}
           inputMode="decimal"
           value={form.min}
           onChange={(e) => set({ min: e.target.value })}
@@ -233,7 +255,8 @@ export function RateDraftForm({
         <p className="text-sm text-ink-muted">
           Gana la más específica: par y categoría, par, categoría y, al final, la general. El rango incluye
           donde empieza y no donde termina.
-          {form.basis === 'FIXED' && ' El monto fijo es por cada categoría del envío, no por bulto.'}
+          {form.basis === 'FIXED' &&
+            ` El monto fijo es por cada categoría del ${service === 'CARGO' ? 'pedido, no por unidad' : 'envío, no por bulto'}.`}
         </p>
         {form.rules.length === 0 ? (
           <Empty>

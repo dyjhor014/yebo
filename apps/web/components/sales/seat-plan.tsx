@@ -1,8 +1,13 @@
 'use client';
 
 import type { DeskBoard, DeskPlace, DeskZone } from '@yebo/contracts';
-import { SECONDARY, ScrollRegion } from '@yebo/ui/form';
+import { SECONDARY, ScrollRegion, Warning } from '@yebo/ui/form';
+import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { OccupancyBars } from '@/components/cargo/occupancy-bars';
+import { usePanel } from '@/components/panel/panel-session';
+import { bar } from '@/lib/cargo-assign';
+import { kilos } from '@/lib/cargo-format';
 import { placeLabel, togglePlace, type Picked } from '@/lib/sale-draft';
 
 /** «2A» antes que «10A». */
@@ -34,7 +39,8 @@ export function SeatPlan({
             <ZonePrice zone={z} />
           </h3>
           <Places zone={z} picked={picked} max={max} onToggle={toggle} />
-          {z.pooled && (
+          {z.bed && <Bed zone={z} bed={z.bed} count={picked.zones[z.code] ?? 0} />}
+          {z.pooled && !(z.bed && z.bed.passengerKg === null) && (
             <Pooled
               zone={z}
               count={picked.zones[z.code] ?? 0}
@@ -196,6 +202,62 @@ function SeatGrid({
   );
 }
 
+/** La tolva (Fase 10.5b): las personas y la carga comparten los kilos, y manda lo que se acabe primero. */
+function Bed({ zone, bed, count }: { zone: DeskZone; bed: NonNullable<DeskZone['bed']>; count: number }) {
+  const { can } = usePanel();
+  const each = bed.passengerKg;
+  if (each === null)
+    return (
+      <div className="flex flex-col items-start gap-2.5">
+        <Warning>
+          No se venden pasajes en {zone.name}: falta fijar el peso por persona en Ajustes de venta. La carga
+          sí se puede llevar.
+        </Warning>
+        {can('bookings.configure') && (
+          <Link href="/panel/ajustes-venta" className={SECONDARY}>
+            Ir a Ajustes de venta
+          </Link>
+        )}
+      </div>
+    );
+  const free = zone.pooled?.free ?? 0;
+  const { passengers, cargo, blocked } = bed.usedKg;
+  const uses = [
+    passengers > 0 && `${kilos(String(passengers))} de pasajeros`,
+    cargo > 0 && `${kilos(String(cargo))} de carga`,
+    blocked > 0 && `${kilos(String(blocked))} bloqueados`,
+  ].filter(Boolean);
+  return (
+    <div className="flex max-w-[34rem] flex-col gap-2.5">
+      <OccupancyBars
+        label={`Ocupación de ${zone.name}`}
+        bars={[
+          bar({
+            dimension: 'PERSONS',
+            capacity: bed.persons.capacity,
+            used: bed.persons.capacity - bed.persons.free,
+            own: count,
+          }),
+          bar({
+            dimension: 'WEIGHT_KG',
+            capacity: bed.weight.capacity,
+            used: bed.weight.capacity - bed.weight.free,
+            own: count * each,
+          }),
+        ]}
+      />
+      {uses.length > 0 && <p className="text-sm text-ink-muted">Ya ocupan: {uses.join(', ')}.</p>}
+      {free < bed.persons.free && (
+        <p className="text-sm">
+          Quedan {bed.persons.free} plazas de persona, pero solo {kilos(String(bed.weight.free))}: con{' '}
+          {kilos(String(each))} por persona,{' '}
+          {free === 0 ? 'no cabe nadie más' : free === 1 ? 'cabe 1' : `caben ${free}`}.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Pooled({
   zone,
   count,
@@ -213,7 +275,9 @@ function Pooled({
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm">
         {available
-          ? `Quedan ${pooled.free} cupos en todo el tramo`
+          ? pooled.free === 1
+            ? 'Queda 1 cupo en todo el tramo'
+            : `Quedan ${pooled.free} cupos en todo el tramo`
           : 'Sin tarifa en este tramo: no se puede vender'}
       </p>
       <div className="flex items-center gap-3" role="group" aria-label={`Cupos de ${zone.name}`}>

@@ -251,7 +251,7 @@ export function FaresView() {
                         value={newClass}
                         onChange={(e) => setNewClass(e.target.value)}
                         pattern="\s*[A-Za-z][A-Za-z0-9_ ]{1,23}\s*"
-                        placeholder="p. ej. VIP"
+                        placeholder={svc === 'VEHICLE_TRANSPORT' ? 'p. ej. CAMION' : 'p. ej. VIP'}
                         autoComplete="off"
                       />
                     </div>
@@ -262,7 +262,8 @@ export function FaresView() {
                   {matrix.classes.length === 0 ? (
                     <Empty>
                       Aún no hay clases de precio: asigna un plano publicado a una unidad de esta modalidad, o
-                      agrega una clase (p. ej., GENERAL) para poner sus precios.
+                      agrega una clase (p. ej., {svc === 'VEHICLE_TRANSPORT' ? 'CAMION' : 'GENERAL'}) para
+                      poner sus precios.
                     </Empty>
                   ) : (
                     <ScrollRegion label="Tabla de precios">
@@ -337,6 +338,8 @@ export function FaresView() {
                     </ScrollRegion>
                   )}
                   <p className="text-[0.8125rem] leading-[1.125rem] text-ink-muted">
+                    {svc === 'VEHICLE_TRANSPORT' &&
+                      'El precio es por vehículo. Al registrar un pedido se elige su clase (CAMION, AUTO…), y sin precio en el tramo no se cotiza. '}
                     Solo aparecen los tramos en que se puede viajar: se sube en el origen y se baja después en
                     el destino. Un tramo que deja de existir al editar la ruta conserva sus precios, pero no
                     se vende.

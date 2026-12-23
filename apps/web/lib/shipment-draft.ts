@@ -96,8 +96,19 @@ export function newDraft(desk: ShipmentDesk, channelId?: string): ShipmentDraft 
   return withChannel(base, desk, channel ?? '');
 }
 
+/** Lo que hace falta de un mostrador para elegir el trayecto (el de encomiendas y el de carga). */
+type RouteDesk = {
+  channels: readonly { id: string; branchId: string | null }[];
+  origins: readonly { id: string }[];
+  destinations: readonly { id: string }[];
+};
+
 /** El mostrador recibe en su sucursal; una agencia elige. */
-export function withChannel(d: ShipmentDraft, desk: ShipmentDesk, channelId: string): ShipmentDraft {
+export function withChannel<T extends { destinationId: string }>(
+  d: T,
+  desk: RouteDesk,
+  channelId: string,
+): T & { channelId: string; originId: string } {
   const branch = desk.channels.find((c) => c.id === channelId)?.branchId;
   const origins = originsFor(desk, channelId);
   const originId = branch ? (origins[0]?.id ?? '') : only(origins);
@@ -114,7 +125,10 @@ export function withChannel(d: ShipmentDraft, desk: ShipmentDesk, channelId: str
   };
 }
 
-export function originsFor(desk: ShipmentDesk, channelId: string) {
+export function originsFor<B extends { id: string }>(
+  desk: { channels: RouteDesk['channels']; origins: readonly B[] },
+  channelId: string,
+): readonly B[] {
   const branch = desk.channels.find((c) => c.id === channelId)?.branchId;
   return branch ? desk.origins.filter((o) => o.id === branch) : desk.origins;
 }
@@ -171,7 +185,10 @@ export function partyInput(p: PartyDraft) {
     phone: p.phone,
   };
 }
-export function partyProblem(who: 'Remitente' | 'Destinatario', p: PartyDraft): string | null {
+export function partyProblem(
+  who: 'Remitente' | 'Destinatario' | 'Consignatario',
+  p: PartyDraft,
+): string | null {
   const parsed = ShipmentPartyInputSchema.safeParse(partyInput(p));
   if (parsed.success) return null;
   const [issue] = parsed.error.issues;
@@ -196,7 +213,7 @@ export function contentProblem(d: ShipmentDraft, desk: ShipmentDesk): string | n
   if (d.acceptedVersion !== desk.declaration.version) return 'El remitente debe aceptar la declaración';
   return null;
 }
-const amount = (text: string): string | null => {
+export const amount = (text: string): string | null => {
   const c = cents(plain(text));
   return c !== null && c > 0 && c < 10_000_000 ? (c / 100).toFixed(2) : null;
 };
@@ -206,7 +223,7 @@ export function pinProblem(pin: string, again: string): string | null {
   return pin === again ? null : 'Las dos claves no son iguales: que el remitente las escriba otra vez';
 }
 
-export function payProblem(d: ShipmentDraft, total: number): string | null {
+export function payProblem(d: Pick<ShipmentDraft, 'paymentMode' | 'payments'>, total: number): string | null {
   if (d.paymentMode === 'DESTINATION') return null;
   const paid = paidCents(d.payments);
   if (paid === null) return 'Escribe el monto de cada pago (p. ej., 50.00)';

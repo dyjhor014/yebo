@@ -476,7 +476,7 @@ describe('Fase 4.5 · períodos, importe y cobro', () => {
       });
       expect(
         await q(
-          `SELECT from_status::text, to_status::text, reason FROM tenant_status_history WHERE tenant_id = $1 ORDER BY occurred_at DESC LIMIT 1`,
+          `SELECT from_status::text, to_status::text, reason FROM tenant_status_history WHERE tenant_id = $1 ORDER BY occurred_at DESC, id DESC LIMIT 1`,
           [t],
         ),
       ).toEqual([
@@ -616,7 +616,7 @@ describe('Fase 4.5 · períodos, importe y cobro', () => {
         expect(
           await q(
             `SELECT from_status::text, to_status::text, reason FROM tenant_status_history
-              WHERE tenant_id = $1 ORDER BY occurred_at DESC LIMIT 1`,
+              WHERE tenant_id = $1 ORDER BY occurred_at DESC, id DESC LIMIT 1`,
             [t],
           ),
         ).toEqual([

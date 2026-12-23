@@ -183,7 +183,7 @@ export function bed(opts: {
 export function pooledZone(
   code: string,
   name: string,
-  kind: Extract<ZoneKind, 'FREE_ZONE' | 'HAMMOCK' | 'LUGGAGE' | 'HOLD' | 'CARGO_DECK'>,
+  kind: Extract<ZoneKind, 'FREE_ZONE' | 'HAMMOCK' | 'LUGGAGE' | 'HOLD' | 'CARGO_DECK' | 'TRUCK_BED'>,
   service: LayoutZone['service'],
   rect: Rect,
   capacity: LayoutZone['capacity'],

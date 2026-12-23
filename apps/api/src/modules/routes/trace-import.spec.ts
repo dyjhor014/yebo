@@ -139,22 +139,34 @@ describe('importTrace (Fase 7.1, F7-Q9)', () => {
     expect(fails(buf('<?xml version="1.0"')).message).toBe('El archivo tiene una instrucción sin cerrar');
   });
 
-  it('un archivo hostil de casi 5 MB se resuelve rápido (sin retroceso cuadrático)', () => {
+  it('un archivo hostil de casi 5 MB cuesta en proporción a su tamaño (sin retroceso cuadrático)', () => {
     const size = TRACE_FILE_MAX_BYTES - 1024;
-    const hostile = [
-      `<gpx>${'<!--'.repeat(size / 4)}`,
-      `<gpx>${'<a '.repeat(size / 3)}`,
-      `<gpx>${'<trkpt lat="-8" lon="-75 '.repeat(size / 26)}`,
-      `<kml><LineString><coordinates>${'-75,-8 '.repeat(size / 7)}`,
+    const hostile: ((bytes: number) => string)[] = [
+      (n) => `<gpx>${'<!--'.repeat(n / 4)}`,
+      (n) => `<gpx>${'<a '.repeat(n / 3)}`,
+      (n) => `<gpx>${'<trkpt lat="-8" lon="-75 '.repeat(n / 26)}`,
+      (n) => `<kml><LineString><coordinates>${'-75,-8 '.repeat(n / 7)}`,
     ];
-    for (const body of hostile) {
-      const started = Date.now();
-      try {
-        importTrace(buf(body.slice(0, size)));
-      } catch {
-        // Puede fallar (es lo esperado); lo que se mide es el tiempo.
+    // El mejor de 3 intentos descarta las pausas de un equipo ocupado.
+    const cost = (body: Buffer): number => {
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const started = performance.now();
+        try {
+          importTrace(body);
+        } catch (e) {
+          if (!(e instanceof AppError)) throw e; // rechazarlo es lo esperado; lo que se mide es el tiempo
+        }
+        best = Math.min(best, performance.now() - started);
       }
-      expect(Date.now() - started).toBeLessThan(3000);
+      return best;
+    };
+    // 8 veces más grande: lineal cuesta unas 8 veces más, y cuadrático 64. El margen fijo cubre las medidas de
+    // pocos milisegundos. Así el resultado no depende de lo rápido que sea el equipo.
+    for (const body of hostile) {
+      const small = cost(buf(body(size / 8)));
+      const large = cost(buf(body(size)));
+      expect(large).toBeLessThan(small * 24 + 100);
     }
-  });
+  }, 60_000);
 });

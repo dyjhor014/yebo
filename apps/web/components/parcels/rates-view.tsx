@@ -1,8 +1,15 @@
 'use client';
 
-import type { GoodsCategory, Place, RateTable, RateVersion, RateVersionPhase } from '@yebo/contracts';
+import type {
+  GoodsCategory,
+  Place,
+  RateService,
+  RateTable,
+  RateVersion,
+  RateVersionPhase,
+} from '@yebo/contracts';
 import { Dialog } from '@yebo/ui/dialog';
-import { Alert, Input, PRIMARY, SECONDARY, Warning } from '@yebo/ui/form';
+import { Alert, Input, PRIMARY, SECONDARY, Select, Warning } from '@yebo/ui/form';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   CARD,
@@ -21,8 +28,9 @@ import {
   useSubmit,
   type ChipTone,
 } from '@/components/panel/kit';
+import { usePanel } from '@/components/panel/panel-session';
 import { ratesApi } from '@/lib/panel-api';
-import { BASIS_NAME, buildDraft, formOf, newForm, type RateForm } from '@/lib/rate-draft';
+import { BASIS_NAME, SERVICE_NAME, buildDraft, formOf, newForm, type RateForm } from '@/lib/rate-draft';
 import { errorMessage } from '@/lib/site-api';
 import { GoodsCategories } from './goods-categories';
 import { QuoteTester } from './quote-tester';
@@ -43,10 +51,16 @@ async function load(): Promise<Data> {
 }
 
 /**
- * Tarifario de encomiendas (Fase 9.6a, maqueta aprobada; API de la 9.1): tarifarios con sus versiones. Lo publicado no
- * cambia: un precio nuevo se escribe en el borrador y se publica como otra versión.
+ * Tarifario (Fase 9.6a, maqueta aprobada; API de la 9.1): tarifarios con sus versiones. Lo publicado no cambia: un precio
+ * nuevo se escribe en el borrador y se publica como otra versión. Fase 10.5e: también los de carga, con el metro lineal;
+ * cada empresa ve los de sus módulos (encomiendas, carga o los dos).
  */
 export function RatesView() {
+  const { hasModule } = usePanel();
+  const services = (['PARCEL', 'CARGO'] as const).filter((s) =>
+    hasModule(s === 'PARCEL' ? 'PARCELS' : 'CARGO'),
+  );
+  const both = services.length > 1;
   const { data, error, reload } = useLoad(load);
   const [tab, setTab] = useState<'prices' | 'categories'>('prices');
   const [selected, setSelected] = useState('');
@@ -77,7 +91,7 @@ export function RatesView() {
     <>
       <PageHeader
         title="Tarifario"
-        subtitle="Precios de las encomiendas por trayecto, categoría y rango. Lo publicado no cambia: un precio nuevo es otra versión."
+        subtitle={`Precios de ${both ? 'las encomiendas y la carga' : services[0] === 'CARGO' ? 'la carga' : 'las encomiendas'} por trayecto, categoría y rango. Lo publicado no cambia: un precio nuevo es otra versión.`}
         actions={
           <button
             type="button"
@@ -122,12 +136,14 @@ export function RatesView() {
               (data.tables.length === 0 || !table ? (
                 <Empty>
                   Aún no hay tarifarios. Crea el primero y escribe sus precios: hasta publicar una versión no
-                  se puede recibir.
+                  se puede{' '}
+                  {both ? 'recibir ni cotizar' : services[0] === 'CARGO' ? 'cotizar carga' : 'recibir'}.
                 </Empty>
               ) : (
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
                   <TableList
                     tables={data.tables}
+                    showService={both}
                     current={table}
                     onPick={(id) => id !== table.id && guarded(() => setSelected(id))}
                   />
@@ -149,6 +165,7 @@ export function RatesView() {
       {naming && (
         <NameDialog
           item={naming.item}
+          services={services}
           onClose={() => setNaming(null)}
           onSaved={async (t) => {
             setNaming(null);
@@ -187,10 +204,13 @@ export function RatesView() {
 
 function TableList({
   tables,
+  showService,
   current,
   onPick,
 }: {
   tables: RateTable[];
+  /** Con los dos módulos, cada tarifario dice para qué es. */
+  showService: boolean;
   current: RateTable;
   onPick: (id: string) => void;
 }) {
@@ -219,6 +239,7 @@ function TableList({
                 {t.name}
               </button>
               <span className="flex flex-wrap gap-1.5">
+                {showService && <Chip tone="none">{SERVICE_NAME[t.service]}</Chip>}
                 {t.archived && <Chip tone="none">Archivado</Chip>}
                 {live ? (
                   <Chip tone="ok">Vigente: v{live.version}</Chip>
@@ -370,7 +391,12 @@ function TableDetail({
             </button>
           </div>
         </div>
-        {table.archived && <Warning>Archivado: no se recibe con él. Restáuralo para cambiarlo.</Warning>}
+        {table.archived && (
+          <Warning>
+            Archivado: no se {table.service === 'CARGO' ? 'cotiza' : 'recibe'} con él. Restáuralo para
+            cambiarlo.
+          </Warning>
+        )}
         {table.versions.length > 0 && (
           <ul aria-label="Versiones" className="flex flex-wrap gap-2">
             {table.versions.map((v) => (
@@ -407,6 +433,7 @@ function TableDetail({
             {isDraft ? `Borrador v${version.version}` : 'Borrador nuevo'}
           </h2>
           <RateDraftForm
+            service={table.service}
             form={form}
             onChange={change}
             places={data.places}
@@ -458,7 +485,8 @@ function TableDetail({
           </div>
           <p className="text-sm text-ink-muted">
             {BASIS_NAME[version.chargeBasis]}
-            {version.validFrom && ` · desde el ${fmtDate(version.validFrom)}`} · {settingsSummary(version)}
+            {version.validFrom && ` · desde el ${fmtDate(version.validFrom)}`} ·{' '}
+            {settingsSummary(version, table.service)}
           </p>
           <RulesTable
             form={formOf(version)}
@@ -481,6 +509,7 @@ function TableDetail({
       {!table.archived && (live || isDraft) && (
         <QuoteTester
           tableId={table.id}
+          service={table.service}
           draft={isDraft && !dirty}
           hasLive={live !== undefined}
           places={data.places}
@@ -491,6 +520,7 @@ function TableDetail({
       {publishing && version && (
         <PublishDialog
           tableId={table.id}
+          service={table.service}
           version={version}
           onClose={() => setPublishing(false)}
           onPublished={async (v) => {
@@ -523,11 +553,13 @@ function TableDetail({
 
 function PublishDialog({
   tableId,
+  service,
   version,
   onClose,
   onPublished,
 }: {
   tableId: string;
+  service: RateService;
   version: RateVersion;
   onClose: () => void;
   onPublished: (v: RateVersion) => Promise<void>;
@@ -549,7 +581,11 @@ function PublishDialog({
   return (
     <Dialog
       title={`Publicar la versión ${version.version}`}
-      description="Una versión publicada no cambia. Vale para las encomiendas nuevas: las ya recibidas conservan su precio."
+      description={`Una versión publicada no cambia. ${
+        service === 'CARGO'
+          ? 'Vale para las cotizaciones nuevas: las ya emitidas conservan su precio.'
+          : 'Vale para las encomiendas nuevas: las ya recibidas conservan su precio.'
+      }`}
       onRequestClose={onClose}
     >
       <form className="flex flex-col gap-4" onSubmit={(e) => void submit(e)}>
@@ -634,26 +670,29 @@ function CancelDialog({
 
 function NameDialog({
   item,
+  services,
   onClose,
   onSaved,
 }: {
   item: RateTable | null;
+  services: readonly RateService[];
   onClose: () => void;
   onSaved: (t: RateTable) => Promise<void>;
 }) {
   const [name, setName] = useState(item?.name ?? '');
+  const [service, setService] = useState<RateService>(services[0] ?? 'PARCEL');
   const result = useRef<RateTable | null>(null);
   const { busy, error, submit } = useSubmit(async () => {
     if (result.current) await onSaved(result.current);
   });
   const save = submit(async () => {
-    result.current = item ? await ratesApi.rename(item.id, name) : await ratesApi.create(name);
+    result.current = item ? await ratesApi.rename(item.id, name) : await ratesApi.create(name, service);
     return result.current;
   });
   return (
     <Dialog
       title={item ? `Renombrar ${item.name}` : 'Nuevo tarifario'}
-      description={item ? undefined : 'Por ejemplo, «Fluvial regular» o «Expreso». Quien recibe elige uno.'}
+      description={item ? undefined : 'Por ejemplo, «Fluvial regular» o «Expreso». Quien atiende elige uno.'}
       onRequestClose={onClose}
     >
       <form className="flex flex-col gap-4" onSubmit={(e) => void save(e)}>
@@ -666,6 +705,20 @@ function NameDialog({
           minLength={2}
           maxLength={80}
         />
+        {!item && services.length > 1 && (
+          <Select
+            label="Para"
+            value={service}
+            onChange={(e) => setService(e.target.value as RateService)}
+            hint="No cambia después."
+          >
+            {services.map((s) => (
+              <option key={s} value={s}>
+                {SERVICE_NAME[s]}
+              </option>
+            ))}
+          </Select>
+        )}
         <DialogActions busy={busy} label={item ? 'Guardar nombre' : 'Crear tarifario'} onCancel={onClose} />
       </form>
     </Dialog>

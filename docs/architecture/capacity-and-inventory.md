@@ -181,6 +181,10 @@ Camión de 18 t, 9,5 m de largo, en la cubierta de una motonave con espacios de 
 
 Toda venta de pasajero (asiento, cama, camarote o zona libre) suma 1 al pool `PERSONS` de **toda la nave**. Así se respeta el aforo autorizado por la autoridad marítima aunque la suma de zonas configuradas lo exceda. El recurso y el pool se asignan en la misma transacción; si cualquiera falla, no se vende nada.
 
+### Ejemplo I: tolva compartida por personas y carga (Fase 10.4)
+
+Tolva de una pickup (`TRUCK_BED`): 6 personas y 500 kg. La empresa fija 80 kg por persona. Dos pasajeros suman 2 a `PERSONS` y 160 a `WEIGHT_KG`; una carga de 300 kg suma solo a `WEIGHT_KG` (460). Quedan 4 plazas de persona, pero solo 40 kg: no cabe otro pasajero, sí un bulto de 40 kg. Pasaje y carga bloquean la misma fila del pool de peso en cada tramo, así que el último kilo lo gana uno.
+
 ## 5. Garantías transversales
 
 | Riesgo | Protección |

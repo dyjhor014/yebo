@@ -15,6 +15,7 @@ import {
   type LayoutZone,
   type Rect,
   type TransportService,
+  type ZoneConstraints,
   type ZoneKind,
 } from '@yebo/contracts';
 
@@ -68,6 +69,10 @@ export function findSpot(doc: LayoutDocument, zone: LayoutZone, w: number, h: nu
   }
   return { x: zone.rect.x, y: zone.rect.y, inside: false };
 }
+
+/** Cubiertas de vehículos del piso: donde se dibujan los espacios (10.5e). */
+export const vehicleZones = (doc: LayoutDocument, deck: number) =>
+  doc.zones.filter((z) => z.deck === deck && ZONE_RULES[z.kind].elements.includes('VEHICLE_SLOT'));
 
 const nextNumber = (doc: LayoutDocument, re: RegExp) =>
   Math.max(0, ...doc.elements.map((e) => re.exec(e.code)).map((m) => (m ? Number(m[1]) : 0))) + 1;
@@ -169,11 +174,89 @@ export function addBed(doc: LayoutDocument, zone: LayoutZone): Result {
   };
 }
 
+/**
+ * Espacios de vehículo V1, V2… de `widthM × lengthM`, en los huecos libres de la cubierta. Solo se añaden los que caben:
+ * un espacio encimado no se podría publicar ni dice cuántos vehículos lleva la unidad.
+ */
+export function addVehicleSlots(
+  doc: LayoutDocument,
+  zone: LayoutZone,
+  size: { widthM: number; lengthM: number },
+  count: number,
+): Result {
+  const w = Math.max(1, cells(size.widthM, doc.cellCm));
+  const h = Math.max(1, cells(size.lengthM, doc.cellCm));
+  const measure = `${meters(w, doc.cellCm)} × ${meters(h, doc.cellCm)}`;
+  let next = doc;
+  const added: string[] = [];
+  while (added.length < count && next.elements.length < LAYOUT_LIMITS.elements) {
+    const at = findSpot(next, zone, w, h);
+    if (!at.inside) break;
+    const code = `V${nextNumber(next, /^V(\d+)$/)}`;
+    const slot: LayoutElement = {
+      code,
+      kind: 'VEHICLE_SLOT',
+      zoneCode: zone.code,
+      parentCode: null,
+      deck: zone.deck,
+      x: at.x,
+      y: at.y,
+      w,
+      h,
+      rotation: 0,
+      capacity: 1,
+      priceClassCode: null,
+      sellableAsUnit: false,
+      label: null,
+    };
+    next = { ...next, elements: [...next.elements, slot] };
+    added.push(code);
+  }
+  const first = added[0];
+  if (!first) {
+    return {
+      doc,
+      message: `En ${zone.name} no cabe ningún espacio de ${measure}: agrándala o usa otra medida`,
+    };
+  }
+  const names = added.length === 1 ? `Espacio ${first}` : `Espacios ${first} a ${added[added.length - 1]}`;
+  return {
+    doc: next,
+    select: { type: 'element', code: first },
+    message:
+      `${names} de ${measure} en ${zone.name}` +
+      (added.length < count
+        ? `; solo ${added.length === 1 ? 'cabe' : 'caben'} ${added.length} de ${count}`
+        : ''),
+  };
+}
+
+/** Cambia el tamaño de un espacio de vehículo, sin salir del piso (mínimo 1 celda). */
+export function resizeSlot(doc: LayoutDocument, code: string, dw: number, dh: number): Result {
+  const el = doc.elements.find((e) => e.code === code);
+  if (!el || el.kind !== 'VEHICLE_SLOT') return { doc, message: '' };
+  const g = grid(doc, el.deck);
+  const w = clamp(el.w + dw, 1, g.cols - el.x);
+  const h = clamp(el.h + dh, 1, g.rows - el.y);
+  const size = `${meters(w, doc.cellCm)} de ancho por ${meters(h, doc.cellCm)} de largo`;
+  if (w === el.w && h === el.h) return { doc, message: `${code} no cambia: ${size}` };
+  return { doc: updateElement(doc, code, { w, h }), message: `${code}: ${size}` };
+}
+
 /** Tipos de zona que se crean desde el editor, con su nombre, servicio y capacidad inicial. */
 export const NEW_ZONE_KINDS: Record<
   Extract<
     ZoneKind,
-    'SEATING' | 'VIP' | 'CABINS' | 'FREE_ZONE' | 'HAMMOCK' | 'LUGGAGE' | 'HOLD' | 'CARGO_DECK'
+    | 'SEATING'
+    | 'VIP'
+    | 'CABINS'
+    | 'FREE_ZONE'
+    | 'HAMMOCK'
+    | 'LUGGAGE'
+    | 'HOLD'
+    | 'CARGO_DECK'
+    | 'VEHICLE_DECK'
+    | 'TRUCK_BED'
   >,
   { label: string; name: string; prefix: string; service: TransportService; capacity: LayoutZone['capacity'] }
 > = {
@@ -231,6 +314,25 @@ export const NEW_ZONE_KINDS: Record<
     capacity: [
       { dimension: 'WEIGHT_KG', value: 5000 },
       { dimension: 'LINEAR_M', value: 10 },
+    ],
+  },
+  // Fase 10.5e: se vende por espacios; su peso y sus metros lineales son topes que cada empresa pone si los tiene.
+  VEHICLE_DECK: {
+    label: 'Cubierta de vehículos',
+    name: 'Cubierta de vehículos',
+    prefix: 'VEHICULOS',
+    service: 'VEHICLE_TRANSPORT',
+    capacity: [],
+  },
+  // Fase 10.4: los pasajes y la carga comparten sus kilos. Cada empresa ajusta los dos con la ficha del vehículo.
+  TRUCK_BED: {
+    label: 'Tolva (personas y carga)',
+    name: 'Tolva',
+    prefix: 'TOLVA',
+    service: 'PASSENGER',
+    capacity: [
+      { dimension: 'PERSONS', value: 6 },
+      { dimension: 'WEIGHT_KG', value: 500 },
     ],
   },
 };
@@ -365,6 +467,36 @@ export function setZoneCapacity(
         ...z,
         capacity: capacity.sort((a, b) => order.indexOf(a.dimension) - order.indexOf(b.dimension)),
       };
+    }),
+  };
+}
+
+/** Zonas que llevan carga o vehículos: admiten medidas máximas y aprobación de otra persona. */
+export const hasConstraints = (kind: ZoneKind) =>
+  kind === 'CARGO_DECK' || kind === 'VEHICLE_DECK' || kind === 'TRUCK_BED';
+
+/** Cambia un límite de la zona; sin ninguno ni aprobación, la zona queda sin límites. */
+export function setZoneConstraint(
+  doc: LayoutDocument,
+  code: string,
+  patch: Partial<ZoneConstraints>,
+): LayoutDocument {
+  return {
+    ...doc,
+    zones: doc.zones.map((z) => {
+      if (z.code !== code) return z;
+      const next: ZoneConstraints = {
+        maxLengthM: null,
+        maxWidthM: null,
+        maxHeightM: null,
+        maxUnitKg: null,
+        manualApproval: false,
+        ...z.constraints,
+        ...patch,
+      };
+      const { manualApproval, ...limits } = next;
+      const none = !manualApproval && Object.values(limits).every((v) => v === null);
+      return { ...z, constraints: none ? null : next };
     }),
   };
 }

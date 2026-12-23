@@ -7,6 +7,15 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { QrCamera } from '@/components/boarding/qr-camera';
 import { Empty, Loading } from '@/components/panel/kit';
+import {
+  BIG_DANGER,
+  BIG_PRIMARY,
+  BIG_SECONDARY,
+  PHONE_HEADING,
+  PHONE_NAV,
+  PhoneFrame,
+  phoneTab,
+} from '@/components/panel/phone';
 import { shipmentsApi, transfersApi } from '@/lib/panel-api';
 import { shrinkPhoto } from '@/lib/photo';
 import { errorMessage } from '@/lib/site-api';
@@ -30,13 +39,7 @@ type Screen =
   | { kind: 'close' }
   | { kind: 'closed' };
 
-const BIG =
-  'inline-flex min-h-13 w-full items-center justify-center rounded-[var(--radius-control)] px-4 text-base font-bold disabled:opacity-60';
-const BIG_PRIMARY = `${BIG} bg-action text-on-action hover:bg-action-hover`;
-const BIG_SECONDARY = `${BIG} border border-control-strong bg-raised text-ink hover:bg-ink/5`;
-const BIG_DANGER = `${BIG} bg-danger text-raised hover:bg-danger/90`;
-const HEADING =
-  'font-display text-[1.375rem] font-extrabold tracking-[-0.01em] outline-none [overflow-wrap:anywhere]';
+const HEADING = PHONE_HEADING;
 /** Lo mismo leído otra vez enseguida es la cámara viendo la misma etiqueta: se ignora. */
 const REPEAT_MS = 4000;
 
@@ -46,40 +49,9 @@ export function TransferReceive() {
   return id ? <Receiving key={id} id={id} /> : <ChooseTransfer />;
 }
 
-function Frame({
-  title,
-  subtitle,
-  status,
-  back,
-  children,
-}: {
-  title: string;
-  subtitle?: string;
-  status?: string;
-  back: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[34rem] flex-col">
-      <header className="yebo-rail flex flex-col gap-1.5 bg-rail px-4 pt-2 pb-4 text-on-rail">
-        <Link
-          href={back}
-          className="inline-flex min-h-11 items-center self-start text-sm font-semibold underline"
-        >
-          ← Salir del traslado
-        </Link>
-        <h1 className="font-display text-xl font-extrabold [overflow-wrap:anywhere]">{title}</h1>
-        {subtitle && <p className="text-[0.8125rem] text-on-rail-muted">{subtitle}</p>}
-        {status && (
-          <p role="status" className="text-[0.9375rem] font-semibold">
-            {status}
-          </p>
-        )}
-      </header>
-      {children}
-    </div>
-  );
-}
+const Frame = (props: Omit<React.ComponentProps<typeof PhoneFrame>, 'backLabel'>) => (
+  <PhoneFrame backLabel="Salir del traslado" {...props} />
+);
 
 /** Sin traslado elegido: los que están en camino. */
 function ChooseTransfer() {
@@ -375,10 +347,7 @@ function Receiving({ id }: { id: string }) {
         )}
       </main>
       {open && screen.kind !== 'closed' && (
-        <nav
-          aria-label="Traslado"
-          className="sticky bottom-0 grid grid-cols-3 border-t border-divider bg-raised pb-[env(safe-area-inset-bottom)]"
-        >
+        <nav aria-label="Traslado" className={`${PHONE_NAV} grid-cols-3`}>
           {(
             [
               ['scan', 'Escanear'],
@@ -393,9 +362,7 @@ function Receiving({ id }: { id: string }) {
                 type="button"
                 aria-current={current ? 'page' : undefined}
                 disabled={(kind === 'ok' && !last) || (kind === 'close' && t.status !== 'IN_TRANSIT')}
-                className={`min-h-14 border-t-3 text-sm font-bold focus-visible:outline-offset-[-4px] disabled:text-ink-muted ${
-                  current ? 'border-action' : 'border-transparent'
-                }`}
+                className={phoneTab(current)}
                 onClick={() => {
                   if (kind === 'ok' && last) go(last);
                   else if (kind !== 'ok') go({ kind });

@@ -15,6 +15,8 @@ import {
   PAGE_BODY,
   ROW_ACTION,
 } from '@/components/panel/kit';
+import { CargoOnDeparture } from '@/components/cargo/trip-cargo';
+import { CARGO_MODULES } from '@/components/panel/panel-shell';
 import { usePanel } from '@/components/panel/panel-session';
 import { TRIP_STATUS } from '@/components/trips/trip-kit';
 import {
@@ -254,6 +256,8 @@ function StopsCard({
   onMessage: (m: string) => void;
   canCorrect: boolean;
 }) {
+  const { can, hasModule } = usePanel();
+  const freight = can('cargo.read') && CARGO_MODULES.some(hasModule);
   const { stops } = view;
   const [asking, setAsking] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -427,6 +431,7 @@ function StopsCard({
                       </li>
                     )}
                   </ul>
+                  {freight && <CargoOnDeparture tripId={view.trip.id} seq={s.seq} />}
                   <div className="flex flex-wrap gap-3">
                     <button
                       type="button"

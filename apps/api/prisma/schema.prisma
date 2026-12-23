@@ -66,88 +66,99 @@ model Tenant {
   createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  domains                TenantDomain[]
-  memberships            TenantMembership[]
-  roles                  Role[]
-  tenantSessions         TenantSession[]
-  authorizationCodes     AuthorizationCode[]
-  moduleOverrides        TenantModuleOverride[]
-  subscriptions          Subscription[]
-  settings               TenantSetting?
-  services               TenantService[]
-  statusHistory          TenantStatusHistory[]
-  operationOverrides     TenantOperationOverride[]
-  invitations            MembershipInvitation[]
-  usageSnapshots         UsageDailySnapshot[]
-  invoices               PlatformInvoice[]
-  supportGrants          SupportAccessGrant[]
-  siteVersions           SiteVersion[]
-  fileAssets             FileAsset[]
-  locations              Location[]
-  branches               Branch[]
-  tracking               TrackingEvent[]
-  salesChannels          SalesChannel[]
-  agencies               Agency[]
-  vehicleTypes           VehicleType[]
-  vehicles               Vehicle[]
-  vehicleDocuments       VehicleDocument[]
-  vehicleLayouts         VehicleLayout[]
-  routes                 Route[]
-  routeStops             RouteStop[]
-  fares                  Fare[]
-  goodsCategories        GoodsCategory[]
-  rateTables             RateTable[]
-  rateTableVersions      RateTableVersion[]
-  rateRules              RateRule[]
-  shipments              Shipment[]
-  shipmentParties        ShipmentParty[]
-  shipmentPackages       ShipmentPackage[]
-  shipmentQuotes         ShipmentQuote[]
-  shipmentSecrets        ShipmentDeliverySecret[]
-  trips                  Trip[]
-  tripStops              TripStop[]
-  tripResources          TripResource[]
-  tripPools              TripCapacityPool[]
-  tripPoolSegments       TripPoolSegmentUsage[]
-  schedules              Schedule[]
-  resourceAllocations    ResourceAllocation[]
-  poolAllocations        PoolAllocation[]
-  tripBlocks             TripBlock[]
-  tenantEquipment        TenantEquipmentItem[]
-  vehicleEquipment       VehicleEquipment[]
-  inspections            VehicleInspection[]
-  inspectionItems        VehicleInspectionItem[]
-  inspectionEvidence     VehicleInspectionEvidence[]
-  customers              Customer[]
-  consentRecords         ConsentRecord[]
-  personalDataAccess     PersonalDataAccessLog[]
-  idempotencyKeys        IdempotencyKey[]
-  bookings               Booking[]
-  bookingItems           BookingItem[]
-  bookingInfants         BookingItemInfant[]
-  sales                  Sale[]
-  saleLines              SaleLine[]
-  payments               Payment[]
-  paymentAllocations     PaymentAllocation[]
-  tickets                Ticket[]
-  boardingRecords        BoardingRecord[]
-  tripStopEvents         TripStopEvent[]
-  manifests              Manifest[]
-  ticketSigningKeys      TicketSigningKey[]
-  ticketLinks            TicketLink[]
-  warehouses             Warehouse[]
-  shipmentTransfers      ShipmentTransfer[]
-  shipmentTransferItems  ShipmentTransferItem[]
-  shipmentIncidents      ShipmentIncident[]
-  shipmentPickups        ShipmentPickupAuthorization[]
-  pinAttempts            DeliveryPinAttempt[]
-  pinResets              DeliveryPinReset[]
-  shipmentAuthorizations ShipmentAuthorization[]
-  shipmentApprovals      ShipmentApproval[]
-  deliveries             DeliveryConfirmation[]
-  shipmentEvidence       ShipmentEvidence[]
-  shipmentCancellations  ShipmentCancellation[]
-  shipmentPickupChanges  ShipmentPickupChange[]
+  domains                   TenantDomain[]
+  memberships               TenantMembership[]
+  roles                     Role[]
+  tenantSessions            TenantSession[]
+  authorizationCodes        AuthorizationCode[]
+  moduleOverrides           TenantModuleOverride[]
+  subscriptions             Subscription[]
+  settings                  TenantSetting?
+  services                  TenantService[]
+  statusHistory             TenantStatusHistory[]
+  operationOverrides        TenantOperationOverride[]
+  invitations               MembershipInvitation[]
+  usageSnapshots            UsageDailySnapshot[]
+  invoices                  PlatformInvoice[]
+  supportGrants             SupportAccessGrant[]
+  siteVersions              SiteVersion[]
+  fileAssets                FileAsset[]
+  locations                 Location[]
+  branches                  Branch[]
+  tracking                  TrackingEvent[]
+  salesChannels             SalesChannel[]
+  agencies                  Agency[]
+  vehicleTypes              VehicleType[]
+  vehicles                  Vehicle[]
+  vehicleDocuments          VehicleDocument[]
+  vehicleLayouts            VehicleLayout[]
+  routes                    Route[]
+  routeStops                RouteStop[]
+  fares                     Fare[]
+  goodsCategories           GoodsCategory[]
+  rateTables                RateTable[]
+  rateTableVersions         RateTableVersion[]
+  rateRules                 RateRule[]
+  shipments                 Shipment[]
+  shipmentParties           ShipmentParty[]
+  shipmentPackages          ShipmentPackage[]
+  shipmentQuotes            ShipmentQuote[]
+  shipmentSecrets           ShipmentDeliverySecret[]
+  cargoOrders               CargoOrder[]
+  cargoOrderParties         CargoOrderParty[]
+  cargoItems                CargoItem[]
+  cargoQuotes               CargoQuote[]
+  cargoAssignments          CargoAssignment[]
+  cargoLoadings             CargoLoading[]
+  cargoTrackingEvents       CargoTrackingEvent[]
+  cargoPickupAuthorizations CargoPickupAuthorization[]
+  cargoDeliveries           CargoDelivery[]
+  cargoEvidence             CargoEvidence[]
+  cargoCancellations        CargoCancellation[]
+  trips                     Trip[]
+  tripStops                 TripStop[]
+  tripResources             TripResource[]
+  tripPools                 TripCapacityPool[]
+  tripPoolSegments          TripPoolSegmentUsage[]
+  schedules                 Schedule[]
+  resourceAllocations       ResourceAllocation[]
+  poolAllocations           PoolAllocation[]
+  tripBlocks                TripBlock[]
+  tenantEquipment           TenantEquipmentItem[]
+  vehicleEquipment          VehicleEquipment[]
+  inspections               VehicleInspection[]
+  inspectionItems           VehicleInspectionItem[]
+  inspectionEvidence        VehicleInspectionEvidence[]
+  customers                 Customer[]
+  consentRecords            ConsentRecord[]
+  personalDataAccess        PersonalDataAccessLog[]
+  idempotencyKeys           IdempotencyKey[]
+  bookings                  Booking[]
+  bookingItems              BookingItem[]
+  bookingInfants            BookingItemInfant[]
+  sales                     Sale[]
+  saleLines                 SaleLine[]
+  payments                  Payment[]
+  paymentAllocations        PaymentAllocation[]
+  tickets                   Ticket[]
+  boardingRecords           BoardingRecord[]
+  tripStopEvents            TripStopEvent[]
+  manifests                 Manifest[]
+  ticketSigningKeys         TicketSigningKey[]
+  ticketLinks               TicketLink[]
+  warehouses                Warehouse[]
+  shipmentTransfers         ShipmentTransfer[]
+  shipmentTransferItems     ShipmentTransferItem[]
+  shipmentIncidents         ShipmentIncident[]
+  shipmentPickups           ShipmentPickupAuthorization[]
+  pinAttempts               DeliveryPinAttempt[]
+  pinResets                 DeliveryPinReset[]
+  shipmentAuthorizations    ShipmentAuthorization[]
+  shipmentApprovals         ShipmentApproval[]
+  deliveries                DeliveryConfirmation[]
+  shipmentEvidence          ShipmentEvidence[]
+  shipmentCancellations     ShipmentCancellation[]
+  shipmentPickupChanges     ShipmentPickupChange[]
 
   @@unique([taxIdType, taxId])
   @@map("tenants")
@@ -849,6 +860,15 @@ model TenantSetting {
   pinResetFourEyes                           Boolean  @default(false) @map("pin_reset_four_eyes")
   /// Fase 9.4b (F9-Q14): a los cuántos días se avisa de una encomienda no recogida.
   uncollectedDays                            Int?     @map("uncollected_days") @db.SmallInt
+  /// Fase 10.1 (F10-Q5): días que vale una cotización de carga (sin valor impuesto) y sus términos.
+  cargoQuoteValidDays                        Int?     @map("cargo_quote_valid_days") @db.SmallInt
+  cargoQuoteTerms                            String?  @map("cargo_quote_terms")
+  /// Fase 10.2a (F10-Q7): la empresa permite contratar la carga con el pago en destino.
+  cargoAllowPayAtDestination                 Boolean  @default(false) @map("cargo_allow_pay_at_destination")
+  /// Fase 10.3b (F10-Q9): un vehículo se carga después de tomarle las 4 fotos de su estado.
+  cargoVehiclePhotosOnLoad                   Boolean  @default(false) @map("cargo_vehicle_photos_on_load")
+  /// Fase 10.4 (F10-Q12): kg que suma cada pasajero en la tolva compartida; NULL hasta que la empresa lo fija.
+  passengerWeightKg                          Decimal? @map("passenger_weight_kg") @db.Decimal(6, 3)
   settings                                   Json     @default("{}")
   createdAt                                  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                                  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1336,6 +1356,8 @@ enum FileAssetKind {
   INSPECTION_EVIDENCE
   /// Fase 9.4b: foto de una entrega, una incidencia o un pedido excepcional (JPEG, sin metadatos), siempre PRIVATE.
   SHIPMENT_EVIDENCE
+  /// Fase 10.3b: foto del estado de la carga al cargarla o al entregarla (JPEG, sin metadatos), siempre PRIVATE.
+  CARGO_EVIDENCE
 
   @@map("file_asset_kind")
 }
@@ -1380,6 +1402,7 @@ model FileAsset {
   vehicleDocuments   VehicleDocument[]
   inspectionEvidence VehicleInspectionEvidence?
   shipmentEvidence   ShipmentEvidence?
+  cargoEvidence      CargoEvidence?
 
   @@unique([tenantId, id])
   @@index([tenantId, kind])
@@ -1417,17 +1440,18 @@ model Location {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  kind       LocationKind    @relation(fields: [kindCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
-  branches   Branch[]
-  tracking   TrackingEvent[]
-  routeStops RouteStop[]
-  faresFrom  Fare[]          @relation("FareOrigin")
-  faresTo    Fare[]          @relation("FareDestination")
-  ratesFrom  RateRule[]      @relation("RateOrigin")
-  ratesTo    RateRule[]      @relation("RateDestination")
-  tripStops  TripStop[]
-  warehouses Warehouse[]
+  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  kind          LocationKind         @relation(fields: [kindCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  branches      Branch[]
+  tracking      TrackingEvent[]
+  routeStops    RouteStop[]
+  faresFrom     Fare[]               @relation("FareOrigin")
+  faresTo       Fare[]               @relation("FareDestination")
+  ratesFrom     RateRule[]           @relation("RateOrigin")
+  ratesTo       RateRule[]           @relation("RateDestination")
+  tripStops     TripStop[]
+  warehouses    Warehouse[]
+  cargoTracking CargoTrackingEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -1454,12 +1478,15 @@ model Branch {
   channels SalesChannel[]
   scopes   MembershipBranchScope[]
 
-  shipmentsFrom Shipment[]             @relation("ShipmentOrigin")
-  shipmentsTo   Shipment[]             @relation("ShipmentDestination")
-  pickupsFrom   ShipmentPickupChange[] @relation("PickupChangeFrom")
-  pickupsTo     ShipmentPickupChange[] @relation("PickupChangeTo")
-  warehouses    Warehouse[]
-  deliveries    DeliveryConfirmation[]
+  shipmentsFrom   Shipment[]             @relation("ShipmentOrigin")
+  shipmentsTo     Shipment[]             @relation("ShipmentDestination")
+  cargoFrom       CargoOrder[]           @relation("CargoOrigin")
+  cargoTo         CargoOrder[]           @relation("CargoDestination")
+  pickupsFrom     ShipmentPickupChange[] @relation("PickupChangeFrom")
+  pickupsTo       ShipmentPickupChange[] @relation("PickupChangeTo")
+  warehouses      Warehouse[]
+  deliveries      DeliveryConfirmation[]
+  cargoDeliveries CargoDelivery[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1491,12 +1518,13 @@ model SalesChannel {
   createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  branch    Branch?    @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  agency    Agency?    @relation(fields: [tenantId, agencyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  bookings  Booking[]
-  sales     Sale[]
-  shipments Shipment[]
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  branch      Branch?      @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  agency      Agency?      @relation(fields: [tenantId, agencyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  bookings    Booking[]
+  sales       Sale[]
+  shipments   Shipment[]
+  cargoOrders CargoOrder[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -1753,6 +1781,7 @@ enum ZoneKind {
   HOLD
   CARGO_DECK
   VEHICLE_DECK
+  TRUCK_BED
 
   @@map("zone_kind")
 }
@@ -1899,11 +1928,12 @@ model Route {
   createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  stops     RouteStop[]
-  fares     Fare[]
-  trips     Trip[]
-  schedules Schedule[]
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  stops       RouteStop[]
+  fares       Fare[]
+  cargoQuotes CargoQuote[]
+  trips       Trip[]
+  schedules   Schedule[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -2055,22 +2085,25 @@ model Trip {
   createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  route           Route                @relation(fields: [tenantId, routeId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  vehicle         Vehicle?             @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  version         LayoutVersion?       @relation(fields: [tenantId, layoutVersionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  schedule        Schedule?            @relation(fields: [tenantId, scheduleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  stops           TripStop[]
-  resources       TripResource[]
-  pools           TripCapacityPool[]
-  allocations     ResourceAllocation[]
-  blocks          TripBlock[]
-  inspections     VehicleInspection[]
-  bookingItems    BookingItem[]
-  boardingRecords BoardingRecord[]
-  stopEvents      TripStopEvent[]
-  manifests       Manifest[]
-  transfers       ShipmentTransfer[]
+  tenant           Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  route            Route                @relation(fields: [tenantId, routeId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  vehicle          Vehicle?             @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  version          LayoutVersion?       @relation(fields: [tenantId, layoutVersionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  schedule         Schedule?            @relation(fields: [tenantId, scheduleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  stops            TripStop[]
+  resources        TripResource[]
+  pools            TripCapacityPool[]
+  allocations      ResourceAllocation[]
+  blocks           TripBlock[]
+  inspections      VehicleInspection[]
+  bookingItems     BookingItem[]
+  boardingRecords  BoardingRecord[]
+  stopEvents       TripStopEvent[]
+  manifests        Manifest[]
+  transfers        ShipmentTransfer[]
+  cargoAssignments CargoAssignment[]
+  cargoLoadings    CargoLoading[]
+  cargoTracking    CargoTrackingEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -2671,23 +2704,27 @@ model ConsentRecord {
 
 /// Cada revelación de un dato personal completo: quién, qué campo, para qué y cuándo. Solo se agrega.
 model PersonalDataAccessLog {
-  id              String           @id @default(uuid(7)) @db.Uuid
-  tenantId        String           @map("tenant_id") @db.Uuid
+  id                String           @id @default(uuid(7)) @db.Uuid
+  tenantId          String           @map("tenant_id") @db.Uuid
   /// De un cliente o, desde la 9.2, del remitente o destinatario de un envío: uno de los dos.
-  customerId      String?          @map("customer_id") @db.Uuid
-  shipmentPartyId String?          @map("shipment_party_id") @db.Uuid
-  field           PiiField
-  purpose         PiiAccessPurpose
-  actorKind       String           @map("actor_kind")
-  actorId         String           @map("actor_id") @db.Uuid
-  accessedAt      DateTime         @default(now()) @map("accessed_at") @db.Timestamptz(6)
+  customerId        String?          @map("customer_id") @db.Uuid
+  shipmentPartyId   String?          @map("shipment_party_id") @db.Uuid
+  /// Fase 10.3c: remitente o consignatario de un pedido de carga (manifiesto).
+  cargoOrderPartyId String?          @map("cargo_order_party_id") @db.Uuid
+  field             PiiField
+  purpose           PiiAccessPurpose
+  actorKind         String           @map("actor_kind")
+  actorId           String           @map("actor_id") @db.Uuid
+  accessedAt        DateTime         @default(now()) @map("accessed_at") @db.Timestamptz(6)
 
-  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  customer      Customer?      @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  shipmentParty ShipmentParty? @relation(fields: [tenantId, shipmentPartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  customer        Customer?        @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  shipmentParty   ShipmentParty?   @relation(fields: [tenantId, shipmentPartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  cargoOrderParty CargoOrderParty? @relation(fields: [tenantId, cargoOrderPartyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([tenantId, customerId, accessedAt])
   @@index([tenantId, shipmentPartyId, accessedAt])
+  @@index([tenantId, cargoOrderPartyId, accessedAt], map: "personal_data_access_logs_tenant_id_cargo_order_party_id_ac_idx")
   @@map("personal_data_access_logs")
 }
 
@@ -2907,6 +2944,7 @@ enum SaleStatus {
 enum SaleLineConcept {
   PASSENGER_FARE
   PARCEL_FREIGHT
+  CARGO_FREIGHT
 
   @@map("sale_line_concept")
 }
@@ -3009,6 +3047,8 @@ model SaleLine {
   bookingItemId  String?         @map("booking_item_id") @db.Uuid
   /// Fase 9.2: el envío que cobra.
   shipmentId     String?         @map("shipment_id") @db.Uuid
+  /// Fase 10.2a: el pedido de carga que cobra (por el total de su cotización aceptada).
+  cargoOrderId   String?         @map("cargo_order_id") @db.Uuid
   /// Fase 8.4: la línea que reemplaza por un cambio, con su mismo importe.
   replacesLineId String?         @map("replaces_line_id") @db.Uuid
   status         SaleLineStatus  @default(ACTIVE)
@@ -3018,6 +3058,7 @@ model SaleLine {
   sale        Sale         @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   bookingItem BookingItem? @relation(fields: [tenantId, bookingItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   shipment    Shipment?    @relation(fields: [tenantId, shipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  cargoOrder  CargoOrder?  @relation(fields: [tenantId, cargoOrderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   replaces    SaleLine?    @relation("SaleLineReplacement", fields: [tenantId, replacesLineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   replacedBy  SaleLine?    @relation("SaleLineReplacement")
 
@@ -3026,6 +3067,7 @@ model SaleLine {
   @@index([tenantId, saleId])
   @@index([tenantId, bookingItemId])
   @@index([tenantId, shipmentId])
+  @@index([tenantId, cargoOrderId])
   @@map("sale_lines")
 }
 
@@ -3172,6 +3214,8 @@ enum BoardingMethod {
 
 enum ManifestType {
   PASSENGER
+  /// Fase 10.3c: carga y vehículos.
+  CARGO
 
   @@map("manifest_type")
 }
@@ -3213,6 +3257,8 @@ model Manifest {
   stopSeq           Int?                  @map("stop_seq")
   version           Int
   passengerCount    Int                   @map("passenger_count")
+  /// Fase 10.3c: renglones listados en un manifiesto de carga (0 en el de pasajeros).
+  cargoLineCount    Int                   @default(0) @map("cargo_line_count")
   contentCiphertext Bytes                 @map("content_ciphertext")
   keyVersion        Int                   @map("key_version") @db.SmallInt
   issuedByKind      MembershipChangeActor @map("issued_by_kind")
@@ -3268,6 +3314,8 @@ enum ChargeBasis {
   SUM
   PER_PACKAGE
   FIXED
+  /// Fase 10.1: metro lineal (solo en los tarifarios de carga).
+  LINEAR
 
   @@map("charge_basis")
 }
@@ -3291,9 +3339,10 @@ model GoodsCategory {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  rules    RateRule[]
-  packages ShipmentPackage[]
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rules      RateRule[]
+  packages   ShipmentPackage[]
+  cargoItems CargoItem[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -3331,6 +3380,8 @@ model RateTableVersion {
   weightStep       Decimal           @map("weight_step") @db.Decimal(6, 3)
   volumeStep       Decimal           @map("volume_step") @db.Decimal(8, 6)
   amountStep       Decimal           @map("amount_step") @db.Decimal(4, 2)
+  /// Fase 10.1: paso de los metros lineales (LINEAR).
+  linearStep       Decimal           @default(0.01) @map("linear_step") @db.Decimal(4, 2)
   minCharge        Decimal?          @map("min_charge") @db.Decimal(7, 2)
   validFrom        DateTime?         @map("valid_from") @db.Date
   publishedAt      DateTime?         @map("published_at") @db.Timestamptz(6)
@@ -3338,10 +3389,11 @@ model RateTableVersion {
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  table  RateTable       @relation(fields: [tenantId, rateTableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  rules  RateRule[]
-  quotes ShipmentQuote[]
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  table       RateTable       @relation(fields: [tenantId, rateTableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  rules       RateRule[]
+  quotes      ShipmentQuote[]
+  cargoQuotes CargoQuote[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, rateTableId, version])
@@ -3362,6 +3414,8 @@ model RateRule {
   pricePerM3            Decimal? @map("price_per_m3") @db.Decimal(7, 2)
   pricePerPackage       Decimal? @map("price_per_package") @db.Decimal(7, 2)
   fixedPrice            Decimal? @map("fixed_price") @db.Decimal(7, 2)
+  /// Fase 10.1: precio por metro lineal (LINEAR).
+  pricePerLinearM       Decimal? @map("price_per_linear_m") @db.Decimal(7, 2)
   minCharge             Decimal? @map("min_charge") @db.Decimal(7, 2)
 
   tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -4080,4 +4134,457 @@ model TrackingEvent {
   @@index([tenantId, warehouseId])
   @@index([tenantId, locationId])
   @@map("tracking_events")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fase 10.1 · Pedidos de carga y cotización (main-flows F6; data-dictionary §10; F10-Q1 a F10-Q5, Q8 y Q9)
+// ---------------------------------------------------------------------------------------------------------------
+
+enum CargoItemKind {
+  GENERAL
+  OVERSIZED
+  HEAVY_MACHINERY
+  MOTORCYCLE
+  CAR
+  PICKUP
+  TRUCK
+  TRACTOR
+
+  @@map("cargo_item_kind")
+}
+
+/// Estados de F6. La 10.1 usa REQUESTED, QUOTED, APPROVED y CANCELLED; la 10.2a, CONTRACTED; los demás llegan con la
+/// 10.2b y la 10.3.
+enum CargoOrderStatus {
+  REQUESTED
+  QUOTED
+  APPROVED
+  CONTRACTED
+  SCHEDULED
+  LOADED
+  IN_TRANSIT
+  UNLOADED
+  DELIVERED
+  CANCELLED
+
+  @@map("cargo_order_status")
+}
+
+enum CargoQuoteStatus {
+  SENT
+  ACCEPTED
+  SUPERSEDED
+  REJECTED
+  CANCELLED
+
+  @@map("cargo_quote_status")
+}
+
+/// Fase 10.2b: PLANNED espera la aprobación (ocupa); CONFIRMED, asignada; REJECTED y RELEASED ya no ocupan.
+enum CargoAssignmentStatus {
+  PLANNED
+  CONFIRMED
+  REJECTED
+  RELEASED
+
+  @@map("cargo_assignment_status")
+}
+
+enum QuoteAcceptanceVia {
+  IN_PERSON
+  PHONE
+  MESSAGE
+
+  @@map("quote_acceptance_via")
+}
+
+/// Pedido de carga o de vehículos (F10-Q1). Lo registrado no cambia: solo su estado y su anulación (trigger).
+model CargoOrder {
+  id                  String                 @id @default(uuid(7)) @db.Uuid
+  tenantId            String                 @map("tenant_id") @db.Uuid
+  code                String
+  channelId           String                 @map("channel_id") @db.Uuid
+  originBranchId      String                 @map("origin_branch_id") @db.Uuid
+  destinationBranchId String                 @map("destination_branch_id") @db.Uuid
+  status              CargoOrderStatus       @default(REQUESTED)
+  itemCount           Int                    @map("item_count") @db.SmallInt
+  description         String
+  specialConditions   String?                @map("special_conditions")
+  declaredValue       Decimal?               @map("declared_value") @db.Decimal(14, 2)
+  createdByKind       MembershipChangeActor  @map("created_by_kind")
+  createdById         String                 @map("created_by_id") @db.Uuid
+  requestedAt         DateTime               @map("requested_at") @db.Timestamptz(6)
+  cancelledAt         DateTime?              @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason        String?                @map("cancel_reason")
+  cancelledByKind     MembershipChangeActor? @map("cancelled_by_kind")
+  cancelledById       String?                @map("cancelled_by_id") @db.Uuid
+  /// Fase 10.2a: la contratación (F10-Q7), una vez: el modo de pago, quién y cuándo.
+  paymentMode         ShipmentPaymentMode?   @map("payment_mode")
+  contractedAt        DateTime?              @map("contracted_at") @db.Timestamptz(6)
+  contractedByKind    MembershipChangeActor? @map("contracted_by_kind")
+  contractedById      String?                @map("contracted_by_id") @db.Uuid
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant               Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  channel              SalesChannel               @relation(fields: [tenantId, channelId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  origin               Branch                     @relation("CargoOrigin", fields: [tenantId, originBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  destination          Branch                     @relation("CargoDestination", fields: [tenantId, destinationBranchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  parties              CargoOrderParty[]
+  items                CargoItem[]
+  quotes               CargoQuote[]
+  saleLines            SaleLine[]
+  assignments          CargoAssignment[]
+  loadings             CargoLoading[]
+  tracking             CargoTrackingEvent[]
+  pickupAuthorizations CargoPickupAuthorization[]
+  delivery             CargoDelivery?
+  /// Fase 10.3c: la anulación con devolución de un pedido contratado.
+  refund               CargoCancellation?
+  evidence             CargoEvidence[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@index([tenantId, channelId])
+  @@index([tenantId, originBranchId, requestedAt])
+  @@index([tenantId, destinationBranchId, requestedAt])
+  @@index([tenantId, requestedAt])
+  @@map("cargo_orders")
+}
+
+/// Remitente y consignatario, como shipment_parties: documento y teléfono cifrados, índice ciego del documento.
+model CargoOrderParty {
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  tenantId            String            @map("tenant_id") @db.Uuid
+  orderId             String            @map("order_id") @db.Uuid
+  role                ShipmentPartyRole
+  docType             PartyDocType      @map("doc_type")
+  docNumberCiphertext Bytes             @map("doc_number_ciphertext")
+  docNumberBidx       Bytes             @map("doc_number_bidx")
+  givenNames          String            @map("given_names")
+  lastNames           String?           @map("last_names")
+  phoneCiphertext     Bytes             @map("phone_ciphertext")
+  keyVersion          Int               @map("key_version") @db.SmallInt
+
+  tenant   Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order    CargoOrder              @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  accesses PersonalDataAccessLog[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId, role])
+  @@index([tenantId, docType, docNumberBidx])
+  @@map("cargo_order_parties")
+}
+
+/// Renglón: carga (con su categoría) o un vehículo (con su placa y su clase de tarifa). Peso y medidas por unidad.
+model CargoItem {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  tenantId        String        @map("tenant_id") @db.Uuid
+  orderId         String        @map("order_id") @db.Uuid
+  seq             Int           @db.SmallInt
+  kind            CargoItemKind
+  description     String
+  quantity        Int
+  unitWeightKg    Decimal       @map("unit_weight_kg") @db.Decimal(9, 3)
+  lengthCm        Int?          @map("length_cm") @db.SmallInt
+  widthCm         Int?          @map("width_cm") @db.SmallInt
+  heightCm        Int?          @map("height_cm") @db.SmallInt
+  goodsCategoryId String?       @map("goods_category_id") @db.Uuid
+  priceClassCode  String?       @map("price_class_code")
+  plate           String?
+  brand           String?
+  model           String?
+  color           String?
+  vin             String?
+  ownershipCard   String?       @map("ownership_card")
+
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order       CargoOrder           @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  category    GoodsCategory?       @relation(fields: [tenantId, goodsCategoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  assignments CargoAssignment[]
+  tracking    CargoTrackingEvent[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId, seq])
+  /// Fase 10.2b: destino de la clave compuesta de cargo_assignments (el renglón es de ese pedido).
+  @@unique([tenantId, orderId, id])
+  @@index([tenantId, goodsCategoryId])
+  @@index([tenantId, plate])
+  @@map("cargo_items")
+}
+
+/// Versión de la cotización: su cálculo congelado (`pricing`), el total final y su aceptación o cierre.
+model CargoQuote {
+  id                    String                 @id @default(uuid(7)) @db.Uuid
+  tenantId              String                 @map("tenant_id") @db.Uuid
+  orderId               String                 @map("order_id") @db.Uuid
+  version               Int                    @db.SmallInt
+  status                CargoQuoteStatus       @default(SENT)
+  rateTableVersionId    String?                @map("rate_table_version_id") @db.Uuid
+  routeId               String?                @map("route_id") @db.Uuid
+  pricing               Json
+  computedTotal         Decimal                @map("computed_total") @db.Decimal(14, 2)
+  total                 Decimal                @db.Decimal(14, 2)
+  currency              String                 @default("PEN")
+  overrideReason        String?                @map("override_reason")
+  validUntil            DateTime               @map("valid_until") @db.Date
+  terms                 String?
+  issuedByKind          MembershipChangeActor  @map("issued_by_kind")
+  issuedById            String                 @map("issued_by_id") @db.Uuid
+  issuedAt              DateTime               @map("issued_at") @db.Timestamptz(6)
+  acceptedVia           QuoteAcceptanceVia?    @map("accepted_via")
+  acceptorDocType       PartyDocType?          @map("acceptor_doc_type")
+  acceptorDocCiphertext Bytes?                 @map("acceptor_doc_ciphertext")
+  acceptorDocBidx       Bytes?                 @map("acceptor_doc_bidx")
+  acceptorGivenNames    String?                @map("acceptor_given_names")
+  acceptorLastNames     String?                @map("acceptor_last_names")
+  acceptorKeyVersion    Int?                   @map("acceptor_key_version") @db.SmallInt
+  acceptedByKind        MembershipChangeActor? @map("accepted_by_kind")
+  acceptedById          String?                @map("accepted_by_id") @db.Uuid
+  acceptedAt            DateTime?              @map("accepted_at") @db.Timestamptz(6)
+  closedAt              DateTime?              @map("closed_at") @db.Timestamptz(6)
+  closeReason           String?                @map("close_reason")
+  closedByKind          MembershipChangeActor? @map("closed_by_kind")
+  closedById            String?                @map("closed_by_id") @db.Uuid
+
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order       CargoOrder        @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  rateVersion RateTableVersion? @relation(fields: [tenantId, rateTableVersionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  route       Route?            @relation(fields: [tenantId, routeId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId, version])
+  @@index([tenantId, rateTableVersionId])
+  @@index([tenantId, routeId])
+  @@map("cargo_quotes")
+}
+
+/// Fase 10.2b: un renglón de un pedido contratado en un viaje: tramo (del origen al destino del pedido), zona y, si la
+/// zona los tiene, sus espacios. La compatibilidad física queda congelada (F10-Q10). Ocupa con titular CARGO_ASSIGNMENT
+/// mientras está PLANNED o CONFIRMED. La aprobación (F10-Q11) la da otra persona que quien la pidió.
+model CargoAssignment {
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  tenantId       String                 @map("tenant_id") @db.Uuid
+  orderId        String                 @map("order_id") @db.Uuid
+  itemId         String                 @map("item_id") @db.Uuid
+  tripId         String                 @map("trip_id") @db.Uuid
+  fromSeq        Int                    @map("from_seq") @db.SmallInt
+  toSeq          Int                    @map("to_seq") @db.SmallInt
+  zoneCode       String                 @map("zone_code")
+  slotCodes      String[]               @map("slot_codes")
+  status         CargoAssignmentStatus
+  needsApproval  Boolean                @map("needs_approval")
+  /// Compatibilidad y ocupación calculadas al asignar (CargoFitSchema): no cambian si después cambia el plano.
+  fit            Json
+  createdByKind  MembershipChangeActor  @map("created_by_kind")
+  createdById    String                 @map("created_by_id") @db.Uuid
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedAt      DateTime?              @map("decided_at") @db.Timestamptz(6)
+  decidedByKind  MembershipChangeActor? @map("decided_by_kind")
+  decidedById    String?                @map("decided_by_id") @db.Uuid
+  decisionReason String?                @map("decision_reason")
+  releasedAt     DateTime?              @map("released_at") @db.Timestamptz(6)
+  releasedByKind MembershipChangeActor? @map("released_by_kind")
+  releasedById   String?                @map("released_by_id") @db.Uuid
+  releaseReason  String?                @map("release_reason")
+  /// Fase 10.3a: cuándo se cargó (en su parada de origen) y se descargó (en la de destino). Los fija la base al anotar
+  /// la carga o la descarga en cargo_loadings.
+  loadedAt       DateTime?              @map("loaded_at") @db.Timestamptz(6)
+  unloadedAt     DateTime?              @map("unloaded_at") @db.Timestamptz(6)
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order    CargoOrder      @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  item     CargoItem       @relation(fields: [tenantId, orderId, itemId], references: [tenantId, orderId, id], onDelete: Restrict, onUpdate: Restrict)
+  trip     Trip            @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  loadings CargoLoading[]
+  evidence CargoEvidence[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, orderId])
+  @@index([tenantId, orderId, itemId])
+  @@index([tenantId, tripId, fromSeq])
+  @@map("cargo_assignments")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fase 10.3a · Carga, descarga y seguimiento de la carga (main-flows F6; data-dictionary §10; F10-Q15)
+// ---------------------------------------------------------------------------------------------------------------
+
+enum CargoLoadingEvent {
+  LOADED
+  UNLOADED
+  LOAD_REVERTED
+
+  @@map("cargo_loading_event")
+}
+
+/// Cada carga, descarga o carga deshecha de una asignación, en su parada. Solo se agrega; al insertarla, la base fija
+/// loaded_at / unloaded_at de la asignación y escribe el seguimiento.
+model CargoLoading {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  tenantId       String                @map("tenant_id") @db.Uuid
+  assignmentId   String                @map("assignment_id") @db.Uuid
+  orderId        String                @map("order_id") @db.Uuid
+  tripId         String                @map("trip_id") @db.Uuid
+  /// Orden dentro de la asignación (lo fija la base).
+  seq            Int                   @default(0) @db.SmallInt
+  stopSeq        Int                   @map("stop_seq") @db.SmallInt
+  event          CargoLoadingEvent
+  /// Estado al cargar o al descargar (opcional); el motivo, al deshacer la carga (obligatorio).
+  notes          String?
+  recordedByKind MembershipChangeActor @map("recorded_by_kind")
+  recordedById   String                @map("recorded_by_id") @db.Uuid
+  occurredAt     DateTime              @map("occurred_at") @db.Timestamptz(6)
+
+  tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignment CargoAssignment @relation(fields: [tenantId, assignmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  order      CargoOrder      @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  trip       Trip            @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, assignmentId, seq])
+  @@index([tenantId, orderId])
+  @@index([tenantId, tripId, stopSeq])
+  @@map("cargo_loadings")
+}
+
+/// Cada cambio de estado de un pedido de carga y cada carga o descarga de sus renglones. Lo escriben los triggers; solo
+/// se agrega.
+model CargoTrackingEvent {
+  id           String             @id @default(uuid(7)) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  orderId      String             @map("order_id") @db.Uuid
+  /// Orden dentro del pedido.
+  seq          Int
+  /// Nulo: el evento es del pedido.
+  itemId       String?            @map("item_id") @db.Uuid
+  orderStatus  CargoOrderStatus?  @map("order_status")
+  loadingEvent CargoLoadingEvent? @map("loading_event")
+  tripId       String?            @map("trip_id") @db.Uuid
+  locationId   String?            @map("location_id") @db.Uuid
+  occurredAt   DateTime           @map("occurred_at") @db.Timestamptz(6)
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order    CargoOrder @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  item     CargoItem? @relation(fields: [tenantId, orderId, itemId], references: [tenantId, orderId, id], onDelete: Restrict, onUpdate: Restrict)
+  trip     Trip?      @relation(fields: [tenantId, tripId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  location Location?  @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId, seq])
+  @@index([tenantId, orderId, itemId])
+  @@index([tenantId, tripId])
+  @@index([tenantId, locationId])
+  @@map("cargo_tracking_events")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fase 10.3b · Entrega de la carga (F10-Q9, F10-Q13 y F10-Q15)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A quién más deja recoger el remitente (F10-Q13, como F9-Q11). Documento cifrado; se revoca, no se borra.
+model CargoPickupAuthorization {
+  id                  String                 @id @default(uuid(7)) @db.Uuid
+  tenantId            String                 @map("tenant_id") @db.Uuid
+  orderId             String                 @map("order_id") @db.Uuid
+  docType             PartyDocType           @map("doc_type")
+  docNumberCiphertext Bytes                  @map("doc_number_ciphertext")
+  docNumberBidx       Bytes                  @map("doc_number_bidx")
+  givenNames          String                 @map("given_names")
+  lastNames           String                 @map("last_names")
+  keyVersion          Int                    @map("key_version") @db.SmallInt
+  createdByKind       MembershipChangeActor  @map("created_by_kind")
+  createdById         String                 @map("created_by_id") @db.Uuid
+  createdAt           DateTime               @map("created_at") @db.Timestamptz(6)
+  revokedAt           DateTime?              @map("revoked_at") @db.Timestamptz(6)
+  revokedByKind       MembershipChangeActor? @map("revoked_by_kind")
+  revokedById         String?                @map("revoked_by_id") @db.Uuid
+
+  tenant     Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order      CargoOrder      @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  deliveries CargoDelivery[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, orderId])
+  @@map("cargo_pickup_authorizations")
+}
+
+/// Quién recogió el pedido (el consignatario o alguien autorizado por el remitente), dónde y cuándo. Una por pedido;
+/// solo se agrega.
+model CargoDelivery {
+  id                    String                @id @default(uuid(7)) @db.Uuid
+  tenantId              String                @map("tenant_id") @db.Uuid
+  orderId               String                @map("order_id") @db.Uuid
+  relationship          ReceiverRelationship
+  pickupAuthorizationId String?               @map("pickup_authorization_id") @db.Uuid
+  docType               PartyDocType          @map("doc_type")
+  docNumberCiphertext   Bytes                 @map("doc_number_ciphertext")
+  docNumberBidx         Bytes                 @map("doc_number_bidx")
+  givenNames            String                @map("given_names")
+  lastNames             String                @map("last_names")
+  keyVersion            Int                   @map("key_version") @db.SmallInt
+  branchId              String                @map("branch_id") @db.Uuid
+  notes                 String?
+  deliveredByKind       MembershipChangeActor @map("delivered_by_kind")
+  deliveredById         String                @map("delivered_by_id") @db.Uuid
+  deliveredAt           DateTime              @map("delivered_at") @db.Timestamptz(6)
+
+  tenant   Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order    CargoOrder                @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  pickup   CargoPickupAuthorization? @relation(fields: [tenantId, pickupAuthorizationId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  branch   Branch                    @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  evidence CargoEvidence[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId])
+  @@index([tenantId, pickupAuthorizationId])
+  @@index([tenantId, branchId])
+  @@map("cargo_deliveries")
+}
+
+/// Foto privada del estado de un renglón al cargarlo (de su asignación) o de la entrega. Solo se agrega.
+model CargoEvidence {
+  id            String                @id @default(uuid(7)) @db.Uuid
+  tenantId      String                @map("tenant_id") @db.Uuid
+  orderId       String                @map("order_id") @db.Uuid
+  assignmentId  String?               @map("assignment_id") @db.Uuid
+  deliveryId    String?               @map("delivery_id") @db.Uuid
+  fileAssetId   String                @map("file_asset_id") @db.Uuid
+  createdByKind MembershipChangeActor @map("created_by_kind")
+  createdById   String                @map("created_by_id") @db.Uuid
+  createdAt     DateTime              @map("created_at") @db.Timestamptz(6)
+
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order      CargoOrder       @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  assignment CargoAssignment? @relation(fields: [tenantId, assignmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  delivery   CargoDelivery?   @relation(fields: [tenantId, deliveryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  file       FileAsset        @relation(fields: [tenantId, fileAssetId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, fileAssetId])
+  @@index([tenantId, orderId])
+  @@index([tenantId, assignmentId])
+  @@index([tenantId, deliveryId])
+  @@map("cargo_evidence")
+}
+
+/// Fase 10.3c (F10-Q14): anulación de un pedido contratado antes de cargarlo, con lo cobrado y lo que se devuelve (lo
+/// decide quien tiene cargo.refund; el dinero sale con la caja, Fase 11). Una por pedido; solo se agrega. RLS de tenant.
+model CargoCancellation {
+  id              String                @id @default(uuid(7)) @db.Uuid
+  tenantId        String                @map("tenant_id") @db.Uuid
+  orderId         String                @map("order_id") @db.Uuid
+  reason          String
+  paidAmount      Decimal               @map("paid_amount") @db.Decimal(14, 2)
+  refundAmount    Decimal               @map("refund_amount") @db.Decimal(14, 2)
+  cancelledByKind MembershipChangeActor @map("cancelled_by_kind")
+  cancelledById   String                @map("cancelled_by_id") @db.Uuid
+  cancelledAt     DateTime              @map("cancelled_at") @db.Timestamptz(6)
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order  CargoOrder @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId])
+  @@map("cargo_cancellations")
 }

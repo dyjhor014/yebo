@@ -1,5 +1,6 @@
 import type { RateVersion } from '@yebo/contracts';
 import {
+  basesOf,
   buildDraft,
   formOf,
   newForm,
@@ -55,7 +56,15 @@ describe('borrador del tarifario (9.6a)', () => {
   });
 
   it('al cambiar la forma de cobro se envían solo sus precios, y el factor solo con «mayor»', () => {
-    const r = rule({ prices: { pricePerKg: '2.5', pricePerM3: '', pricePerPackage: '', fixedPrice: '15' } });
+    const r = rule({
+      prices: {
+        pricePerKg: '2.5',
+        pricePerM3: '',
+        pricePerPackage: '',
+        fixedPrice: '15',
+        pricePerLinearM: '',
+      },
+    });
     const fixed = buildDraft(form({ basis: 'FIXED', factor: '6000', rules: [r] }));
     expect(fixed).toMatchObject({
       ok: true,
@@ -131,6 +140,7 @@ describe('borrador del tarifario (9.6a)', () => {
       weightStep: '0.500',
       volumeStep: '0.000001',
       amountStep: '0.10',
+      linearStep: '0.01',
       minCharge: null,
       rules: [
         {
@@ -144,6 +154,7 @@ describe('borrador del tarifario (9.6a)', () => {
           pricePerM3: null,
           pricePerPackage: null,
           fixedPrice: null,
+          pricePerLinearM: null,
           minCharge: '10.00',
         },
       ],
@@ -166,5 +177,39 @@ describe('borrador del tarifario (9.6a)', () => {
       rangeLabel({ from: '50', to: '' }, 'kg'),
       rangeLabel({ from: '0', to: '0,5' }, 'm³'),
     ]).toEqual(['Todo', 'Desde 50 kg', '0 a 0.5 m³']);
+  });
+
+  it('carga (10.5e): el metro lineal es solo suyo; su precio y su paso van y vuelven', () => {
+    expect([basesOf('CARGO').includes('LINEAR'), basesOf('PARCEL').includes('LINEAR')]).toEqual([
+      true,
+      false,
+    ]);
+    expect(basesOf('PARCEL')).toHaveLength(basesOf('CARGO').length - 1);
+    const r = newRule();
+    const written = form({
+      basis: 'LINEAR',
+      linearStep: '0.50',
+      rules: [{ ...r, prices: { ...r.prices, pricePerKg: '9', pricePerLinearM: '120,5' } }],
+    });
+    const built = buildDraft(written);
+    if (!built.ok) throw new Error(built.message);
+    expect(built.draft).toMatchObject({
+      chargeBasis: 'LINEAR',
+      linearStep: '0.50',
+      rules: [{ pricePerLinearM: '120.50', pricePerKg: null }],
+    });
+    const saved = {
+      ...built.draft,
+      id: 'v',
+      version: 1,
+      revision: 1,
+      phase: 'DRAFT',
+      validFrom: null,
+      publishedAt: null,
+      rules: built.draft.rules.map((x) => ({ ...x, id: 'r' })),
+    } as RateVersion;
+    const back = formOf(saved);
+    expect([back.linearStep, back.rules[0]?.prices.pricePerLinearM]).toEqual(['0.50', '120.50']);
+    expect(ruleError({ ...r, prices: { ...r.prices, pricePerKg: '9' } }, written)).toBe('Falta el precio');
   });
 });

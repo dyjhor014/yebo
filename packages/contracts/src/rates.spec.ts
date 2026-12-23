@@ -4,6 +4,7 @@ import {
   RateQuoteRequestSchema,
   computeRateQuote,
   type ParcelPackageInput,
+  type RatePackage,
   type RateDraft,
   type RateRule,
 } from './rates';
@@ -23,6 +24,7 @@ const rule = (over: Partial<RateRule> = {}): RateRule => ({
   pricePerM3: null,
   pricePerPackage: null,
   fixedPrice: null,
+  pricePerLinearM: null,
   minCharge: null,
   ...over,
 });
@@ -44,7 +46,7 @@ const box = (
   dimensions: size && { lengthCm: size[0], widthCm: size[1], heightCm: size[2] },
   goodsCategoryId,
 });
-const quote = (v: ReturnType<typeof version>, ...packages: ParcelPackageInput[]) =>
+const quote = (v: ReturnType<typeof version>, ...packages: RatePackage[]) =>
   computeRateQuote(v, { originLocationId: A, destinationLocationId: B, packages });
 const failure = (fn: () => unknown) => {
   try {
@@ -177,6 +179,51 @@ describe('cálculo del tarifario (cifras a mano)', () => {
     ).toEqual(['NO_RULE', null, FRAGIL]);
   });
 
+  it('metro lineal (10.1): el largo de cada unidad por su cantidad, al paso; el rango mira los metros', () => {
+    const v = version({ chargeBasis: 'LINEAR', rules: [rule({ pricePerLinearM: '120.00' })] });
+    // Camión de 9,5 m: 9,50 × 120 = 1140,00.
+    expect(quote(v, box('18000', [950, 250, 380]))).toMatchObject({
+      total: '1140.00',
+      lines: [{ packages: 1, billedLinearM: '9.50', billedKg: null, billedM3: null }],
+    });
+    // Tres cajas de 1,23 m en un renglón: 3,69 m; a medio metro, 4,00 m; al metro, 4,00 m.
+    const crates = { ...box('80', [123, 100, 100]), quantity: 3 };
+    expect(quote(v, crates).lines[0]).toMatchObject({
+      packages: 3,
+      weightKg: '240.000',
+      billedLinearM: '3.69',
+    });
+    expect(quote({ ...v, linearStep: '0.50' }, crates).total).toBe('480.00');
+    expect(quote({ ...v, linearStep: '1.00' }, crates).total).toBe('480.00');
+    // Sin medidas no se cobra el largo.
+    expect(failure(() => quote(v, box('5')))).toEqual(['DIMENSIONS_REQUIRED', 0, null]);
+    // Rango en metros: hasta 5 m a 100, desde 5 m a 120.
+    const ranged = version({
+      chargeBasis: 'LINEAR',
+      rules: [
+        rule({ id: 'corto', rangeTo: '5', pricePerLinearM: '100.00' }),
+        rule({ id: 'largo', rangeFrom: '5', pricePerLinearM: '120.00' }),
+      ],
+    });
+    expect(quote(ranged, box('1', [499, 1, 1])).lines[0]?.ruleId).toBe('corto');
+    expect(quote(ranged, box('1', [500, 1, 1])).lines[0]?.ruleId).toBe('largo');
+  });
+
+  it('cantidad (10.1): un renglón de N unidades vale lo mismo que N bultos iguales', () => {
+    const bases = [
+      version({ rules: [rule({ pricePerKg: '0.35' })] }),
+      version({ chargeBasis: 'VOLUME', rules: [rule({ pricePerM3: '90.00' })] }),
+      version({ chargeBasis: 'GREATER_OF', volumetricFactor: 5000, rules: [rule({ pricePerKg: '0.35' })] }),
+      version({ chargeBasis: 'PER_PACKAGE', rules: [rule({ pricePerPackage: '4.00' })] }),
+    ];
+    const sack = box('50', [80, 50, 20]);
+    for (const v of bases) {
+      const one = quote(v, { ...sack, quantity: 40 });
+      const many = quote(v, ...Array.from({ length: 40 }, () => sack));
+      expect(one).toEqual(many);
+    }
+  });
+
   it('sin coma flotante: montos y volúmenes extremos exactos', () => {
     const v = version({ chargeBasis: 'VOLUME', rules: [rule({ pricePerM3: '99999.99' })] });
     // 100 bultos de 10×10×10 m = 100 000 m³ × 99 999,99
@@ -212,6 +259,20 @@ describe('borrador del tarifario', () => {
     expect(problems(draft({ chargeBasis: 'GREATER_OF' }))).toEqual(['volumetricFactor']);
     expect(problems(draft({ chargeBasis: 'GREATER_OF', volumetricFactor: 5000 }))).toEqual([]);
     expect(problems(draft({ volumetricFactor: 5000 }))).toEqual(['volumetricFactor']);
+  });
+
+  it('metro lineal: su precio y su paso; los demás criterios no lo llevan', () => {
+    expect(problems(draft({ chargeBasis: 'LINEAR' }))).toEqual([
+      'rules.0.pricePerKg',
+      'rules.0.pricePerLinearM',
+    ]);
+    expect(problems(draft({ chargeBasis: 'LINEAR' }, [{ pricePerKg: null, pricePerLinearM: '80' }]))).toEqual(
+      [],
+    );
+    expect(problems(draft({}, [{ pricePerLinearM: '80' }]))).toEqual(['rules.0.pricePerLinearM']);
+    const parsed = draft({});
+    expect(parsed.success && parsed.data.linearStep).toBe('0.01');
+    expect(problems(draft({ linearStep: '0.25' }))).toEqual(['linearStep']);
   });
 
   it('precios del criterio, pares completos y rangos que no se cruzan', () => {

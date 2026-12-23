@@ -355,6 +355,18 @@ const Money = z
   .regex(/^\d{1,10}(\.\d{1,2})?$/, 'Monto en soles con hasta 2 decimales')
   .transform((v) => Number(v).toFixed(2));
 
+/** Peso que cada pasajero de la tolva suma a su cupo de kilos (Fase 10.4), en kg. */
+export const PASSENGER_WEIGHT_KG = { min: 1, max: 300 } as const;
+const PassengerWeight = z
+  .string()
+  .trim()
+  .regex(/^\d{1,3}(\.\d{1,3})?$/, 'Peso en kg con hasta 3 decimales')
+  .refine(
+    (v) => Number(v) >= PASSENGER_WEIGHT_KG.min && Number(v) <= PASSENGER_WEIGHT_KG.max,
+    `El peso por persona va de ${PASSENGER_WEIGHT_KG.min} a ${PASSENGER_WEIGHT_KG.max} kg`,
+  )
+  .transform((v) => Number(v).toFixed(3));
+
 export const BookingSettingsSchema = z
   .object({
     holdMinutes: z.number().int().min(BOOKING_HOLD_MINUTES.min).max(BOOKING_HOLD_MINUTES.max),
@@ -367,7 +379,12 @@ export const BookingSettingsSchema = z
     infantFareAmount: Money,
     /** Minutos después de la salida programada de la parada de subida en que el mostrador aún vende (retrasos). */
     counterGraceMinutes: z.number().int().min(COUNTER_GRACE_MINUTES.min).max(COUNTER_GRACE_MINUTES.max),
+    /** Peso por persona en la tolva compartida (F10-Q12). Sin valor impuesto: null hasta que la empresa lo fija. */
+    passengerWeightKg: PassengerWeight.nullable(),
   })
   .strict();
+/** Al guardar, `passengerWeightKg` es opcional: si no viene, se queda como está. */
+export const UpdateBookingSettingsSchema = BookingSettingsSchema.partial({ passengerWeightKg: true });
+export type UpdateBookingSettings = z.infer<typeof UpdateBookingSettingsSchema>;
 export type BookingSettings = z.infer<typeof BookingSettingsSchema>;
 export type BookingSettingsInput = z.input<typeof BookingSettingsSchema>;

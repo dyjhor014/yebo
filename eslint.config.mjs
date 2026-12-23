@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 const PUBLIC_DECORATOR = {
   selector: "Decorator[expression.callee.name='Public']",
   message:
-    'Rutas públicas solo en health, tenancy, identity/http, el portal (site/http/public-site.controller.ts), el boleto del pasajero (tickets/http/public-ticket.controller.ts) y el seguimiento (shipments/http/public-tracking.controller.ts), y registradas en PUBLIC_ROUTES (denegar por defecto, Fase 3.3).',
+    'Rutas públicas solo en health, tenancy, identity/http, el portal (site/http/public-site.controller.ts), el boleto del pasajero (tickets/http/public-ticket.controller.ts) y los seguimientos (shipments/http/public-tracking.controller.ts y cargo/http/public-cargo-tracking.controller.ts), y registradas en PUBLIC_ROUTES (denegar por defecto, Fase 3.3).',
 };
 const GLOBAL_GUARDS = {
   selector: "Identifier[name='APP_GUARD']",
@@ -127,6 +127,8 @@ export default tseslint.config(
       'apps/api/src/modules/tickets/http/public-ticket.controller.ts',
       // Fase 9.5: solo el seguimiento de una encomienda (POST /public/tracking, ya en PUBLIC_ROUTES).
       'apps/api/src/modules/shipments/http/public-tracking.controller.ts',
+      // Fase 10.3b: solo el seguimiento de una carga (POST /public/cargo-tracking, ya en PUBLIC_ROUTES).
+      'apps/api/src/modules/cargo/http/public-cargo-tracking.controller.ts',
     ],
     rules: {
       'no-restricted-syntax': ['error', GLOBAL_GUARDS, USE_GLOBAL_GUARDS, BACKOFFICE_IMPORT, METERING_IMPORT],

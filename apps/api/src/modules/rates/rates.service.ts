@@ -1,12 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import {
+  CARGO_ONLY_BASES,
   RateQuoteError,
   computeRateQuote,
   type Place,
+  type RatePackage,
   type PublishRateDraftRequest,
   type RateDraft,
   type RateQuote,
   type RateQuoteRequest,
+  type RateService,
   type RateTable,
   type RateVersion,
   type RateVersionPhase,
@@ -16,6 +19,7 @@ import { z } from 'zod';
 import { AppError } from '../../common/errors/app-error';
 import { Prisma } from '../../generated/prisma/client';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
+import { EffectiveModulesService } from '../access/effective-modules.service';
 import { FleetContext } from '../fleet/fleet-context';
 
 type Tx = Parameters<Parameters<TenantDbService['transaction']>[0]>[0];
@@ -31,6 +35,11 @@ const day = (d: string) => new Date(`${d}T00:00:00Z`);
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 const human = (d: string) => d.split('-').reverse().join('/');
 const STALE = 'Otra persona cambió el borrador: vuelve a abrirlo antes de guardar';
+/** El módulo que habilita los tarifarios de cada servicio (10.1). */
+const MODULE_OF: Record<RateService, string> = { PARCEL: 'PARCELS', CARGO: 'CARGO' };
+const SERVICE_NAME: Record<RateService, string> = { PARCEL: 'encomiendas', CARGO: 'carga' };
+/** Cotizar con la cantidad de cada renglón (la carga, 10.1); la API pública cotiza bultos sueltos. */
+export type RateQuoteInput = Omit<RateQuoteRequest, 'packages'> & { packages: readonly RatePackage[] };
 
 const VERSION_SELECT = {
   id: true,
@@ -55,17 +64,26 @@ type FullVersion = Prisma.RateTableVersionGetPayload<{ include: typeof FULL_INCL
  * - En una fecha vale la publicada de inicio más reciente ya llegado; a igual inicio, la de número mayor: un error se
  *   corrige el mismo día publicando otra. Una que aún no empieza se anula; nada se publica hacia atrás.
  * - El cálculo es el de `@yebo/contracts` (`computeRateQuote`), el mismo que usará la recepción (9.2).
+ * - Fase 10.1: un tarifario es de encomiendas o de carga (no cambia). Cada uno exige su módulo (PARCELS o CARGO): los
+ *   de un servicio sin módulo no se listan ni se usan (404). El metro lineal es solo de los de carga.
  */
 @Injectable()
 export class RatesService {
   constructor(
     private readonly db: TenantDbService,
     private readonly ctx: FleetContext,
+    private readonly modules: EffectiveModulesService,
   ) {}
 
-  async list(): Promise<RateTable[]> {
+  /** Los tarifarios de los servicios que la empresa tiene habilitados; con `service`, solo los de ese. */
+  async list(service?: RateService): Promise<RateTable[]> {
+    const services = await this.enabledServices();
     const rows = await this.db.transaction((tx) =>
-      tx.rateTable.findMany({ orderBy: [{ name: 'asc' }], include: TABLE_INCLUDE }),
+      tx.rateTable.findMany({
+        where: { service: { in: service ? services.filter((s) => s === service) : services } },
+        orderBy: [{ name: 'asc' }],
+        include: TABLE_INCLUDE,
+      }),
     );
     return rows.map((r) => this.toTable(r));
   }
@@ -82,17 +100,26 @@ export class RatesService {
   }
 
   async get(id: string): Promise<RateTable> {
-    return this.db.transaction((tx) => this.view(tx, id));
+    const services = await this.enabledServices();
+    return this.db.transaction((tx) => this.view(tx, id, services));
   }
 
-  async create(name: string): Promise<RateTable> {
+  async create(name: string, service: RateService = 'PARCEL'): Promise<RateTable> {
+    const services = await this.enabledServices();
+    if (!services.includes(service)) {
+      throw new AppError(
+        'MODULE_NOT_ENABLED',
+        `La empresa no tiene habilitado el módulo de ${SERVICE_NAME[service]}`,
+        403,
+      );
+    }
     return this.named(name, () =>
       this.db.transaction(async (tx) => {
         const { id } = await tx.rateTable.create({
-          data: { tenantId: this.ctx.tenantId(), name },
+          data: { tenantId: this.ctx.tenantId(), name, service },
           select: { id: true },
         });
-        return this.view(tx, id);
+        return this.view(tx, id, services);
       }),
     );
   }
@@ -107,8 +134,9 @@ export class RatesService {
 
   async version(id: string, version: number): Promise<RateVersion> {
     assertVersionNumber(version);
+    const services = await this.enabledServices();
     return this.db.transaction(async (tx) => {
-      const table = await this.view(tx, id);
+      const table = await this.view(tx, id, services);
       const row = await tx.rateTableVersion.findFirst({
         where: { rateTableId: id, version },
         include: FULL_INCLUDE,
@@ -120,8 +148,12 @@ export class RatesService {
 
   /** Crea o reemplaza el borrador, entero. Con la revisión que se leyó: si otro lo guardó antes, 409. */
   async saveDraft(id: string, { revision, draft }: SaveRateDraftRequest): Promise<RateVersion> {
+    const services = await this.enabledServices();
     return this.db.transaction(async (tx) => {
-      await this.lockTable(tx, id);
+      const service = await this.lockTable(tx, id, services);
+      if (service !== 'CARGO' && CARGO_ONLY_BASES.includes(draft.chargeBasis)) {
+        throw invalid('El metro lineal es solo de los tarifarios de carga');
+      }
       await this.assertReferences(tx, draft);
       const current = await tx.rateTableVersion.findFirst({
         where: { rateTableId: id, status: 'DRAFT' },
@@ -134,6 +166,7 @@ export class RatesService {
         weightStep: draft.weightStep,
         volumeStep: draft.volumeStep,
         amountStep: draft.amountStep,
+        linearStep: draft.linearStep,
         minCharge: draft.minCharge,
       };
       const tenantId = this.ctx.tenantId();
@@ -161,7 +194,7 @@ export class RatesService {
       await tx.rateRule.createMany({
         data: draft.rules.map((r, seq) => ({ tenantId, versionId, seq, ...r })),
       });
-      return this.fullById(tx, id, versionId);
+      return this.fullById(tx, id, versionId, services);
     });
   }
 
@@ -170,8 +203,9 @@ export class RatesService {
     if (input.validFrom < this.ctx.today()) {
       throw invalid('La vigencia empieza hoy o más adelante: el pasado no cambia');
     }
+    const services = await this.enabledServices();
     return this.db.transaction(async (tx) => {
-      await this.lockTable(tx, id);
+      await this.lockTable(tx, id, services);
       const row = await tx.rateTableVersion.findFirst({
         where: { rateTableId: id, status: 'DRAFT' },
         include: FULL_INCLUDE,
@@ -185,15 +219,16 @@ export class RatesService {
         data: { status: 'PUBLISHED', validFrom: day(input.validFrom), publishedAt: this.ctx.now() },
         select: { id: true },
       });
-      return this.fullById(tx, id, row.id);
+      return this.fullById(tx, id, row.id, services);
     });
   }
 
   /** Descarta el borrador o anula una publicada que aún no empieza. */
   async cancel(id: string, version: number): Promise<RateVersion> {
     assertVersionNumber(version);
+    const services = await this.enabledServices();
     return this.db.transaction(async (tx) => {
-      await this.lockTable(tx, id, true);
+      await this.lockTable(tx, id, services, true);
       const row = await tx.rateTableVersion.findFirst({
         where: { rateTableId: id, version },
         select: { id: true, status: true, validFrom: true },
@@ -208,19 +243,33 @@ export class RatesService {
         data: { status: 'CANCELLED', cancelledAt: this.ctx.now() },
         select: { id: true },
       });
-      return this.fullById(tx, id, row.id);
+      return this.fullById(tx, id, row.id, services);
     });
   }
 
   async quote(id: string, q: RateQuoteRequest): Promise<RateQuote> {
-    return this.db.transaction((tx) => this.quoteIn(tx, id, q));
+    const services = await this.enabledServices();
+    return this.db.transaction(async (tx) => {
+      const table = await tx.rateTable.findFirst({ where: { id }, select: { service: true } });
+      if (!table || !services.includes(table.service as RateService)) throw NOT_FOUND();
+      return this.quoteIn(tx, id, q, table.service as RateService);
+    });
   }
 
-  /** Cotiza en la transacción del llamador (la recepción, 9.2, congela el resultado). */
-  async quoteIn(tx: Tx, id: string, q: RateQuoteRequest): Promise<RateQuote> {
+  /**
+   * Cotiza en la transacción del llamador (la recepción, 9.2, y la carga, 10.1, congelan el resultado). `service`: el
+   * tarifario debe ser de ese servicio (uno de encomiendas no cotiza carga, ni al revés).
+   */
+  async quoteIn(tx: Tx, id: string, q: RateQuoteInput, service: RateService): Promise<RateQuote> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
-    const table = await tx.rateTable.findFirst({ where: { id }, select: { archivedAt: true } });
+    const table = await tx.rateTable.findFirst({
+      where: { id },
+      select: { archivedAt: true, service: true },
+    });
     if (!table) throw NOT_FOUND();
+    if (table.service !== service) {
+      throw invalid(`Ese tarifario no es de ${SERVICE_NAME[service]}`);
+    }
     if (table.archivedAt) throw conflict('El tarifario está archivado');
     const date = q.date ?? this.ctx.today();
     const names = await this.locationNames(tx, [q.originLocationId, q.destinationLocationId]);
@@ -269,7 +318,10 @@ export class RatesService {
     } catch (e) {
       if (!(e instanceof RateQuoteError)) throw e;
       if (e.reason === 'DIMENSIONS_REQUIRED') {
-        throw invalid(`Faltan las medidas del bulto ${(e.index ?? 0) + 1}: este tarifario cobra el volumen`);
+        throw invalid(
+          `Faltan las medidas ${service === 'CARGO' ? 'del renglón' : 'del bulto'} ${(e.index ?? 0) + 1}: ` +
+            `este tarifario cobra ${row.chargeBasis === 'LINEAR' ? 'el largo' : 'el volumen'}`,
+        );
       }
       const category = e.goodsCategoryId ? categories.get(e.goodsCategoryId)?.name : null;
       throw conflict(
@@ -293,21 +345,38 @@ export class RatesService {
 
   private async change(id: string, data: Prisma.RateTableUpdateManyMutationInput): Promise<RateTable> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
+    const services = await this.enabledServices();
     return this.db.transaction(async (tx) => {
-      const { count } = await tx.rateTable.updateMany({ where: { id }, data });
+      const { count } = await tx.rateTable.updateMany({
+        where: { id, service: { in: services } },
+        data,
+      });
       if (count !== 1) throw NOT_FOUND();
-      return this.view(tx, id);
+      return this.view(tx, id, services);
     });
   }
 
-  /** Las operaciones sobre las versiones de un tarifario se hacen de una en una. */
-  private async lockTable(tx: Tx, id: string, allowArchived = false): Promise<void> {
+  /** Servicios con tarifario cuyo módulo está habilitado. */
+  private async enabledServices(): Promise<RateService[]> {
+    const enabled = await this.modules.current();
+    return (Object.keys(MODULE_OF) as RateService[]).filter((s) => enabled.has(MODULE_OF[s]));
+  }
+
+  /** Las operaciones sobre las versiones de un tarifario se hacen de una en una. Devuelve su servicio. */
+  private async lockTable(
+    tx: Tx,
+    id: string,
+    services: readonly RateService[],
+    allowArchived = false,
+  ): Promise<RateService> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
-    const [row] = await tx.$queryRaw<{ archived: boolean }[]>`
-      SELECT archived_at IS NOT NULL AS archived FROM rate_tables WHERE id = ${id}::uuid FOR UPDATE`;
-    if (!row) throw NOT_FOUND();
+    const [row] = await tx.$queryRaw<{ archived: boolean; service: RateService }[]>`
+      SELECT archived_at IS NOT NULL AS archived, service::text AS service
+        FROM rate_tables WHERE id = ${id}::uuid FOR UPDATE`;
+    if (!row || !services.includes(row.service)) throw NOT_FOUND();
     if (row.archived && !allowArchived)
       throw conflict('El tarifario está archivado: restáuralo antes de cambiarlo');
+    return row.service;
   }
 
   private async locationNames(tx: Tx, ids: string[]): Promise<Map<string, string>> {
@@ -335,17 +404,25 @@ export class RatesService {
     }
   }
 
-  private async view(tx: Tx, id: string): Promise<RateTable> {
+  private async view(tx: Tx, id: string, services: readonly RateService[]): Promise<RateTable> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
-    const row = await tx.rateTable.findFirst({ where: { id }, include: TABLE_INCLUDE });
+    const row = await tx.rateTable.findFirst({
+      where: { id, service: { in: [...services] } },
+      include: TABLE_INCLUDE,
+    });
     if (!row) throw NOT_FOUND();
     return this.toTable(row);
   }
 
-  private async fullById(tx: Tx, tableId: string, versionId: string): Promise<RateVersion> {
+  private async fullById(
+    tx: Tx,
+    tableId: string,
+    versionId: string,
+    services: readonly RateService[],
+  ): Promise<RateVersion> {
     const row = await tx.rateTableVersion.findFirst({ where: { id: versionId }, include: FULL_INCLUDE });
     if (!row) throw NOT_FOUND();
-    return this.toVersion(row, await this.view(tx, tableId));
+    return this.toVersion(row, await this.view(tx, tableId, services));
   }
 
   private toTable(r: TableRow): RateTable {
@@ -366,6 +443,7 @@ export class RatesService {
     return {
       id: r.id,
       name: r.name,
+      service: r.service as RateService,
       archived: r.archivedAt !== null,
       versions: r.versions.map((v) => ({
         id: v.id,
@@ -399,6 +477,7 @@ function toRule(r: FullVersion['rules'][number]): RateVersion['rules'][number] {
     pricePerM3: r.pricePerM3?.toFixed(2) ?? null,
     pricePerPackage: r.pricePerPackage?.toFixed(2) ?? null,
     fixedPrice: r.fixedPrice?.toFixed(2) ?? null,
+    pricePerLinearM: r.pricePerLinearM?.toFixed(2) ?? null,
     minCharge: r.minCharge?.toFixed(2) ?? null,
   };
 }
@@ -411,6 +490,7 @@ function toDraft(r: FullVersion): RateDraft {
     weightStep: r.weightStep.toFixed(3) as RateDraft['weightStep'],
     volumeStep: r.volumeStep.toFixed(6) as RateDraft['volumeStep'],
     amountStep: r.amountStep.toFixed(2) as RateDraft['amountStep'],
+    linearStep: r.linearStep.toFixed(2) as RateDraft['linearStep'],
     minCharge: r.minCharge?.toFixed(2) ?? null,
     rules: r.rules.map(toRule),
   };

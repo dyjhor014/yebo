@@ -35,12 +35,17 @@ export class TenantDbService {
     );
   }
 
+  /** `timeoutMs`: solo para lo que escribe mucho de una vez; sin indicarlo, el de Prisma (5 s). */
   transaction<T>(
     fn: (tx: Parameters<Parameters<typeof this.filtered.$transaction>[0]>[0]) => Promise<T>,
+    { timeoutMs }: { timeoutMs?: number } = {},
   ): Promise<T> {
-    return this.filtered.$transaction(async (tx) => {
-      await setTransactionTenant(tx, this.options);
-      return fn(tx);
-    });
+    return this.filtered.$transaction(
+      async (tx) => {
+        await setTransactionTenant(tx, this.options);
+        return fn(tx);
+      },
+      timeoutMs === undefined ? undefined : { timeout: timeoutMs },
+    );
   }
 }

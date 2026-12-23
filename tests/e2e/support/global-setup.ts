@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { PERMISSION_CATALOG, ROLE_TEMPLATES } from '../../../apps/api/src/modules/access/permission-catalog';
 import { E2E, ROOT } from './env';
+import { clearRateLimits } from './rate-limits';
 
 /**
  * Antes de los E2E: yebo_test limpia (staff, catálogo, empresas y facturación), límites de intentos de Redis
@@ -47,22 +48,7 @@ export default async function globalSetup() {
   } finally {
     await owner.end();
   }
-  try {
-    const redis = [
-      'exec',
-      'yebo-dev-redis-1',
-      'redis-cli',
-      '--no-auth-warning',
-      '-a',
-      process.env.REDIS_PASSWORD ?? '',
-    ];
-    const keys = execFileSync('docker', [...redis, '--scan', '--pattern', 'rl:*'], { encoding: 'utf8' })
-      .split('\n')
-      .filter(Boolean);
-    if (keys.length) execFileSync('docker', [...redis, 'del', ...keys]);
-  } catch {
-    console.warn('E2E: no se pudieron limpiar los límites de intentos de Redis (continúa).');
-  }
+  clearRateLimits();
   execFileSync(
     process.execPath,
     ['dist/modules/platform-admin/cli/bootstrap.js', '--email', E2E.staffEmail, '--name', E2E.staffName],

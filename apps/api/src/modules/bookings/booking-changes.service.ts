@@ -112,18 +112,19 @@ export class BookingChangesService {
 
     // Antes, en sus propias transacciones, como al reservar: cerrar lo vencido que estorba en el viaje nuevo.
     await this.expiry.expireDue(input.tripId);
-    const personPools = await this.db.transaction((tx) =>
-      tx.tripCapacityPool.findMany({
-        where: { tripId: input.tripId, dimension: 'PERSONS' },
-        select: { id: true },
-      }),
+    const pools = await this.db.transaction((tx) =>
+      this.planner.poolsToFree(
+        tx,
+        input.tripId,
+        input.passengers.map((p) => p.place),
+      ),
     );
     await this.inventory.releaseExpired({
       tripId: input.tripId,
       resourceCodes: input.passengers.flatMap((p) =>
         'resourceCode' in p.place ? [p.place.resourceCode] : [],
       ),
-      pools: personPools.map((p) => ({ poolId: p.id, quantity: 1 })),
+      pools: pools.map((p) => ({ poolId: p.id, quantity: 1 })),
     });
 
     const newId = randomUUID();

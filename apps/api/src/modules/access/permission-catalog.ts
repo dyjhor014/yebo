@@ -163,11 +163,12 @@ export const PERMISSION_CATALOG = {
     sensitive: true,
     description: 'Revertir la última llegada o salida de un viaje registrada por error, con su motivo',
   },
-  // Fase 9.1: tarifario de encomiendas (F9-Q1); las rutas exigen además el módulo PARCELS.
+  // Fase 9.1: tarifario de encomiendas (F9-Q1); las rutas exigen además el módulo PARCELS. 10.1: también los de carga
+  // (módulo CARGO).
   'rates.manage': {
     module: 'PARCELS',
     sensitive: false,
-    description: 'Gestionar los tarifarios de encomiendas y las categorías de mercancía',
+    description: 'Gestionar los tarifarios de encomiendas y de carga, y las categorías de mercancía',
   },
   // Fase 9.2: recepción de encomiendas (módulo PARCELS).
   'shipments.receive': {
@@ -233,6 +234,68 @@ export const PERMISSION_CATALOG = {
     module: 'PARCELS',
     sensitive: true,
     description: 'Cambiar la sucursal de recojo de una encomienda a otra del mismo distrito',
+  },
+  // Fase 10.1: pedidos de carga y de vehículos, y su cotización (módulos CARGO o VEHICLE_TRANSPORT).
+  'cargo.quote': {
+    module: 'CARGO',
+    sensitive: false,
+    description: 'Registrar pedidos de carga y de vehículos, cotizarlos y anotar su aceptación',
+  },
+  'cargo.read': {
+    module: 'CARGO',
+    sensitive: false,
+    description: 'Buscar y ver los pedidos de carga y sus cotizaciones',
+  },
+  'cargo.quote.override': {
+    module: 'CARGO',
+    sensitive: true,
+    description: 'Cotizar la carga con un total distinto del calculado, con su motivo',
+  },
+  'cargo.configure': {
+    module: 'CARGO',
+    sensitive: true,
+    description: 'Configurar la vigencia y los términos de las cotizaciones de carga, y el pago en destino',
+  },
+  // Fase 10.2a: contratar lo cotizado (la venta con su pago).
+  'cargo.contract': {
+    module: 'CARGO',
+    sensitive: false,
+    description: 'Contratar la carga y los vehículos cotizados y registrar su pago',
+  },
+  // Fase 10.2b: asignar lo contratado a un viaje y aprobar (cuatro ojos) lo que exige aprobación manual.
+  'cargo.assign': {
+    module: 'CARGO',
+    sensitive: false,
+    description: 'Asignar la carga y los vehículos contratados a un viaje y liberar esas asignaciones',
+  },
+  'cargo.assignment.approve': {
+    module: 'CARGO',
+    sensitive: true,
+    description:
+      'Aprobar o rechazar las asignaciones de carga que pidió otra persona en zonas con aprobación manual',
+  },
+  'cargo.load': {
+    module: 'CARGO',
+    sensitive: false,
+    description: 'Anotar la carga y la descarga de la carga y los vehículos en cada parada del viaje',
+  },
+  'cargo.deliver': {
+    module: 'CARGO',
+    sensitive: false,
+    description:
+      'Entregar la carga y los vehículos, cobrar el pago en destino, anotar a quién autoriza el remitente y tomar las fotos',
+  },
+  // Fase 10.3c: anulación con devolución (F10-Q14) y manifiesto de carga y de vehículos (F10-Q15).
+  'cargo.refund': {
+    module: 'CARGO',
+    sensitive: true,
+    description: 'Anular un pedido de carga contratado antes de cargarlo y decidir cuánto se devuelve',
+  },
+  'cargo.manifest': {
+    module: 'CARGO',
+    sensitive: true,
+    description:
+      'Emitir y ver manifiestos de carga y de vehículos (con los documentos completos de remitentes y consignatarios)',
   },
 } as const satisfies Record<string, { module: string; sensitive: boolean; description: string }>;
 

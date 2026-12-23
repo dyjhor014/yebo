@@ -1,8 +1,11 @@
 import {
+  CARGO_ONLY_BASES,
+  CHARGE_BASES,
   RULE_PRICES,
   RateDraftSchema,
   type ChargeBasis,
   type RateDraft,
+  type RateService,
   type RateRuleInput,
   type RateVersion,
 } from '@yebo/contracts';
@@ -29,6 +32,8 @@ export type RateForm = {
   weightStep: RateDraft['weightStep'];
   volumeStep: RateDraft['volumeStep'];
   amountStep: RateDraft['amountStep'];
+  /** Paso de los metros lineales: solo cuenta con LINEAR (10.5e). */
+  linearStep: RateDraft['linearStep'];
   min: string;
   rules: RuleForm[];
 };
@@ -40,15 +45,23 @@ export const BASIS_NAME: Record<ChargeBasis, string> = {
   SUM: 'Peso más volumen',
   PER_PACKAGE: 'Por bulto',
   FIXED: 'Monto fijo',
+  LINEAR: 'Por metro lineal',
 };
 export const PRICE_NAME: Record<RulePrice, string> = {
   pricePerKg: 'S/ por kg',
   pricePerM3: 'S/ por m³',
   pricePerPackage: 'S/ por bulto',
   fixedPrice: 'S/ en total',
+  pricePerLinearM: 'S/ por metro lineal',
 };
 /** En qué se miden los rangos. */
-export const rangeUnit = (basis: ChargeBasis) => (basis === 'VOLUME' ? 'm³' : 'kg');
+export const rangeUnit = (basis: ChargeBasis) =>
+  basis === 'VOLUME' ? 'm³' : basis === 'LINEAR' ? 'm' : 'kg';
+/** Para qué es un tarifario, como se muestra. */
+export const SERVICE_NAME: Record<RateService, string> = { PARCEL: 'Encomiendas', CARGO: 'Carga' };
+/** Las formas de cobro de cada servicio: el metro lineal es solo de la carga (Fase 10.1). */
+export const basesOf = (service: RateService): readonly ChargeBasis[] =>
+  service === 'CARGO' ? CHARGE_BASES : CHARGE_BASES.filter((b) => !CARGO_ONLY_BASES.includes(b));
 export const pricesOf = (basis: ChargeBasis): readonly RulePrice[] => RULE_PRICES[basis];
 
 const NO_PRICES: Record<RulePrice, string> = {
@@ -56,6 +69,7 @@ const NO_PRICES: Record<RulePrice, string> = {
   pricePerM3: '',
   pricePerPackage: '',
   fixedPrice: '',
+  pricePerLinearM: '',
 };
 let nextKey = 0;
 export const newRule = (): RuleForm => ({
@@ -74,6 +88,7 @@ export const newForm = (): RateForm => ({
   weightStep: '0.001',
   volumeStep: '0.000001',
   amountStep: '0.10',
+  linearStep: '0.01',
   min: '',
   rules: [],
 });
@@ -90,6 +105,7 @@ export function formOf(v: RateVersion): RateForm {
     weightStep: v.weightStep,
     volumeStep: v.volumeStep,
     amountStep: v.amountStep,
+    linearStep: v.linearStep,
     min: v.minCharge ?? '',
     rules: v.rules.map((r) => ({
       ...newRule(),
@@ -103,6 +119,7 @@ export function formOf(v: RateVersion): RateForm {
         pricePerM3: r.pricePerM3 ?? '',
         pricePerPackage: r.pricePerPackage ?? '',
         fixedPrice: r.fixedPrice ?? '',
+        pricePerLinearM: r.pricePerLinearM ?? '',
       },
       min: r.minCharge ?? '',
     })),
@@ -127,6 +144,7 @@ function ruleInput(
     pricePerM3: price('pricePerM3'),
     pricePerPackage: price('pricePerPackage'),
     fixedPrice: price('fixedPrice'),
+    pricePerLinearM: price('pricePerLinearM'),
     minCharge: orNull(r.min),
   };
 }
@@ -144,6 +162,7 @@ export function buildDraft(f: RateForm): DraftResult {
     weightStep: f.weightStep,
     volumeStep: f.volumeStep,
     amountStep: f.amountStep,
+    linearStep: f.linearStep,
     minCharge: orNull(f.min),
     rules: f.rules.map((r) => ruleInput(r, f.basis)),
   });

@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
-  BASES_WITH_VOLUME,
+  BASES_WITH_DIMENSIONS,
   SENDER_DECLARATION,
   SHIPMENTS_LIMIT,
   SHIPMENT_CODE_BODY,
@@ -155,23 +155,10 @@ export class ShipmentsService {
 
   async desk(): Promise<ShipmentDesk> {
     const categories = await this.categories.list();
-    const tables = await this.rates.list();
+    const tables = await this.rates.list('PARCEL');
     return this.db.transaction(async (tx) => {
       const settings = await this.settingsIn(tx);
-      const rows = await tx.salesChannel.findMany({
-        where: { isActive: true, kind: { in: [...RECEIVING_KINDS] } },
-        orderBy: { name: 'asc' },
-        select: { id: true, name: true },
-      });
-      const channels: ShipmentDesk['channels'] = [];
-      for (const row of rows) {
-        try {
-          const c = await this.channels.load(tx, row.id);
-          channels.push({ id: row.id, name: row.name, kind: c.kind, branchId: c.branchId });
-        } catch (e) {
-          if (!(e instanceof AppError)) throw e; // Un canal que esta persona no usa no se ofrece.
-        }
-      }
+      const channels = await this.channels.usable(tx, RECEIVING_KINDS);
       const branches = await tx.branch.findMany({
         where: { archivedAt: null, location: { archivedAt: null } },
         orderBy: { name: 'asc' },
@@ -191,7 +178,7 @@ export class ShipmentsService {
                   id: t.id,
                   name: t.name,
                   chargeBasis: current.chargeBasis,
-                  needsDimensions: BASES_WITH_VOLUME.includes(current.chargeBasis),
+                  needsDimensions: BASES_WITH_DIMENSIONS.includes(current.chargeBasis),
                 },
               ]
             : [];
@@ -377,17 +364,22 @@ export class ShipmentsService {
         `${origin.name} y ${destination.name} están en el mismo lugar: no hay trayecto que cobrar`,
       );
     }
-    const quote = await this.rates.quoteIn(tx, q.rateTableId, {
-      originLocationId: origin.locationId,
-      destinationLocationId: destination.locationId,
-      date: null,
-      draft: false,
-      packages: q.packages.map(({ weightKg, dimensions, goodsCategoryId }) => ({
-        weightKg,
-        dimensions,
-        goodsCategoryId,
-      })),
-    });
+    const quote = await this.rates.quoteIn(
+      tx,
+      q.rateTableId,
+      {
+        originLocationId: origin.locationId,
+        destinationLocationId: destination.locationId,
+        date: null,
+        draft: false,
+        packages: q.packages.map(({ weightKg, dimensions, goodsCategoryId }) => ({
+          weightKg,
+          dimensions,
+          goodsCategoryId,
+        })),
+      },
+      'PARCEL',
+    );
     return { channel, origin, destination, quote };
   }
 

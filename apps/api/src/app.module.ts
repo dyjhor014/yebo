@@ -9,6 +9,7 @@ import { RoutesModule } from './modules/routes/routes.module';
 import { FaresModule } from './modules/fares/fares.module';
 import { RatesModule } from './modules/rates/rates.module';
 import { ShipmentsModule } from './modules/shipments/shipments.module';
+import { CargoModule } from './modules/cargo/cargo.module';
 import { TripsModule } from './modules/trips/trips.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { EquipmentModule } from './modules/equipment/equipment.module';
@@ -43,6 +44,7 @@ import { TenancyModule } from './modules/tenancy/tenancy.module';
     FaresModule,
     RatesModule,
     ShipmentsModule,
+    CargoModule,
     TripsModule,
     InventoryModule,
     EquipmentModule,

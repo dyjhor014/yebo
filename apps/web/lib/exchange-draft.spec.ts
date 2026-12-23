@@ -28,6 +28,7 @@ const board: DeskBoard = {
       deck: 0,
       places: [place('10A'), place('2A', { free: false }), place('2B', { price: null }), place('1A')],
       pooled: null,
+      bed: null,
     },
     {
       code: 'LIBRE',
@@ -35,6 +36,7 @@ const board: DeskBoard = {
       deck: 0,
       places: [],
       pooled: { free: 0, priceClassCode: 'GENERAL', price: '60.00' },
+      bed: null,
     },
   ],
 };

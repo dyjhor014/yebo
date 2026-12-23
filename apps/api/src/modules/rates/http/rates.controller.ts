@@ -1,7 +1,9 @@
-import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   CreateGoodsCategoryRequestSchema,
+  CreateRateTableRequestSchema,
+  RateServiceSchema,
   PublishRateDraftRequestSchema,
   RateQuoteRequestSchema,
   RateTableRequestSchema,
@@ -16,6 +18,7 @@ import {
   type RateVersion,
 } from '@yebo/contracts';
 import { createZodDto } from 'nestjs-zod';
+import { z } from 'zod';
 import { Protected, RequiresModule } from '../../access/route-policy';
 import { GoodsCategoriesService } from '../goods-categories.service';
 import { RatesService } from '../rates.service';
@@ -23,16 +26,19 @@ import { RatesService } from '../rates.service';
 class CreateGoodsCategoryRequestDto extends createZodDto(CreateGoodsCategoryRequestSchema) {}
 class UpdateGoodsCategoryRequestDto extends createZodDto(UpdateGoodsCategoryRequestSchema) {}
 class RateTableRequestDto extends createZodDto(RateTableRequestSchema) {}
+class CreateRateTableRequestDto extends createZodDto(CreateRateTableRequestSchema) {}
+class RateTablesQueryDto extends createZodDto(z.object({ service: RateServiceSchema.optional() }).strict()) {}
 class SaveRateDraftRequestDto extends createZodDto(SaveRateDraftRequestSchema) {}
 class PublishRateDraftRequestDto extends createZodDto(PublishRateDraftRequestSchema) {}
 class RateQuoteRequestDto extends createZodDto(RateQuoteRequestSchema) {}
 
 /**
- * Tarifario de encomiendas (Fase 9.1; permiso rates.manage y módulo PARCELS). Leer y cotizar son READ; lo demás,
- * CONFIGURE (bloqueado en SUSPENDED, EXPIRED y CANCELLED). Quien recibe cotizará con su propio permiso (9.2).
+ * Tarifarios de encomiendas (Fase 9.1) y de carga (10.1): permiso rates.manage y módulo PARCELS o CARGO (cada
+ * tarifario, el de su servicio). Leer y cotizar son READ; lo demás, CONFIGURE (bloqueado en SUSPENDED, EXPIRED y
+ * CANCELLED). Quien recibe o cotiza un pedido lo hace con su propio permiso (9.2, 10.1).
  */
 @ApiTags('rates')
-@RequiresModule('PARCELS')
+@RequiresModule('PARCELS', 'CARGO')
 @Controller({ version: '1' })
 export class RatesController {
   constructor(
@@ -83,14 +89,14 @@ export class RatesController {
 
   @Get('rate-tables')
   @Protected('rates.manage', 'READ')
-  async list(): Promise<RateTablesResponse> {
-    return { tables: await this.rates.list() };
+  async list(@Query() query: RateTablesQueryDto): Promise<RateTablesResponse> {
+    return { tables: await this.rates.list(query.service) };
   }
 
   @Post('rate-tables')
   @Protected('rates.manage', 'CONFIGURE')
-  create(@Body() body: RateTableRequestDto): Promise<RateTable> {
-    return this.rates.create(body.name);
+  create(@Body() body: CreateRateTableRequestDto): Promise<RateTable> {
+    return this.rates.create(body.name, body.service);
   }
 
   @Get('rate-tables/:id')

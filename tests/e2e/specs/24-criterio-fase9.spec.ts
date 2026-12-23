@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectAccessible } from '../support/a11y';
 import { E2E, hostUrl } from '../support/env';
+import { renewSession } from '../support/session';
 
 /**
  * Fase 9.7 · Criterio de aceptación con las pantallas: «Tenant solo de encomiendas operativo; PIN de 4 dígitos según la
@@ -14,6 +15,7 @@ test.use({ storageState: '.auth/encomiendas.json', viewport: { width: 1440, heig
 
 const HOST = `solo-encomiendas.${E2E.baseDomain}`;
 const url = (path: string) => hostUrl(HOST, path);
+renewSession(hostUrl(HOST, ''), '.auth/encomiendas.json');
 /** Empieza en cero: se escribe, se guarda y se verifica como 4 dígitos, no como número. */
 const PIN = '0730';
 const group = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
@@ -201,7 +203,7 @@ test('la página pública de la empresa la muestra entregada, sin nombres', asyn
   await pub.getByRole('button', { name: 'Buscar' }).click();
   const result = pub.getByRole('region', { name: 'Resultado' });
   await expect(result.getByRole('heading', { name: 'Entregada' })).toBeFocused();
-  await expect(result).toContainText(`${label} · Pucallpa → Iquitos`);
+  await expect(result).toContainText(`Pucallpa → Iquitos · ${label}`);
   const history = result.getByRole('list', { name: 'Historial' });
   for (const step of ['Entregada', 'Lista para recoger', 'En camino', 'Recibida'])
     await expect(history).toContainText(step);

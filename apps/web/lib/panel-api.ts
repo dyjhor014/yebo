@@ -1,6 +1,29 @@
 'use client';
 
 import {
+  CargoApprovalsResponseSchema,
+  CargoDeskBoardSchema,
+  CargoDeskSchema,
+  CargoDeskTripsResponseSchema,
+  CargoManifestSchema,
+  CargoManifestsResponseSchema,
+  CargoOrderSchema,
+  CargoOrdersResponseSchema,
+  CargoPricingSchema,
+  CargoSettingsSchema,
+  CargoTrackingSchema,
+  TripCargoSchema,
+  type AcceptCargoQuoteRequest,
+  type CargoDeliverRequest,
+  type CargoDeskLegQuery,
+  type CargoOrdersQuery,
+  type CargoQuoteRequest,
+  type CargoSettings,
+  type ContractCargoOrderRequest,
+  type CreateCargoOrderRequest,
+  type IssueCargoQuoteRequest,
+  type QuickCargoSaleRequest,
+  type RefundCargoOrderRequest,
   DeliveryDeskSchema,
   ExceptionalDeliveriesResponseSchema,
   PickupOptionsSchema,
@@ -29,6 +52,7 @@ import {
   ShipmentSettingsSchema,
   ShipmentsResponseSchema,
   TrackingResponseSchema,
+  type AssignCargoRequest,
   type AuthorizePickupRequest,
   type CreateShipmentRequest,
   type PartyDocument,
@@ -54,6 +78,7 @@ import {
   type DeliverySettings,
   type PublishRateDraftRequest,
   type RateQuoteRequest,
+  type RateService,
   type SaveRateDraftRequest,
   type ShipmentSettings,
   type UpdateGoodsCategoryRequest,
@@ -75,7 +100,7 @@ import {
   DeskCustomerResponseSchema,
   DeskTripsResponseSchema,
   IDEMPOTENCY_KEY_HEADER,
-  type BookingSettings,
+  type UpdateBookingSettings,
   TicketLinkRevokedSchema,
   TicketLinkSchema,
   TicketViewSchema,
@@ -445,7 +470,7 @@ export const bookingsApi = {
   exchange: (id: string, key: string, input: ExchangeBookingRequest) =>
     send(BookingSchema, `/api/v1/bookings/${id}/exchange`, input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
   settings: () => get(BookingSettingsSchema, '/api/v1/booking-settings'),
-  saveSettings: (input: BookingSettings) =>
+  saveSettings: (input: UpdateBookingSettings) =>
     send(BookingSettingsSchema, '/api/v1/booking-settings', input, 'PUT'),
 };
 
@@ -490,7 +515,8 @@ export const manifestsApi = {
 export const ratesApi = {
   places: () => get(RatePlacesResponseSchema, '/api/v1/rate-places'),
   list: () => get(RateTablesResponseSchema, '/api/v1/rate-tables'),
-  create: (name: string) => send(RateTableSchema, '/api/v1/rate-tables', { name }),
+  create: (name: string, service: RateService) =>
+    send(RateTableSchema, '/api/v1/rate-tables', { name, service }),
   rename: (id: string, name: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}`, { name }, 'PUT'),
   archive: (id: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}/archive`),
   restore: (id: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}/restore`),
@@ -661,4 +687,85 @@ export const deliveriesApi = {
   pickupOptions: (id: string) => get(PickupOptionsSchema, `/api/v1/shipments/${id}/pickup-branches`),
   changePickup: (id: string, input: ChangePickupRequest) =>
     send(ShipmentSchema, `/api/v1/shipments/${id}/pickup-branch`, input),
+};
+
+// Carga y vehículos (API de la 10.1 a la 10.3 y lecturas de la 10.5a)
+const cargoAction = (id: string, action: string, body: unknown, key?: string) =>
+  send(
+    CargoOrderSchema,
+    `/api/v1/cargo-orders/${id}/${action}`,
+    body,
+    'POST',
+    key === undefined ? undefined : { [IDEMPOTENCY_KEY_HEADER]: key },
+  );
+const cargoPhoto = async (id: string, target: string, photo: Blob) =>
+  CargoOrderSchema.parse(
+    await (
+      await apiFetch(`/api/v1/cargo-orders/${id}/${target}`, {
+        method: 'POST',
+        csrf: readCsrfCookie(),
+        body: photo,
+        headers: { 'Content-Type': 'image/jpeg' },
+      })
+    ).json(),
+  );
+const search = (q: Record<string, string | undefined>) =>
+  new URLSearchParams(Object.entries(q).flatMap(([k, v]) => (v ? [[k, v]] : []))).toString();
+export const cargoApi = {
+  desk: () => get(CargoDeskSchema, '/api/v1/cargo-desk'),
+  trips: (leg: CargoDeskLegQuery) =>
+    get(CargoDeskTripsResponseSchema, `/api/v1/cargo-desk/trips?${search(leg)}`),
+  board: (tripId: string, leg: CargoDeskLegQuery) =>
+    get(CargoDeskBoardSchema, `/api/v1/cargo-desk/trips/${tripId}?${search(leg)}`),
+  approvals: () => get(CargoApprovalsResponseSchema, '/api/v1/cargo-desk/approvals'),
+  settings: () => get(CargoSettingsSchema, '/api/v1/cargo-settings'),
+  saveSettings: (input: CargoSettings) => send(CargoSettingsSchema, '/api/v1/cargo-settings', input, 'PUT'),
+  create: (key: string, input: CreateCargoOrderRequest) =>
+    send(CargoOrderSchema, '/api/v1/cargo-orders', input, 'POST', { [IDEMPOTENCY_KEY_HEADER]: key }),
+  list: (q: CargoOrdersQuery) => get(CargoOrdersResponseSchema, `/api/v1/cargo-orders?${search(q)}`),
+  get: (id: string) => get(CargoOrderSchema, `/api/v1/cargo-orders/${id}`),
+  tracking: (id: string) => get(CargoTrackingSchema, `/api/v1/cargo-orders/${id}/tracking`),
+  preview: (id: string, input: CargoQuoteRequest) =>
+    send(CargoPricingSchema, `/api/v1/cargo-orders/${id}/quotes/preview`, input),
+  issue: (id: string, input: IssueCargoQuoteRequest) => cargoAction(id, 'quotes', input),
+  accept: (id: string, version: number, input: AcceptCargoQuoteRequest) =>
+    cargoAction(id, `quotes/${version}/accept`, input),
+  reject: (id: string, version: number, reason: string) =>
+    cargoAction(id, `quotes/${version}/reject`, { reason }),
+  contract: (id: string, key: string, input: ContractCargoOrderRequest) =>
+    cargoAction(id, 'contract', input, key),
+  quickSale: (id: string, key: string, input: QuickCargoSaleRequest) =>
+    cargoAction(id, 'quick-sale', input, key),
+  assign: (id: string, input: AssignCargoRequest) => cargoAction(id, 'assignments', input),
+  approve: (id: string, assignmentId: string) => cargoAction(id, `assignments/${assignmentId}/approve`, {}),
+  decline: (id: string, assignmentId: string, reason: string) =>
+    cargoAction(id, `assignments/${assignmentId}/reject`, { reason }),
+  release: (id: string, assignmentId: string, reason: string) =>
+    cargoAction(id, `assignments/${assignmentId}/release`, { reason }),
+  // La carga del viaje y su manifiesto (10.3a, 10.3c y pantallas de la 10.5c)
+  onTrip: (tripId: string) => get(TripCargoSchema, `/api/v1/cargo-trips/${tripId}`),
+  load: (id: string, assignmentId: string, notes: string | null) =>
+    cargoAction(id, `assignments/${assignmentId}/load`, { notes }),
+  revertLoad: (id: string, assignmentId: string, reason: string) =>
+    cargoAction(id, `assignments/${assignmentId}/revert-load`, { reason }),
+  unload: (id: string, assignmentId: string, notes: string | null) =>
+    cargoAction(id, `assignments/${assignmentId}/unload`, { notes }),
+  /** Una foto del renglón al cargarlo (JPEG, ya reducida). */
+  loadPhoto: (id: string, assignmentId: string, photo: Blob) =>
+    cargoPhoto(id, `assignments/${assignmentId}/photos`, photo),
+  // Entregar (10.3b y pantallas de la 10.5d)
+  collect: (key: string, id: string, input: CollectRequest) => cargoAction(id, 'collect', input, key),
+  deliver: (id: string, input: CargoDeliverRequest) => cargoAction(id, 'deliver', input),
+  deliveryPhoto: (id: string, photo: Blob) => cargoPhoto(id, 'delivery/photos', photo),
+  photoUrl: (id: string, evidenceId: string) => `/api/v1/cargo-orders/${id}/photos/${evidenceId}`,
+  manifests: (tripId: string) => get(CargoManifestsResponseSchema, `/api/v1/trips/${tripId}/cargo-manifests`),
+  manifest: (id: string) => get(CargoManifestSchema, `/api/v1/cargo-manifests/${id}`),
+  issueManifest: (tripId: string, stopSeq: number | null) =>
+    send(CargoManifestSchema, `/api/v1/trips/${tripId}/cargo-manifests`, { stopSeq }),
+  cancel: (id: string, reason: string) => cargoAction(id, 'cancel', { reason }),
+  refund: (id: string, input: RefundCargoOrderRequest) => cargoAction(id, 'refund', input),
+  authorizePickup: (id: string, input: AuthorizePickupRequest) =>
+    cargoAction(id, 'pickup-authorizations', input),
+  revokePickup: (id: string, authorizationId: string, sender: PartyDocument) =>
+    cargoAction(id, `pickup-authorizations/${authorizationId}/revoke`, sender),
 };

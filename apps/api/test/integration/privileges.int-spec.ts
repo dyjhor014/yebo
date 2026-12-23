@@ -31,6 +31,17 @@ const EXPECTED_TABLE_GRANTS = [
   'yebo_app bookings INSERT,SELECT',
   'yebo_app branches INSERT,SELECT',
   'yebo_app capacity_rules INSERT,SELECT',
+  'yebo_app cargo_assignments INSERT,SELECT',
+  'yebo_app cargo_cancellations INSERT,SELECT',
+  'yebo_app cargo_deliveries INSERT,SELECT',
+  'yebo_app cargo_evidence INSERT,SELECT',
+  'yebo_app cargo_items INSERT,SELECT',
+  'yebo_app cargo_loadings INSERT,SELECT',
+  'yebo_app cargo_order_parties INSERT,SELECT',
+  'yebo_app cargo_orders INSERT,SELECT',
+  'yebo_app cargo_pickup_authorizations INSERT,SELECT',
+  'yebo_app cargo_quotes INSERT,SELECT',
+  'yebo_app cargo_tracking_events INSERT,SELECT',
   'yebo_app consent_records INSERT,SELECT',
   'yebo_app customers INSERT,SELECT',
   'yebo_app data_processing_purposes SELECT',
@@ -252,6 +263,45 @@ const EXPECTED_COLUMN_GRANTS = [
   'yebo_app branches.name UPDATE',
   'yebo_app branches.phones UPDATE',
   'yebo_app branches.updated_at UPDATE',
+  'yebo_app cargo_assignments.decided_at UPDATE',
+  'yebo_app cargo_assignments.decided_by_id UPDATE',
+  'yebo_app cargo_assignments.decided_by_kind UPDATE',
+  'yebo_app cargo_assignments.decision_reason UPDATE',
+  'yebo_app cargo_assignments.loaded_at UPDATE',
+  'yebo_app cargo_assignments.release_reason UPDATE',
+  'yebo_app cargo_assignments.released_at UPDATE',
+  'yebo_app cargo_assignments.released_by_id UPDATE',
+  'yebo_app cargo_assignments.released_by_kind UPDATE',
+  'yebo_app cargo_assignments.status UPDATE',
+  'yebo_app cargo_assignments.unloaded_at UPDATE',
+  'yebo_app cargo_orders.cancel_reason UPDATE',
+  'yebo_app cargo_orders.cancelled_at UPDATE',
+  'yebo_app cargo_orders.cancelled_by_id UPDATE',
+  'yebo_app cargo_orders.cancelled_by_kind UPDATE',
+  'yebo_app cargo_orders.contracted_at UPDATE',
+  'yebo_app cargo_orders.contracted_by_id UPDATE',
+  'yebo_app cargo_orders.contracted_by_kind UPDATE',
+  'yebo_app cargo_orders.payment_mode UPDATE',
+  'yebo_app cargo_orders.status UPDATE',
+  'yebo_app cargo_orders.updated_at UPDATE',
+  'yebo_app cargo_pickup_authorizations.revoked_at UPDATE',
+  'yebo_app cargo_pickup_authorizations.revoked_by_id UPDATE',
+  'yebo_app cargo_pickup_authorizations.revoked_by_kind UPDATE',
+  'yebo_app cargo_quotes.accepted_at UPDATE',
+  'yebo_app cargo_quotes.accepted_by_id UPDATE',
+  'yebo_app cargo_quotes.accepted_by_kind UPDATE',
+  'yebo_app cargo_quotes.accepted_via UPDATE',
+  'yebo_app cargo_quotes.acceptor_doc_bidx UPDATE',
+  'yebo_app cargo_quotes.acceptor_doc_ciphertext UPDATE',
+  'yebo_app cargo_quotes.acceptor_doc_type UPDATE',
+  'yebo_app cargo_quotes.acceptor_given_names UPDATE',
+  'yebo_app cargo_quotes.acceptor_key_version UPDATE',
+  'yebo_app cargo_quotes.acceptor_last_names UPDATE',
+  'yebo_app cargo_quotes.close_reason UPDATE',
+  'yebo_app cargo_quotes.closed_at UPDATE',
+  'yebo_app cargo_quotes.closed_by_id UPDATE',
+  'yebo_app cargo_quotes.closed_by_kind UPDATE',
+  'yebo_app cargo_quotes.status UPDATE',
   'yebo_app consent_records.revoked_at UPDATE',
   'yebo_app consent_records.revoked_by_id UPDATE',
   'yebo_app consent_records.revoked_by_kind UPDATE',
@@ -305,6 +355,7 @@ const EXPECTED_COLUMN_GRANTS = [
   'yebo_app rate_table_versions.amount_step UPDATE',
   'yebo_app rate_table_versions.cancelled_at UPDATE',
   'yebo_app rate_table_versions.charge_basis UPDATE',
+  'yebo_app rate_table_versions.linear_step UPDATE',
   'yebo_app rate_table_versions.min_charge UPDATE',
   'yebo_app rate_table_versions.published_at UPDATE',
   'yebo_app rate_table_versions.revision UPDATE',
@@ -401,6 +452,10 @@ const EXPECTED_COLUMN_GRANTS = [
   'yebo_app tenant_memberships.updated_at UPDATE',
   'yebo_app tenant_settings.allow_pay_at_destination UPDATE',
   'yebo_app tenant_settings.booking_hold_minutes UPDATE',
+  'yebo_app tenant_settings.cargo_allow_pay_at_destination UPDATE',
+  'yebo_app tenant_settings.cargo_quote_terms UPDATE',
+  'yebo_app tenant_settings.cargo_quote_valid_days UPDATE',
+  'yebo_app tenant_settings.cargo_vehicle_photos_on_load UPDATE',
   'yebo_app tenant_settings.counter_grace_minutes UPDATE',
   'yebo_app tenant_settings.delivery_pin_max_attempts UPDATE',
   'yebo_app tenant_settings.delivery_pin_operator_limit UPDATE',
@@ -409,6 +464,7 @@ const EXPECTED_COLUMN_GRANTS = [
   'yebo_app tenant_settings.exceptional_delivery_second_approval_threshold UPDATE',
   'yebo_app tenant_settings.infant_fare_amount UPDATE',
   'yebo_app tenant_settings.passenger_required_fields UPDATE',
+  'yebo_app tenant_settings.passenger_weight_kg UPDATE',
   'yebo_app tenant_settings.pin_reset_four_eyes UPDATE',
   'yebo_app tenant_settings.require_delivery_pin UPDATE',
   'yebo_app tenant_settings.require_recipient_id_on_delivery UPDATE',
@@ -698,6 +754,17 @@ describe('ADR-034 · separación efectiva de privilegios', () => {
           WHERE coalesce(r.rolname, 'PUBLIC') <> 'yebo_owner'`,
       );
       expect(rows).toEqual([]);
+    });
+
+    it('EXECUTE explícito solo sobre las funciones que lo necesitan (Fase 10.3a: el estado de un pedido de carga)', async () => {
+      const { rows } = await owner.query(
+        `SELECT r.rolname AS grantee, p.proname
+           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace, aclexplode(p.proacl) a
+           JOIN pg_roles r ON r.oid = a.grantee
+          WHERE n.nspname = 'public' AND a.privilege_type = 'EXECUTE' AND r.rolname <> 'yebo_owner'
+          ORDER BY 1, 2`,
+      );
+      expect(rows).toEqual([{ grantee: 'yebo_app', proname: 'cargo_order_progress' }]);
     });
 
     it('sin funciones SECURITY DEFINER en public', async () => {

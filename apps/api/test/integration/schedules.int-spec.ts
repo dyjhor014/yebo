@@ -20,6 +20,7 @@ import { RedisService } from '../../src/infrastructure/redis/redis.service';
 import { PERMISSION_CODES } from '../../src/modules/access/permission-catalog';
 import { SessionService } from '../../src/modules/identity/session.service';
 import { ScheduleRunnerService } from '../../src/modules/trips/schedule-runner.service';
+import { TripsService } from '../../src/modules/trips/trips.service';
 import { TRIP_SCHEDULES_QUEUE } from '../../src/modules/trips/schedules.worker';
 import { WorkerModule } from '../../src/worker.module';
 import { RESET_TENANT_DATA, testBypassPool, testPool } from '../support/db';
@@ -751,4 +752,35 @@ describe('Fase 7.3b · programaciones', () => {
       expect((await to('ACTIVE')).status).toBe(200);
     }
   });
+
+  it('generar tarda más de 5 s con el servidor cargado: termina igual, sin un 503 a medias (P139)', async () => {
+    const slow = await as(
+      a,
+      'post',
+      '/api/v1/schedules',
+      schedule({
+        code: 'LENTA',
+        routeId: route2,
+        recurrence: { frequency: 'DAILY' },
+        departureTime: '22:30',
+        validFrom: day(1),
+        validTo: day(8),
+        vehicleId: null,
+      }),
+    );
+    expect(slow.status).toBe(201);
+    const trips = app.get(TripsService);
+    const insert = trips.insertTrip.bind(trips);
+    // Cada viaje tarda 0,8 s más: siete pasan de los 5 s que Prisma da por defecto a una transacción.
+    const spy = jest.spyOn(trips, 'insertTrip').mockImplementation(async (...args) => {
+      await new Promise((done) => setTimeout(done, 800));
+      return insert(...args);
+    });
+    try {
+      const run = await generate(a, slow.body.id);
+      expect([run.status, run.body.created?.length]).toEqual([200, 7]);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 30_000);
 });

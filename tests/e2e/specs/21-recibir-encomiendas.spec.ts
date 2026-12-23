@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalScroll } from '../support/a11y';
 import { CAPTURAS, capture } from '../support/capture';
 import { E2E, hostUrl } from '../support/env';
+import { renewSession } from '../support/session';
 
 /**
  * Fase 9.6b · Recibir encomienda, Encomiendas (búsqueda y ficha) e impresos, con la empresa solo de encomiendas que deja
@@ -20,6 +21,7 @@ test.use({ storageState: '.auth/encomiendas.json', viewport: { width: 1440, heig
 const HOST = `solo-encomiendas.${E2E.baseDomain}`;
 const PIN = '4821';
 const url = (path: string) => hostUrl(HOST, path);
+renewSession(hostUrl(HOST, ''), '.auth/encomiendas.json');
 const main = (page: Page) => page.getByRole('main');
 const group = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
 const summary = (page: Page) => page.getByRole('complementary', { name: 'Resumen' });
