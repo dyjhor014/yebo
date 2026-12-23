@@ -198,6 +198,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {
+      // Criterio de la Fase 10, con la empresa solo de carga, después de todo lo suyo.
+      name: 'criterio10',
+      testMatch: /31-.*\.spec\.ts/,
+      dependencies: ['carga'],
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+    },
+    {
       // 10.5b: la tolva compartida, con una empresa terrestre de pasajeros y carga.
       name: 'tolva',
       testMatch: /27-.*\.spec\.ts/,

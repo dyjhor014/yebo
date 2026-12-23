@@ -499,3 +499,7 @@ Autorizada el 2026-12-23 (P138). Sin migración, rutas ni permisos nuevos. No te
 | P142 | Anular un pedido ya cargado «solo por incidencia» (F10-Q14): no existen incidencias de carga | Dejarlo para una fase posterior y anotarlo en los resultados |
 
 P140 a P142 resueltas el 2026-12-23: 10.5e aprobada con su commit local, 10.6 autorizada, y anular un pedido ya cargado queda para una fase posterior.
+
+## Etapa 10.6 · Cierre: aprobada
+
+Autorizada el 2026-12-23 (P141). Solo pruebas y documentación. El criterio, los totales, los pendientes y las preguntas P143 a P145 están en [phase-10-results.md](phase-10-results.md).
