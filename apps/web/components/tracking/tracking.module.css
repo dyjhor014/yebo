@@ -1,0 +1,138 @@
+/* Seguimiento público (10.5d, maqueta aprobada): etapas en columna y, con espacio, sobre una ruta ondulada. */
+.box {
+  container-type: inline-size;
+}
+.stages {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.route {
+  display: none;
+}
+.stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 18px;
+  padding-bottom: 34px;
+  align-items: start;
+}
+.stage:last-child {
+  padding-bottom: 0;
+}
+.stage::before {
+  content: '';
+  position: absolute;
+  left: 27px;
+  top: 56px;
+  bottom: 0;
+  border-left: 3px dashed #5b6b7a;
+}
+.stage[data-state='done']::before {
+  border-left: 3px solid #16c7b2;
+}
+.stage[data-moving]::before {
+  border-left-color: #c5f36b;
+}
+.stage:last-child::before {
+  display: none;
+}
+.node {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border: 3px dashed #5b6b7a;
+  border-radius: 999px;
+  background: #101d2b;
+  color: #c9cfd2;
+}
+.stage[data-state='done'] .node {
+  border: 3px solid #16c7b2;
+  background: #16c7b2;
+  color: #101d2b;
+}
+.stage[data-state='now'] .node {
+  border: 3px solid #c5f36b;
+  background: #c5f36b;
+  color: #101d2b;
+}
+.stage[data-state='now'] .node::after {
+  content: '';
+  position: absolute;
+  inset: -11px;
+  border: 3px solid #c5f36b;
+  border-radius: 999px;
+  opacity: 0.55;
+}
+.two {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stage[data-moving] .node::after {
+    animation: pulse 2.2s ease-out infinite;
+  }
+  .flow {
+    animation: flow 1.1s linear infinite;
+  }
+}
+@keyframes pulse {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+@keyframes flow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+@container (min-width: 820px) {
+  .stages {
+    display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+    min-height: 236px;
+  }
+  .route {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 160px;
+  }
+  .stage,
+  .stage:last-child {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 20px;
+    padding: 16px 10px 0;
+  }
+  .stage:nth-child(even) {
+    padding-top: 72px;
+  }
+  .stage::before {
+    display: none;
+  }
+  .node {
+    width: 72px;
+    height: 72px;
+  }
+  .two {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}

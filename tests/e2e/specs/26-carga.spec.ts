@@ -199,7 +199,7 @@ test('preparación: empresa solo de carga, con ruta, tarifas, motonave y viaje',
       locationId: location.id,
       name: `Puerto ${name}`,
       address: 'Malecón 123',
-      phones: [],
+      phones: isReceptionPoint ? [] : ['065 234 567'],
       isPickupPoint: !isReceptionPoint,
       isReceptionPoint,
     });
@@ -347,7 +347,7 @@ test.describe('con la sesión de la empresa', () => {
 
   test('carril y ajustes de carga', async ({ page }) => {
     await page.goto(hostUrl(HOST, '/panel/ajustes-carga'));
-    for (const name of ['Nuevo pedido', 'Pedidos', 'Ajustes de carga'])
+    for (const name of ['Nuevo pedido', 'Pedidos', 'Entregar carga', 'Ajustes de carga'])
       await expect(nav(page).getByRole('link', { name, exact: true })).toBeVisible();
     for (const name of ['Vender', 'Recibir', 'Ajustes de encomiendas'])
       await expect(nav(page).getByRole('link', { name, exact: true })).toHaveCount(0);
@@ -424,7 +424,7 @@ test.describe('con la sesión de la empresa', () => {
     if (CAPTURAS) await capture(page, 'ficha-cotizar');
     await box.getByRole('button', { name: 'Emitir cotización por S/ 2 676.00' }).click();
     await expect(box.getByText('Cotización 1 emitida.')).toBeVisible();
-    await expect(box.getByText('Cotizado')).toBeVisible();
+    await expect(box.getByText('Cotizado').first()).toBeVisible();
 
     await box.getByRole('button', { name: 'Emitir otra versión' }).click();
     await box.getByRole('button', { name: 'Cambiar el total' }).click();

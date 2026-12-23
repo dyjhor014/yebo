@@ -39,7 +39,9 @@ import { Prisma } from '../../generated/prisma/client';
 import { TenantDbService } from '../../infrastructure/database/tenant-db.service';
 import { EffectiveModulesService } from '../access/effective-modules.service';
 import { PermissionService } from '../access/permission.service';
+import { actorNames } from '../boarding/actor-names';
 import { FleetContext } from '../fleet/fleet-context';
+import { UserDirectoryService } from '../identity/user-directory.service';
 import { RatesService } from '../rates/rates.service';
 import { SalesChannelAccess } from '../sales/sales-channel-access.service';
 import { SalesService } from '../sales/sales.service';
@@ -76,6 +78,10 @@ const SUMMARY = {
   destination: { select: BRANCH_SELECT },
   parties: { select: { role: true, givenNames: true, lastNames: true } },
   items: { select: { kind: true } },
+  // Para el mostrador de entrega (10.5d): qué falta cobrar y desde cuándo espera.
+  quotes: { where: { status: 'ACCEPTED' }, select: { status: true, total: true } },
+  saleLines: { where: { status: 'ACTIVE' }, select: { saleId: true, status: true } },
+  assignments: { where: { status: 'CONFIRMED' }, select: { unloadedAt: true } },
 } as const satisfies Prisma.CargoOrderInclude;
 const FULL = {
   ...SUMMARY,
@@ -83,7 +89,7 @@ const FULL = {
   items: { orderBy: { seq: 'asc' }, include: { category: { select: { id: true, name: true } } } },
   quotes: { orderBy: { version: 'desc' } },
   // La venta de la contratación (10.2a): la línea más reciente, activa o anulada.
-  saleLines: { orderBy: { createdAt: 'desc' }, take: 1, select: { saleId: true } },
+  saleLines: { orderBy: { createdAt: 'desc' }, take: 1, select: { saleId: true, status: true } },
   // Las asignaciones a viajes (10.2b), de la más reciente a la más antigua.
   assignments: {
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -134,6 +140,7 @@ export class CargoOrdersService {
     private readonly modules: EffectiveModulesService,
     private readonly permissions: PermissionService,
     private readonly assignments: CargoAssignmentsService,
+    private readonly directory: UserDirectoryService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -198,14 +205,16 @@ export class CargoOrdersService {
 
   async get(id: string): Promise<CargoOrder> {
     if (!UUID.safeParse(id).success) throw NOT_FOUND();
-    const { row, sale } = await this.db.transaction(async (tx) => {
+    const { row, sale, nameOf } = await this.db.transaction(async (tx) => {
       const row = await tx.cargoOrder.findUnique({ where: { id }, include: FULL });
       const saleId = row?.saleLines[0]?.saleId;
       const sale = saleId ? ((await this.sales.viewsIn(tx, [saleId])).get(saleId) ?? null) : null;
-      return { row, sale };
+      const { delivery } = row ?? {};
+      const by = delivery ? [{ kind: delivery.deliveredByKind, id: delivery.deliveredById }] : [];
+      return { row, sale, nameOf: await actorNames(tx, this.directory, by) };
     });
     if (!row) throw NOT_FOUND();
-    return this.toOrder(row, sale);
+    return this.toOrder(row, sale, nameOf);
   }
 
   async list(q: CargoOrdersQuery): Promise<CargoOrderSummary[]> {
@@ -221,10 +230,12 @@ export class CargoOrdersService {
       };
     }
     if (q.status) where.status = q.status;
+    if (q.destinationBranchId) where.destinationBranchId = q.destinationBranchId;
+    const order = q.destinationBranchId ? 'asc' : 'desc';
     const rows = await this.db.transaction((tx) =>
       tx.cargoOrder.findMany({
         where,
-        orderBy: [{ requestedAt: 'desc' }, { id: 'desc' }],
+        orderBy: [{ requestedAt: order }, { id: order }],
         take: CARGO_ORDERS_LIMIT,
         include: SUMMARY,
       }),
@@ -944,10 +955,21 @@ export class CargoOrdersService {
       items: r.itemCount,
       vehicles: r.items.filter((i) => isVehicleKind(i.kind)).length,
       requestedAt: r.requestedAt.toISOString(),
+      toCollect:
+        r.paymentMode === 'DESTINATION' &&
+        r.status !== 'CANCELLED' &&
+        !r.saleLines.some((l) => l.status === 'ACTIVE')
+          ? (r.quotes.find((x) => x.status === 'ACCEPTED')?.total.toFixed(2) ?? null)
+          : null,
+      unloadedAt: r.status === 'UNLOADED' ? lastUnloading(r.assignments) : null,
     };
   }
 
-  private toOrder(r: FullRow, sale: SaleView | null): CargoOrder {
+  private toOrder(
+    r: FullRow,
+    sale: SaleView | null,
+    nameOf: (actor: { kind: string; id: string }) => string | null,
+  ): CargoOrder {
     const party = (role: PartyRole): ShipmentParty => {
       const p = r.parties.find((x) => x.role === role);
       if (!p) throw new Error('El pedido no tiene sus partes');
@@ -1018,6 +1040,9 @@ export class CargoOrdersService {
             lastNames: r.delivery.lastNames,
             notes: r.delivery.notes,
             at: r.delivery.deliveredAt.toISOString(),
+            deliveredBy: nameOf({ kind: r.delivery.deliveredByKind, id: r.delivery.deliveredById }),
+            // Se entrega siempre en la sucursal de destino (10.3b).
+            branchName: r.destination.name,
           }
         : null,
       evidence: r.evidence.map((e) => ({
@@ -1079,6 +1104,12 @@ export class CargoOrdersService {
       closed: q.closedAt ? { reason: q.closeReason, at: q.closedAt.toISOString() } : null,
     };
   }
+}
+
+/** Cuándo se descargó lo último. */
+function lastUnloading(rows: readonly { unloadedAt: Date | null }[]): string | null {
+  const times = rows.flatMap((a) => (a.unloadedAt ? [a.unloadedAt.getTime()] : []));
+  return times.length > 0 ? new Date(Math.max(...times)).toISOString() : null;
 }
 
 /** Se cotiza mientras el pedido espera precio o respuesta (no aprobado, contratado ni anulado). */

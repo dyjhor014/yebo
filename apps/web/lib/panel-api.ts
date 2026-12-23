@@ -14,6 +14,7 @@ import {
   CargoTrackingSchema,
   TripCargoSchema,
   type AcceptCargoQuoteRequest,
+  type CargoDeliverRequest,
   type CargoDeskLegQuery,
   type CargoOrdersQuery,
   type CargoQuoteRequest,
@@ -695,6 +696,17 @@ const cargoAction = (id: string, action: string, body: unknown, key?: string) =>
     'POST',
     key === undefined ? undefined : { [IDEMPOTENCY_KEY_HEADER]: key },
   );
+const cargoPhoto = async (id: string, target: string, photo: Blob) =>
+  CargoOrderSchema.parse(
+    await (
+      await apiFetch(`/api/v1/cargo-orders/${id}/${target}`, {
+        method: 'POST',
+        csrf: readCsrfCookie(),
+        body: photo,
+        headers: { 'Content-Type': 'image/jpeg' },
+      })
+    ).json(),
+  );
 const search = (q: Record<string, string | undefined>) =>
   new URLSearchParams(Object.entries(q).flatMap(([k, v]) => (v ? [[k, v]] : []))).toString();
 export const cargoApi = {
@@ -737,17 +749,13 @@ export const cargoApi = {
   unload: (id: string, assignmentId: string, notes: string | null) =>
     cargoAction(id, `assignments/${assignmentId}/unload`, { notes }),
   /** Una foto del renglón al cargarlo (JPEG, ya reducida). */
-  loadPhoto: async (id: string, assignmentId: string, photo: Blob) =>
-    CargoOrderSchema.parse(
-      await (
-        await apiFetch(`/api/v1/cargo-orders/${id}/assignments/${assignmentId}/photos`, {
-          method: 'POST',
-          csrf: readCsrfCookie(),
-          body: photo,
-          headers: { 'Content-Type': 'image/jpeg' },
-        })
-      ).json(),
-    ),
+  loadPhoto: (id: string, assignmentId: string, photo: Blob) =>
+    cargoPhoto(id, `assignments/${assignmentId}/photos`, photo),
+  // Entregar (10.3b y pantallas de la 10.5d)
+  collect: (key: string, id: string, input: CollectRequest) => cargoAction(id, 'collect', input, key),
+  deliver: (id: string, input: CargoDeliverRequest) => cargoAction(id, 'deliver', input),
+  deliveryPhoto: (id: string, photo: Blob) => cargoPhoto(id, 'delivery/photos', photo),
+  photoUrl: (id: string, evidenceId: string) => `/api/v1/cargo-orders/${id}/photos/${evidenceId}`,
   manifests: (tripId: string) => get(CargoManifestsResponseSchema, `/api/v1/trips/${tripId}/cargo-manifests`),
   manifest: (id: string) => get(CargoManifestSchema, `/api/v1/cargo-manifests/${id}`),
   issueManifest: (tripId: string, stopSeq: number | null) =>

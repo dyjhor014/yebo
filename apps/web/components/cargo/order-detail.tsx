@@ -37,6 +37,7 @@ import {
   ReleasePanel,
   RevokePanel,
 } from './order-actions';
+import { OrderPhotos } from './order-photos';
 
 type Action =
   | { kind: 'quote' | 'reject' | 'authorize' | 'cancel' | 'refund' }
@@ -190,6 +191,11 @@ function Sheet({
       )}
       <NextStep o={o} desk={desk} onStart={onStart} onDone={onDone} />
       {contracted && open && <Placements o={o} onStart={onStart} />}
+      {o.status === 'UNLOADED' && can('cargo.deliver') && (
+        <Link href={`/panel/entregar-carga?pedido=${o.id}`} className={`${PRIMARY} self-start`}>
+          Entregar
+        </Link>
+      )}
       <h3 className={H3}>Renglones</h3>
       <ul aria-label="Renglones" className="flex flex-col">
         {o.lines.map((l) => (
@@ -250,8 +256,15 @@ function Sheet({
       {o.delivery && (
         <p className="text-sm">
           Entregado a {fullName(o.delivery)}, {docName(o.delivery.docType)} {o.delivery.docNumberMasked},{' '}
-          {when(o.delivery.at)}.{o.delivery.notes && ` ${o.delivery.notes}`}
+          {when(o.delivery.at)}.{o.delivery.deliveredBy && ` Lo entregó ${o.delivery.deliveredBy}.`}
+          {o.delivery.notes && ` ${o.delivery.notes}`}
         </p>
+      )}
+      {o.evidence.length > 0 && (
+        <>
+          <h3 className={H3}>Fotos</h3>
+          <OrderPhotos o={o} />
+        </>
       )}
       {(mayAuthorize || mayCancel || mayRefund) && (
         <div className="flex flex-wrap gap-2.5">

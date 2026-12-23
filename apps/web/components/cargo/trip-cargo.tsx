@@ -4,7 +4,7 @@ import type { CargoManifestSummary, TripCargo } from '@yebo/contracts';
 import { Alert, PRIMARY, SECONDARY, ScrollRegion, Select, Success } from '@yebo/ui/form';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Chip, Empty, Loading, ROW_ACTION } from '@/components/panel/kit';
+import { Chip, Empty, Loading, ROW_ACTION, useLoad } from '@/components/panel/kit';
 import { kilos, renglones } from '@/lib/cargo-format';
 import {
   allLines,
@@ -12,6 +12,9 @@ import {
   cargoPlace,
   cargoState,
   cargoTables,
+  leaving,
+  linesKilos,
+  namesOf,
   stopAt,
   weightBars,
 } from '@/lib/cargo-trip';
@@ -83,6 +86,48 @@ export function TripCargoTables({ cargo }: { cargo: TripCargo }) {
         );
       })}
       <OccupancyBars bars={weightBars(cargo)} label="Ocupación de las zonas de carga" />
+    </>
+  );
+}
+
+/** Lo que pierde su lugar al registrar la salida, dicho antes de confirmarla. */
+export function LeftBehind({ out }: { out: ReturnType<typeof leaving> }) {
+  if (out.left.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1 rounded-lg bg-warning-surface px-3 py-2.5 text-sm text-warning">
+      {out.unloaded.length > 0 && <p>Sin cargar: {namesOf(out.unloaded)}.</p>}
+      {out.pending.length > 0 && <p>Sin aprobar: {namesOf(out.pending)}.</p>}
+      <p>
+        {out.left.length === 1
+          ? 'Pierde su lugar y su pedido vuelve a esperar viaje.'
+          : 'Pierden su lugar y sus pedidos vuelven a esperar viaje.'}{' '}
+        Deshacer la salida no se lo devuelve.
+      </p>
+    </div>
+  );
+}
+
+/** La carga que sale con los pasajeros, en la confirmación de «Embarque» (10.5d). Se lee al abrirla. */
+export function CargoOnDeparture({ tripId, seq }: { tripId: string; seq: number }) {
+  const { data, error } = useLoad(useCallback(() => cargoApi.onTrip(tripId), [tripId]));
+  if (error)
+    return <Alert>No se pudo revisar la carga de este viaje. Mírala en «Salidas» antes de confirmar.</Alert>;
+  if (!data) return <Loading what="la carga" />;
+  const out = leaving(data, seq);
+  if (out.going.length + out.left.length === 0) return null;
+  return (
+    <>
+      <p className="text-[0.9375rem]">
+        {out.going.length === 0
+          ? 'No sale ningún pedido de carga desde aquí.'
+          : `${out.going.length === 1 ? 'Sale' : 'Salen'} ${renglones(out.going.length)} de carga: ${linesKilos(out.going)}.`}
+      </p>
+      <LeftBehind out={out} />
+      {out.left.length > 0 && (
+        <Link href={`/panel/salidas?viaje=${tripId}`} className={`${SECONDARY} self-start`}>
+          Ver la carga en Salidas
+        </Link>
+      )}
     </>
   );
 }

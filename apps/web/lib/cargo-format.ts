@@ -234,5 +234,5 @@ export function kindsText(items: readonly { kind: CargoItemKind }[]): string {
   );
   return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} y ${parts.at(-1) ?? ''}`;
 }
-const plural = (name: string, n: number) =>
+export const plural = (name: string, n: number) =>
   n === 1 ? name : name === 'camión' ? 'camiones' : /[aeiou]$/.test(name) ? `${name}s` : `${name}es`;

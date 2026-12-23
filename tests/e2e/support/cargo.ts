@@ -30,12 +30,13 @@ export const CARGO = {
   sack: (kg: string) => goods('GENERAL', 'Fardo de arroz', kg, cm(100, 50, 40)),
 };
 
-/** Un pedido registrado, cotizado, aceptado y contratado con el pago en efectivo. */
+/** Un pedido registrado, cotizado, aceptado y contratado: pagado en efectivo, o por cobrar en destino. */
 export async function contractOrder(
   call: Call,
   at: { channel: string; origin: string; destination: string },
   items: { vehicle: unknown }[],
   specialConditions: string | null = null,
+  paymentMode: 'ORIGIN' | 'DESTINATION' = 'ORIGIN',
 ): Promise<{ id: string; label: string }> {
   const order = await call<{ id: string; label: string }>(
     'POST',
@@ -80,10 +81,11 @@ export async function contractOrder(
     {
       channelId: at.channel,
       expectedTotal: computedTotal,
-      paymentMode: 'ORIGIN',
-      payments: [
-        { method: 'CASH', walletBrand: null, amount: computedTotal, reference: null, provider: null },
-      ],
+      paymentMode,
+      payments:
+        paymentMode === 'DESTINATION'
+          ? []
+          : [{ method: 'CASH', walletBrand: null, amount: computedTotal, reference: null, provider: null }],
     },
     randomUUID(),
   );

@@ -199,6 +199,20 @@ test.describe('con la sesión de la empresa', () => {
     if (CAPTURAS) await capture(page, 'vender');
   });
 
+  test('embarque: la confirmación de salida dice qué carga pierde su lugar (10.5d)', async ({ page }) => {
+    await page.goto(hostUrl(HOST, `/panel/embarque/${seed.trip}`));
+    await page.getByRole('button', { name: 'Registrar salida de Pucallpa' }).click();
+    const ask = page.getByRole('alertdialog', { name: '¿Registrar ahora la salida de Pucallpa?' });
+    await expect(ask).toContainText('No sale ningún pedido de carga desde aquí.');
+    await expect(ask).toContainText(/Sin cargar: Fardo de arroz \(YC-[A-Z0-9-]{11}\)\./);
+    await expect(ask).toContainText('Pierde su lugar y su pedido vuelve a esperar viaje.');
+    await expect(ask.getByRole('link', { name: 'Ver la carga en Salidas' })).toBeVisible();
+    await expectAccessible(page, 'embarque con carga');
+    if (CAPTURAS) await capture(page, 'embarque');
+    await ask.getByRole('button', { name: 'Volver' }).click();
+    await expect(ask).toHaveCount(0);
+  });
+
   for (const [name, use] of [
     ['oscuro', { colorScheme: 'dark' as const, viewport: { width: 1440, height: 900 } }],
     ['390 px', { colorScheme: 'light' as const, viewport: { width: 390, height: 844 } }],

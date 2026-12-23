@@ -29,7 +29,7 @@ import {
 } from '@yebo/ui/form';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   CARD,
   CARD_TITLE,
@@ -57,21 +57,12 @@ import {
 } from '@/lib/shipment-format';
 import { errorMessage } from '@/lib/site-api';
 import { useIdempotencyKey } from '@/lib/use-idempotency-key';
-import {
-  DocFields,
-  NameFields,
-  PERSON_DOC_TYPES,
-  PaymentFields,
-  PinInput,
-  type DocDraft,
-} from './parcel-fields';
+import { DocFields, PaymentFields, PinInput, type DocDraft } from './parcel-fields';
+import { Fieldset, NO_PERSON, PhotoButton, Who, busyLabel, useAction, type Person } from './deliver-kit';
 import { Info, KeyPanel } from './shipment-actions';
 import { ScanDialog } from './shipments-view';
 
 type Rules = DeliveryDesk['rules'];
-type Person = DocDraft & { givenNames: string; lastNames: string };
-const NO_PERSON: Person = { docType: 'DNI', docNumber: '', givenNames: '', lastNames: '' };
-
 /** Entregar (Fase 9.6d, maqueta aprobada): buscar, cobrar si falta, la clave o el pedido sin clave, y entregar. */
 export function DeliverView() {
   const asked = useSearchParams().get('encomienda');
@@ -300,49 +291,6 @@ function Pickups({
   );
 }
 
-/** Una acción con su espera y su error, dentro del recuadro de la encomienda. */
-function useAction() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const run = async (fn: () => Promise<string | null>) => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      setError(await fn());
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, setError, run };
-}
-
-function Fieldset({ legend, children }: { legend: string; children: ReactNode }) {
-  return (
-    <fieldset className="flex min-w-0 flex-col gap-4 rounded-xl border border-divider p-4">
-      <legend className="px-2 font-bold">{legend}</legend>
-      {children}
-    </fieldset>
-  );
-}
-
-function Who({ value, onChange, hint }: { value: Person; onChange: (p: Person) => void; hint: string }) {
-  return (
-    <Fieldset legend="Quién recoge">
-      <DocFields value={value} types={PERSON_DOC_TYPES} onChange={(d) => onChange({ ...value, ...d })} />
-      <NameFields
-        givenNames={value.givenNames}
-        lastNames={value.lastNames}
-        onChange={(v) => onChange({ ...value, ...v })}
-      />
-      <p className="text-sm text-ink-muted">{hint}</p>
-    </Fieldset>
-  );
-}
-
-const busyLabel = (busy: boolean, label: string) => (busy ? 'Un momento…' : label);
 /** Los bultos que esperan en la sucursal: los que se entregan. */
 const waiting = (s: Shipment) => s.packages.filter((p) => p.status === 'STORED').length;
 
@@ -899,30 +847,6 @@ function Exceptional({
 }
 
 /** Una foto con la cámara trasera del celular (o un archivo, en la computadora). */
-function PhotoButton({ label, onFile }: { label: string; onFile: (f: File | undefined) => void }) {
-  const input = useRef<HTMLInputElement>(null);
-  return (
-    <>
-      <button type="button" className={SECONDARY} onClick={() => input.current?.click()}>
-        {label}
-      </button>
-      <input
-        ref={input}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden="true"
-        onChange={(e) => {
-          onFile(e.target.files?.[0]);
-          e.target.value = '';
-        }}
-      />
-    </>
-  );
-}
-
 function Delivered({
   s,
   onChanged,

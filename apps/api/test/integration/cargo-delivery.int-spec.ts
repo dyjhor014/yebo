@@ -10,6 +10,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import {
   CargoOrderSchema,
+  CargoOrdersResponseSchema,
   TripCargoSchema,
   PublicCargoTrackingSchema,
   emptyLayout,
@@ -786,6 +787,8 @@ describe('Fase 10.3b · entrega de la carga', () => {
         lastNames: 'Ríos',
         notes: 'Sin novedad',
         at: expect.any(String),
+        deliveredBy: expect.stringMatching(/\S/),
+        branchName: 'Puerto IQT',
       },
     ]);
     expect(body.delivery?.docNumberMasked).not.toContain('4123');
@@ -838,7 +841,21 @@ describe('Fase 10.3b · entrega de la carga', () => {
     const paid = await unloaded('PAG-001');
     const o = await unloaded('DES-001', 'DESTINATION');
     const total = (await order(o.id)).quotes[0]?.total as string;
-    expect((await order(o.id)).sale).toBeNull();
+    const waiting = await order(o.id);
+    expect([waiting.sale, waiting.toCollect, waiting.unloadedAt]).toEqual([null, total, expect.any(String)]);
+    // El mostrador de entrega (10.5d): lo descargado de su sucursal, con lo que falta cobrar; primero lo más antiguo.
+    const queue = async (branch: string) =>
+      CargoOrdersResponseSchema.parse(
+        ok(await as(a, 'get', `/api/v1/cargo-orders?status=UNLOADED&destinationBranchId=${branch}`)),
+      ).orders;
+    const here = await queue(waiting.destination.id);
+    expect(here.map((x) => [x.id, x.toCollect]).slice(-2)).toEqual([
+      [paid.id, null],
+      [o.id, total],
+    ]);
+    expect(here.every((x) => x.status === 'UNLOADED' && x.unloadedAt !== null)).toBe(true);
+    expect((await queue(waiting.origin.id)).map((x) => x.id)).not.toContain(o.id);
+    expectError(await as(a, 'get', '/api/v1/cargo-orders?destinationBranchId=x'), 400, 'VALIDATION_FAILED');
     expectError(
       await deliver(o.id, recipient, ['DES-001']),
       409,
@@ -864,7 +881,8 @@ describe('Fase 10.3b · entrega de la carga', () => {
     const key = randomUUID();
     let res = await collect(o.id, pay, key);
     expect([res.status, res.headers['idempotent-replayed']]).toEqual([200, undefined]);
-    expect(CargoOrderSchema.parse(res.body).sale).not.toBeNull();
+    const collected = CargoOrderSchema.parse(res.body);
+    expect([collected.sale === null, collected.toCollect]).toEqual([false, null]);
     res = await collect(o.id, pay, key);
     expect([res.status, res.headers['idempotent-replayed']]).toEqual([200, 'true']);
     expectError(await collect(o.id, { ...pay, channelId: counter.con }, key), 422, 'IDEMPOTENCY_KEY_REUSED');

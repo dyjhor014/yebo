@@ -3,6 +3,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { expectAccessible, expectNoHorizontalScroll } from '../support/a11y';
 import { CAPTURAS, capture } from '../support/capture';
 import { E2E, hostUrl } from '../support/env';
+import { clearRateLimits } from '../support/rate-limits';
 import { renewSession } from '../support/session';
 import { followHttpRedirects } from '../support/tenant-login';
 
@@ -198,6 +199,7 @@ test('preparación: otra sucursal en Iquitos y una supervisora registrada desde 
     email: 'supervision@solo-encomiendas.pe',
     roleIds: [role?.id],
   });
+  clearRateLimits('invite:ip:*');
   const ctx = await browser.newContext({ storageState: NO_SESSION });
   const boss = await ctx.newPage();
   await boss.goto(hostUrl(E2E.hubHost, `/invitacion#${link.split('#')[1]}`));
@@ -483,13 +485,13 @@ test('seguimiento público: solo con el código, sin nombres; no existe y muchas
     const ctx = await browser.newContext({ viewport, storageState: NO_SESSION });
     const pub = await ctx.newPage();
     await pub.goto(url('/seguimiento'));
-    await expect(pub.getByRole('heading', { level: 1, name: 'Sigue tu encomienda' })).toBeVisible();
+    await expect(pub.getByRole('heading', { level: 1, name: 'Sigue tu envío' })).toBeVisible();
     await expect(pub.getByRole('banner')).toContainText('Solo Encomiendas');
     await pub.getByLabel('Código de la encomienda').fill(p.label.toLowerCase());
     await pub.getByRole('button', { name: 'Buscar' }).click();
     const result = pub.getByRole('region', { name: 'Resultado' });
     await expect(result.getByRole('heading', { name: 'Lista para recoger' })).toBeFocused();
-    await expect(result).toContainText(`${p.label} · Pucallpa → Iquitos`);
+    await expect(result).toContainText(`Pucallpa → Iquitos · ${p.label}`);
     await expect(result).toContainText('Lleva clave de entrega: la tiene quien la envió.');
     await expect(result).toContainText('Agencia Centro');
     await expect(result).toContainText('Jr. Ucayali 120');
@@ -511,6 +513,16 @@ test('seguimiento público: solo con el código, sin nombres; no existe y muchas
     'No encontramos ese código',
   );
   await expect(pub.getByRole('heading', { name: 'No encontramos ese código' })).toBeFocused();
+  // Bien escrito, pero no es de una carga: lo dice el servidor. Sin las letras del inicio, se busca en las dos.
+  const search = pub.getByLabel('Código de la encomienda');
+  await search.fill(p.label.replace('YE-', 'YC-'));
+  const asked = pub.waitForResponse('**/api/v1/public/cargo-tracking');
+  await pub.getByRole('button', { name: 'Buscar' }).click();
+  expect((await asked).status()).toBe(404);
+  await expect(pub.getByRole('heading', { name: 'No encontramos ese código' })).toBeFocused();
+  await search.fill(p.label.replace('YE-', ''));
+  await pub.getByRole('button', { name: 'Buscar' }).click();
+  await expect(pub.getByRole('heading', { name: 'Lista para recoger' })).toBeFocused();
   await pub.route('**/api/v1/public/tracking', (r) =>
     r.fulfill({ status: 429, json: { error: { code: 'RATE_LIMITED', message: 'Demasiadas consultas' } } }),
   );

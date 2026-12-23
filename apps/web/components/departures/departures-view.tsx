@@ -12,7 +12,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { fmtInstant, fmtTime } from '@/components/boarding/boarding-kit';
-import { CargoManifests, TripCargoTables } from '@/components/cargo/trip-cargo';
+import { CargoManifests, LeftBehind, TripCargoTables } from '@/components/cargo/trip-cargo';
 import {
   CARD,
   CARD_TITLE,
@@ -36,7 +36,6 @@ import {
   linesKilos,
   loadHref,
   loadingStop,
-  namesOf,
   unloadingStops,
 } from '@/lib/cargo-trip';
 import {
@@ -412,18 +411,7 @@ function DepartureTrip({ id, date, onChanged }: { id: string; date: string; onCh
                 </>
               )}
             </p>
-            {out && out.left.length > 0 && (
-              <div className="flex flex-col gap-1 rounded-lg bg-warning-surface px-3 py-2.5 text-sm text-warning">
-                {out.unloaded.length > 0 && <p>Sin cargar: {namesOf(out.unloaded)}.</p>}
-                {out.pending.length > 0 && <p>Sin aprobar: {namesOf(out.pending)}.</p>}
-                <p>
-                  {out.left.length === 1
-                    ? 'Pierde su lugar y su pedido vuelve a esperar viaje.'
-                    : 'Pierden su lugar y sus pedidos vuelven a esperar viaje.'}{' '}
-                  Deshacer la salida no se lo devuelve.
-                </p>
-              </div>
-            )}
+            {out && <LeftBehind out={out} />}
             {goes && goes.loading.length > 0 && (
               <p className="rounded-lg bg-warning-surface px-3 py-2.5 text-sm text-warning">
                 {goes.loading.map((t) => t.label).join(', ')}{' '}

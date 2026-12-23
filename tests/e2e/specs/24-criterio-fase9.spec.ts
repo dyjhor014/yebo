@@ -203,7 +203,7 @@ test('la página pública de la empresa la muestra entregada, sin nombres', asyn
   await pub.getByRole('button', { name: 'Buscar' }).click();
   const result = pub.getByRole('region', { name: 'Resultado' });
   await expect(result.getByRole('heading', { name: 'Entregada' })).toBeFocused();
-  await expect(result).toContainText(`${label} · Pucallpa → Iquitos`);
+  await expect(result).toContainText(`Pucallpa → Iquitos · ${label}`);
   const history = result.getByRole('list', { name: 'Historial' });
   for (const step of ['Entregada', 'Lista para recoger', 'En camino', 'Recibida'])
     await expect(history).toContainText(step);

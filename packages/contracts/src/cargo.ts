@@ -332,6 +332,8 @@ export const CargoOrdersQuerySchema = z
     docType: PartyDocTypeSchema.optional(),
     docNumber: z.string().trim().min(1).max(40).transform(normalizeDocNumber).optional(),
     status: CargoOrderStatusSchema.optional(),
+    /** Fase 10.5d: lo que se recoge en una sucursal; así, primero lo más antiguo. */
+    destinationBranchId: z.uuid().optional(),
   })
   .strict()
   .superRefine((q, ctx) => {
@@ -439,6 +441,9 @@ export const CargoOrderSummarySchema = z.object({
   items: z.number().int(),
   vehicles: z.number().int(),
   requestedAt: z.string(),
+  /** Fase 10.5d: lo que falta cobrar al entregar (null: nada), y desde cuándo espera descargado. */
+  toCollect: z.string().nullable(),
+  unloadedAt: z.string().nullable(),
 });
 export type CargoOrderSummary = z.infer<typeof CargoOrderSummarySchema>;
 export const CargoOrdersResponseSchema = z.object({ orders: z.array(CargoOrderSummarySchema) });
@@ -477,6 +482,9 @@ export const CargoOrderSchema = CargoOrderSummarySchema.extend({
       lastNames: z.string(),
       notes: z.string().nullable(),
       at: z.string(),
+      /** Fase 10.5d: quién entregó (null si ya no se sabe) y en qué sucursal. */
+      deliveredBy: z.string().nullable(),
+      branchName: z.string(),
     })
     .nullable(),
   evidence: z.array(

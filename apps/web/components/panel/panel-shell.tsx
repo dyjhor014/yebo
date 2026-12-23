@@ -226,6 +226,14 @@ export const SECTIONS: readonly Section[] = [
     group: 'cargo',
   },
   {
+    href: '/panel/entregar-carga',
+    label: 'Entregar carga',
+    permission: 'cargo.deliver',
+    module: CARGO_MODULES,
+    icon: 'deliver',
+    group: 'cargo',
+  },
+  {
     href: '/panel/ajustes-carga',
     label: 'Ajustes de carga',
     permission: 'cargo.configure',

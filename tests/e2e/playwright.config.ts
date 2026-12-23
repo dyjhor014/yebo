@@ -191,9 +191,9 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {
-      // 10.5a–c: pedidos, venta rápida, asignar, aprobar, cargar en el muelle y manifiesto, con una empresa solo de carga.
+      // 10.5a–d: pedidos, venta rápida, asignar, aprobar, cargar en el muelle, manifiesto, entregar y seguimiento, con una empresa solo de carga.
       name: 'carga',
-      testMatch: /2[68]-.*\.spec\.ts/,
+      testMatch: /2[689]-.*\.spec\.ts/,
       dependencies: ['recorrido'],
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },

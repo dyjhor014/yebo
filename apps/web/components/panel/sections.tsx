@@ -35,6 +35,7 @@ import { WarehousesView } from '@/components/parcels/warehouses-view';
 import { ApprovalsView } from '@/components/cargo/approvals-view';
 import { AssignView } from '@/components/cargo/assign-view';
 import { CargoManifestView } from '@/components/cargo/cargo-manifest-view';
+import { DeliverCargoView } from '@/components/cargo/deliver-cargo-view';
 import { CargoSettingsView } from '@/components/cargo/cargo-settings-view';
 import { LoadingView } from '@/components/cargo/loading-view';
 import { NewOrderView } from '@/components/cargo/new-order-view';
@@ -525,6 +526,19 @@ export function CargoSettingsSection() {
       <CargoModule>
         <CargoSettingsView />
       </CargoModule>
+    </Guard>
+  );
+}
+
+/** Entregar la carga descargada, con el cobro en destino (Fase 10.5d). */
+export function DeliverCargoSection() {
+  return (
+    <Guard permission="cargo.deliver">
+      <Guard permission="cargo.read">
+        <CargoModule>
+          <DeliverCargoView />
+        </CargoModule>
+      </Guard>
     </Guard>
   );
 }

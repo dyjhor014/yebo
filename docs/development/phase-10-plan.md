@@ -421,3 +421,48 @@ Cargar, deshacer, descargar, subir fotos y emitir usan las rutas de la 10.3.
 | P136 | Autorizar la 10.5d (entrega y seguimiento público) | Sí, después de P134 |
 
 - P134 a P136 resueltas el 2026-12-16 («aprobado todo, continua»): 10.5c aprobada y en commit, el aviso en «Embarque» y las fotos en la ficha se suman a la 10.5d, y 10.5d autorizada.
+
+## Etapa 10.5d · Entrega y seguimiento público: aprobada
+
+Autorizada el 2026-12-16 (P136). Sin migración ni permisos nuevos.
+
+**API (solo lecturas):**
+
+| Ruta | Qué cambia |
+|---|---|
+| `GET /cargo-orders` | Filtro `destinationBranchId`, del más antiguo al más nuevo. Cada pedido trae lo que falta cobrar y cuándo se descargó |
+| `GET /cargo-orders/:id` | La entrega dice quién la hizo y en qué sucursal |
+
+Cobrar, entregar, autorizar y subir o ver fotos usan las rutas de la 10.3b.
+
+**Panel:**
+
+- **Entregar carga** (`/panel/entregar-carga`): lo descargado en la sucursal con sus días de espera, o búsqueda por código o documento. Cobra primero el pago en destino; luego pide quién recoge y la placa que se ve en cada vehículo. Esa pantalla no muestra la placa registrada hasta que se entrega. Si el documento no está autorizado, el remitente puede autorizar a esa persona ahí mismo.
+- **Ficha del pedido:** fotos de la carga y de la entrega, quién entregó y el botón «Entregar».
+- **Embarque:** la confirmación de salida dice cuánta carga sale y cuál pierde su lugar (P135).
+
+**Seguimiento público** (`/seguimiento`): una sola página para encomiendas (`YE-`) y carga (`YC-`). Sin las letras del inicio busca en las dos. Muestra las etapas en una ruta, la agencia, la dirección y el teléfono cuando ya se puede recoger, y nunca nombres, valor ni placas. El código no va en la dirección. Un código mal escrito se detecta sin consultar al servidor.
+
+**Límites conocidos:**
+
+- Las fotos de la entrega se toman después de entregar, son opcionales y no se pueden borrar.
+- Quien entrega puede elegir cualquier sucursal de recojo: la API no limita la entrega a la sucursal de la persona. El cobro sí exige atender un mostrador de la sucursal de destino.
+- Si un vehículo llega sin placa legible, no hay entrega excepcional como en las encomiendas.
+- La tabla de «Entregar carga» muestra hasta 50 pedidos, como la de pedidos.
+- El aviso de «Embarque» solo lo ve quien puede leer la carga.
+- Ajeno a esta etapa (7.3b): «Generar viajes» crea hasta 60 días en una sola transacción. En una corrida con el equipo cargado respondió 503 a los 5 s, el límite por defecto de Prisma; no se repitió en las dos siguientes (P139).
+
+**Verificación:**
+
+- E2E: `29-entregar-carga` nuevo, 7 pruebas (cada etapa del seguimiento en computadora y 390 px, cobro en destino, placa y documento que no son, autorizar, entregar, fotos, dos vehículos, anulada e inexistente); `27-tolva` prueba el aviso de «Embarque». axe, foco, modo oscuro y 390 px. Regresión completa: 185 pasan y 3 opcionales omitidas. `23-entregar` pone a cero el contador de invitaciones por IP: si el recorrido es rápido, todas caben en la misma ventana de 15 minutos y superan el límite.
+- Integración de carga afectada: 29/29 (entrega, pedidos, cotizaciones y contratos). No se corrió la integración completa.
+- Unitarias (contratos 134, API 168, web 162, plataforma 18), tipos, lint y formato en verde (salvo `identidad/`, fuera de git).
+- Impeccable (solo `detect`): en las pantallas nuevas, avisos de recuadro dentro de recuadro, intencionales (mismo patrón que «Entregar» y las confirmaciones).
+
+| Id | Pregunta | Recomendación |
+|---|---|---|
+| P137 | Aprobar la 10.5d y su commit local | Sí |
+| P138 | Autorizar la 10.5e (precios de carga en el panel, con metro lineal, y cubierta de vehículos con sus espacios en el editor de planos) | Sí, después de P137 |
+| P139 | Dar más tiempo a la transacción de «Generar viajes», con su prueba, al empezar la 10.5e | Sí |
+
+- P137 a P139 resueltas el 2026-12-23 («si»): 10.5d aprobada y en commit, 10.5e autorizada, y el tiempo de «Generar viajes» se amplía al empezarla.
