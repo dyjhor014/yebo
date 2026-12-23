@@ -35,6 +35,7 @@ import {
   addDeck,
   addSeat,
   addSeatRows,
+  addVehicleSlots,
   addZone,
   grid,
   issueTarget,
@@ -45,11 +46,13 @@ import {
   removeDeck,
   removeElement,
   reshapeZone,
+  resizeSlot,
   hasConstraints,
   setZoneCapacity,
   setZoneConstraint,
   updateElement,
   updateZone,
+  vehicleZones,
   type NewZoneKind,
   type Result,
   type Selection,
@@ -260,6 +263,9 @@ export function LayoutEditor({
   const targets = passengerZones(doc, deck);
   const [targetCode, setTargetCode] = useState<string | null>(null);
   const target = targets.find((z) => z.code === targetCode) ?? targets[0] ?? null;
+  const vehicleDecks = vehicleZones(doc, deck);
+  const [vehicleDeckCode, setVehicleDeckCode] = useState<string | null>(null);
+  const vehicleDeck = vehicleDecks.find((z) => z.code === vehicleDeckCode) ?? vehicleDecks[0] ?? null;
   const published = layout.versions
     .filter((v) => v.status === 'PUBLISHED')
     .sort((a, b) => b.version - a.version)[0];
@@ -269,6 +275,9 @@ export function LayoutEditor({
   const [seatR, setSeatR] = useState(2);
   const [rows, setRows] = useState(2);
   const [beds, setBeds] = useState(2);
+  const [slotW, setSlotW] = useState('3');
+  const [slotL, setSlotL] = useState('10');
+  const [slots, setSlots] = useState(1);
   const [zoneKind, setZoneKind] = useState<NewZoneKind>('FREE_ZONE');
   const [zoneLen, setZoneLen] = useState('3');
 
@@ -279,6 +288,17 @@ export function LayoutEditor({
       return;
     }
     apply(f(target));
+  };
+
+  const addSlots = () => {
+    if (!vehicleDeck) return;
+    const [widthM = 0, lengthM = 0] = [slotW, slotL].map((v) => Number(v.trim().replace(',', '.')));
+    const ok = (m: number, max: number) => m >= 0.5 && m <= max;
+    if (!ok(widthM, LAYOUT_LIMITS.maxWidthM) || !ok(lengthM, LAYOUT_LIMITS.maxLengthM)) {
+      setAnnounce('Escribe el ancho y el largo del espacio en metros, desde 0.5');
+      return;
+    }
+    apply(addVehicleSlots(doc, vehicleDeck, { widthM, lengthM }, slots));
   };
 
   // --- Teclado del plano --------------------------------------------------------------------------------------------
@@ -543,6 +563,12 @@ export function LayoutEditor({
               <dd className="text-right font-semibold">{inventory.summary.cabins}</dd>
               <dt className="text-ink-muted">Personas en zonas libres</dt>
               <dd className="text-right font-semibold">{inventory.summary.pooledPersons}</dd>
+              {doc.zones.some((z) => z.kind === 'VEHICLE_DECK') && (
+                <>
+                  <dt className="text-ink-muted">Espacios de vehículos</dt>
+                  <dd className="text-right font-semibold">{inventory.summary.vehicleSlots}</dd>
+                </>
+              )}
             </dl>
             <NumberInput
               label="Aforo total"
@@ -670,6 +696,65 @@ export function LayoutEditor({
                 Cada cama mide 1 × 2 m. Un camarote con camas se puede vender completo o cama por cama.
               </p>
             </fieldset>
+            {vehicleDeck && (
+              <fieldset className="flex flex-col gap-2 border-t border-divider pt-3">
+                <legend className="float-left mb-2 text-sm font-bold">Espacios de vehículos</legend>
+                {vehicleDecks.length > 1 && (
+                  <div className="clear-both">
+                    <Labeled label="En la cubierta">
+                      <select
+                        className={INPUT}
+                        value={vehicleDeck.code}
+                        onChange={(e) => setVehicleDeckCode(e.target.value)}
+                      >
+                        {vehicleDecks.map((z) => (
+                          <option key={z.code} value={z.code}>
+                            {z.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Labeled>
+                  </div>
+                )}
+                <div className="clear-both grid grid-cols-3 gap-2">
+                  <Labeled label="Ancho (m)">
+                    <input
+                      className={INPUT}
+                      inputMode="decimal"
+                      value={slotW}
+                      onChange={(e) => setSlotW(e.target.value)}
+                    />
+                  </Labeled>
+                  <Labeled label="Largo (m)">
+                    <input
+                      className={INPUT}
+                      inputMode="decimal"
+                      value={slotL}
+                      onChange={(e) => setSlotL(e.target.value)}
+                    />
+                  </Labeled>
+                  <Labeled label="Cuántos">
+                    <input
+                      className={INPUT}
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={slots}
+                      onChange={(e) =>
+                        setSlots(Math.max(1, Math.min(50, Math.trunc(Number(e.target.value)) || 1)))
+                      }
+                    />
+                  </Labeled>
+                </div>
+                <button type="button" className={`${SECONDARY} justify-start text-sm`} onClick={addSlots}>
+                  Añadir {slots} {slots === 1 ? 'espacio' : 'espacios'}
+                </button>
+                <p className="text-[0.8125rem] leading-[1.125rem] text-ink-muted">
+                  Cada espacio lleva un vehículo. Un vehículo más largo o más ancho que su espacio no se puede
+                  asignar: dibújalo con la medida real. Se redondea a celdas de {doc.cellCm} cm.
+                </p>
+              </fieldset>
+            )}
             <fieldset className="flex flex-col gap-2 border-t border-divider pt-3">
               <legend className="float-left mb-2 text-sm font-bold">Crear zona</legend>
               <div className="clear-both grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-2">
@@ -848,7 +933,7 @@ export function LayoutEditor({
                       ? 'border-2 border-action bg-action/25 text-ink'
                       : label
                         ? 'border-transparent bg-transparent text-ink-muted uppercase'
-                        : e.kind === 'SEAT' || e.kind === 'BED'
+                        : e.kind === 'SEAT' || e.kind === 'BED' || e.kind === 'VEHICLE_SLOT'
                           ? 'border-action bg-raised text-ink'
                           : 'border-control bg-ink/10 text-ink';
                   const inset = bedInCabin ? Math.round(C * 0.9) : 0;
@@ -982,6 +1067,12 @@ export function LayoutEditor({
               {inventory.summary.pooledPersons} personas en zonas libres
               {doc.totalPersons ? `; aforo de ${doc.totalPersons}` : ''}.
             </li>
+            {inventory.summary.vehicleSlots > 0 && (
+              <li>
+                {inventory.summary.vehicleSlots}{' '}
+                {inventory.summary.vehicleSlots === 1 ? 'espacio de vehículo' : 'espacios de vehículos'}.
+              </li>
+            )}
           </ul>
           <p className="rounded-[var(--radius-control)] bg-ink/5 px-3.5 py-3 text-sm leading-5">
             Una versión publicada ya no cambia. Los viajes ya vendidos conservan la versión con la que se
@@ -1040,9 +1131,11 @@ function ZoneProps({
       </h2>
       <p className="text-sm text-ink-muted">
         {ZONE_NAME[zone.kind]} ·{' '}
-        {rules.mode === 'ASSIGNED'
-          ? 'se vende por elementos: asientos, camarotes y camas, mezclados como quieras.'
-          : 'se vende por cantidad en cada tramo del viaje.'}
+        {zone.kind === 'VEHICLE_DECK'
+          ? 'se vende por espacios, un vehículo en cada uno.'
+          : rules.mode === 'ASSIGNED'
+            ? 'se vende por elementos: asientos, camarotes y camas, mezclados como quieras.'
+            : 'se vende por cantidad en cada tramo del viaje.'}
       </p>
       <TextInput
         label="Nombre"
@@ -1236,7 +1329,9 @@ function ElementProps({
           ? el.parentCode
             ? `Dentro del camarote ${el.parentCode}`
             : `${zone?.name ?? 'Sin zona'} · se vende sola`
-          : 'No se vende: sirve para orientarse en el plano.';
+          : el.kind === 'VEHICLE_SLOT'
+            ? `${zone?.name ?? 'Sin zona'} · 1 vehículo`
+            : 'No se vende: sirve para orientarse en el plano.';
   return (
     <>
       <h2 id="h-prop" className={CARD_TITLE}>
@@ -1291,7 +1386,7 @@ function ElementProps({
           label="Clase de precio (opcional)"
           value={el.priceClassCode ?? ''}
           maxLength={24}
-          hint={`Vacía: ${el.kind === 'BED' ? 'CAMA' : el.kind === 'CABIN' ? 'CAMAROTE' : (zone?.priceClassCode ?? (zone?.kind === 'VIP' ? 'VIP' : 'GENERAL'))}.`}
+          hint={`Vacía: ${el.kind === 'BED' ? 'CAMA' : el.kind === 'CABIN' ? 'CAMAROTE' : el.kind === 'VEHICLE_SLOT' ? (zone?.priceClassCode ?? 'VEHICULO') : (zone?.priceClassCode ?? (zone?.kind === 'VIP' ? 'VIP' : 'GENERAL'))}.`}
           upper
           onCommit={(v) => {
             const code = v.trim().toUpperCase();
@@ -1303,6 +1398,29 @@ function ElementProps({
             return null;
           }}
         />
+      )}
+      {el.kind === 'VEHICLE_SLOT' && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm font-medium">
+            Tamaño · {meters(el.w, doc.cellCm)} × {meters(el.h, doc.cellCm)}
+          </legend>
+          <div className="grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem] items-center gap-1.5 text-sm">
+            <span>Ancho</span>
+            <IconButton label={`Estrechar ${el.code}`} onClick={() => apply(resizeSlot(doc, el.code, -1, 0))}>
+              −
+            </IconButton>
+            <IconButton label={`Ensanchar ${el.code}`} onClick={() => apply(resizeSlot(doc, el.code, 1, 0))}>
+              +
+            </IconButton>
+            <span>Largo</span>
+            <IconButton label={`Acortar ${el.code}`} onClick={() => apply(resizeSlot(doc, el.code, 0, -1))}>
+              −
+            </IconButton>
+            <IconButton label={`Alargar ${el.code}`} onClick={() => apply(resizeSlot(doc, el.code, 0, 1))}>
+              +
+            </IconButton>
+          </div>
+        </fieldset>
       )}
       {!(el.kind === 'BED' && el.parentCode) && (
         <Arrows

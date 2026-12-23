@@ -268,12 +268,18 @@ function ParcelsModule({ children }: { children: ReactNode }) {
   );
 }
 
+/** Tarifarios de encomiendas (Fase 9.6a) y de carga (10.5e): basta uno de los dos módulos. */
 export function RatesSection() {
+  const { hasModule } = usePanel();
   return (
     <Guard permission="rates.manage">
-      <ParcelsModule>
+      {hasModule('CARGO') ? (
         <RatesView />
-      </ParcelsModule>
+      ) : (
+        <ParcelsModule>
+          <RatesView />
+        </ParcelsModule>
+      )}
     </Guard>
   );
 }

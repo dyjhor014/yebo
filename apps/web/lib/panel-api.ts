@@ -78,6 +78,7 @@ import {
   type DeliverySettings,
   type PublishRateDraftRequest,
   type RateQuoteRequest,
+  type RateService,
   type SaveRateDraftRequest,
   type ShipmentSettings,
   type UpdateGoodsCategoryRequest,
@@ -513,8 +514,9 @@ export const manifestsApi = {
 // Tarifario de encomiendas (9.1; pantallas de la 9.6a)
 export const ratesApi = {
   places: () => get(RatePlacesResponseSchema, '/api/v1/rate-places'),
-  list: () => get(RateTablesResponseSchema, '/api/v1/rate-tables?service=PARCEL'),
-  create: (name: string) => send(RateTableSchema, '/api/v1/rate-tables', { name }),
+  list: () => get(RateTablesResponseSchema, '/api/v1/rate-tables'),
+  create: (name: string, service: RateService) =>
+    send(RateTableSchema, '/api/v1/rate-tables', { name, service }),
   rename: (id: string, name: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}`, { name }, 'PUT'),
   archive: (id: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}/archive`),
   restore: (id: string) => send(RateTableSchema, `/api/v1/rate-tables/${id}/restore`),

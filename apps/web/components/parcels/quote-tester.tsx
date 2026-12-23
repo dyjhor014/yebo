@@ -1,6 +1,12 @@
 'use client';
 
-import { RateQuoteRequestSchema, type GoodsCategory, type Place, type RateQuote } from '@yebo/contracts';
+import {
+  RateQuoteRequestSchema,
+  type GoodsCategory,
+  type Place,
+  type RateQuote,
+  type RateService,
+} from '@yebo/contracts';
 import { Alert, Input, SECONDARY, Select } from '@yebo/ui/form';
 import { useState, type FormEvent } from 'react';
 import { CARD, CARD_TITLE } from '@/components/panel/kit';
@@ -11,12 +17,14 @@ import { errorMessage } from '@/lib/site-api';
 /** Calcula un bulto con la API (el mismo cálculo de la recepción): con el borrador guardado o con lo vigente. */
 export function QuoteTester({
   tableId,
+  service,
   draft,
   hasLive,
   places,
   categories,
 }: {
   tableId: string;
+  service: RateService;
   draft: boolean;
   hasLive: boolean;
   places: Place[];
@@ -147,10 +155,11 @@ export function QuoteTester({
                     {[
                       line.billedKg && `se cobran ${trimZeros(line.billedKg)} kg`,
                       line.billedM3 && `${trimZeros(line.billedM3)} m³`,
+                      line.billedLinearM && `se cobran ${trimZeros(line.billedLinearM)} m lineales`,
                       line.minApplied
                         ? `mínimo de la regla (calculado: S/ ${line.computed})`
                         : `S/ ${line.amount}`,
-                      quote.minApplied && 'mínimo por envío',
+                      quote.minApplied && `mínimo por ${service === 'CARGO' ? 'pedido' : 'envío'}`,
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -160,7 +169,9 @@ export function QuoteTester({
             </p>
           </div>
           <p className="text-[0.8125rem] text-ink-muted">
-            Las medidas son obligatorias si se cobra el volumen (por volumen, el mayor o la suma).
+            Las medidas son obligatorias si se cobra el volumen (por volumen, el mayor o la suma)
+            {service === 'CARGO' && ' o el metro lineal'}.
+            {service === 'CARGO' && ' Aquí se prueba una unidad, de hasta 10 m de largo.'}
           </p>
         </form>
       )}

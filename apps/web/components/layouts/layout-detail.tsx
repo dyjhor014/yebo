@@ -272,6 +272,7 @@ function DeckCard({ doc, index }: { doc: LayoutDocument; index: number }) {
             const seats = n.filter((e) => e.kind === 'SEAT').length;
             const cabins = n.filter((e) => e.kind === 'CABIN').length;
             const beds = n.filter((e) => e.kind === 'BED').length;
+            const slots = n.filter((e) => e.kind === 'VEHICLE_SLOT').length;
             return (
               <li key={z.code} className="flex flex-col gap-0.5 border-t border-divider pt-2">
                 <span className="flex flex-wrap items-center gap-2">
@@ -285,6 +286,8 @@ function DeckCard({ doc, index }: { doc: LayoutDocument; index: number }) {
                   {seats > 0 && ` · ${seats} asientos`}
                   {cabins > 0 && ` · ${cabins} camarotes`}
                   {beds > 0 && ` · ${beds} camas`}
+                  {slots > 0 &&
+                    ` · ${slots} ${slots === 1 ? 'espacio de vehículo' : 'espacios de vehículos'}`}
                 </span>
               </li>
             );

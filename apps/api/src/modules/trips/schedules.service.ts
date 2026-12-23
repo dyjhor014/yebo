@@ -24,6 +24,8 @@ const NOT_FOUND = () => new AppError('NOT_FOUND', 'Recurso no encontrado', 404);
 const invalid = (message: string) => new AppError('VALIDATION_FAILED', message, 400);
 const conflict = (message: string) => new AppError('CONFLICT', message, 409);
 const DEFAULT_TIMEZONE = 'America/Lima';
+/** Hasta 60 viajes con su inventario en una transacción: con el servidor cargado pasa de los 5 s de Prisma (P139). */
+const GENERATE_TIMEOUT_MS = 60_000;
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`);
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
@@ -134,94 +136,96 @@ export class SchedulesService {
 
   /** Genera los viajes que faltan hasta el horizonte. Idempotente. */
   async generate(id: string): Promise<GenerateScheduleResponse> {
-    return this.db.transaction(async (tx) => {
-      const s = await this.lock(tx, id);
-      if (s.archivedAt) throw conflict('La programación está archivada');
-      const route = await this.trips.lockRoute(tx, s.routeId);
-      if (route.archived) throw conflict('La ruta está archivada');
-      const today = this.ctx.today();
-      const now = this.ctx.now();
-      const from = isoDate(s.validFrom) > today ? isoDate(s.validFrom) : today;
-      const horizon = addDays(today, SCHEDULE_HORIZON_DAYS);
-      const validTo = s.validTo ? isoDate(s.validTo) : null;
-      const until = validTo !== null && validTo < horizon ? validTo : horizon;
-      const recurrence = fromRRule(s.recurrence);
-      const excluded = new Set(s.excludedDates.map(isoDate));
-      const done = new Set(
-        (await tx.trip.findMany({ where: { scheduleId: id }, select: { departureDate: true } })).map((t) =>
-          isoDate(t.departureDate as Date),
-        ),
-      );
-      const last = route.stops[route.stops.length - 1];
-      const result: GenerateScheduleResponse = {
-        scheduleId: id,
-        from,
-        until,
-        created: [],
-        existing: 0,
-        skipped: [],
-        withoutUnit: [],
-      };
-      for (let date = from; date < until; date = addDays(date, 1)) {
-        if (!occursOn(recurrence, date) || excluded.has(date)) continue;
-        if (done.has(date)) {
-          result.existing += 1;
-          continue;
-        }
-        const departureLocal = `${date}T${s.departureLocalTime}`;
-        const departure = localToInstant(departureLocal, s.timezone);
-        if (departure <= now) {
-          result.skipped.push({ date, reason: 'La hora de salida ya pasó' });
-          continue;
-        }
-        const arrival = new Date(departure.getTime() + (last?.offsetMinutes ?? 0) * 60_000);
-        const clash = await tx.trip.findFirst({
-          where: { routeId: s.routeId, plannedDepartureAt: departure, status: { not: 'CANCELLED' } },
-          select: { code: true },
-        });
-        if (clash) {
-          result.skipped.push({ date, reason: `La ruta ya tiene el viaje ${clash.code} a esa hora` });
-          continue;
-        }
-        let unit = { vehicleId: null as string | null, layoutVersionId: null as string | null };
-        if (s.defaultVehicleId) {
-          try {
-            unit = await this.trips.resolveUnit(
-              tx,
-              route.modality,
-              {
-                vehicleId: s.defaultVehicleId,
-                layout: s.version ? { layoutId: s.version.layoutId, version: s.version.version } : null,
-              },
-              departureLocal,
-              departure,
-              arrival,
-              null,
-            );
-          } catch (e) {
-            // La unidad no sirve en esta fecha (ocupada en otro viaje, retirada…): el viaje se crea sin unidad.
-            if (!(e instanceof AppError)) throw e;
-            result.withoutUnit.push({ date, reason: e.message });
-          }
-        }
-        const tripId = await this.trips.insertTrip(tx, s.routeId, route, {
-          departureLocal,
-          departure,
-          arrival,
-          unit,
-          minPassengers: null,
-          confirmationDeadline: null,
-          schedule: { id, date },
-        });
-        const trip = await tx.trip.findFirstOrThrow({
-          where: { id: tripId },
-          select: { code: true, vehicle: { select: { code: true } } },
-        });
-        result.created.push({ tripId, code: trip.code, date, vehicleCode: trip.vehicle?.code ?? null });
+    return this.db.transaction((tx) => this.generateIn(tx, id), { timeoutMs: GENERATE_TIMEOUT_MS });
+  }
+
+  private async generateIn(tx: Tx, id: string): Promise<GenerateScheduleResponse> {
+    const s = await this.lock(tx, id);
+    if (s.archivedAt) throw conflict('La programación está archivada');
+    const route = await this.trips.lockRoute(tx, s.routeId);
+    if (route.archived) throw conflict('La ruta está archivada');
+    const today = this.ctx.today();
+    const now = this.ctx.now();
+    const from = isoDate(s.validFrom) > today ? isoDate(s.validFrom) : today;
+    const horizon = addDays(today, SCHEDULE_HORIZON_DAYS);
+    const validTo = s.validTo ? isoDate(s.validTo) : null;
+    const until = validTo !== null && validTo < horizon ? validTo : horizon;
+    const recurrence = fromRRule(s.recurrence);
+    const excluded = new Set(s.excludedDates.map(isoDate));
+    const done = new Set(
+      (await tx.trip.findMany({ where: { scheduleId: id }, select: { departureDate: true } })).map((t) =>
+        isoDate(t.departureDate as Date),
+      ),
+    );
+    const last = route.stops[route.stops.length - 1];
+    const result: GenerateScheduleResponse = {
+      scheduleId: id,
+      from,
+      until,
+      created: [],
+      existing: 0,
+      skipped: [],
+      withoutUnit: [],
+    };
+    for (let date = from; date < until; date = addDays(date, 1)) {
+      if (!occursOn(recurrence, date) || excluded.has(date)) continue;
+      if (done.has(date)) {
+        result.existing += 1;
+        continue;
       }
-      await tx.schedule.update({ where: { id }, data: { generatedUntil: day(until), lastGeneratedAt: now } });
-      return result;
-    });
+      const departureLocal = `${date}T${s.departureLocalTime}`;
+      const departure = localToInstant(departureLocal, s.timezone);
+      if (departure <= now) {
+        result.skipped.push({ date, reason: 'La hora de salida ya pasó' });
+        continue;
+      }
+      const arrival = new Date(departure.getTime() + (last?.offsetMinutes ?? 0) * 60_000);
+      const clash = await tx.trip.findFirst({
+        where: { routeId: s.routeId, plannedDepartureAt: departure, status: { not: 'CANCELLED' } },
+        select: { code: true },
+      });
+      if (clash) {
+        result.skipped.push({ date, reason: `La ruta ya tiene el viaje ${clash.code} a esa hora` });
+        continue;
+      }
+      let unit = { vehicleId: null as string | null, layoutVersionId: null as string | null };
+      if (s.defaultVehicleId) {
+        try {
+          unit = await this.trips.resolveUnit(
+            tx,
+            route.modality,
+            {
+              vehicleId: s.defaultVehicleId,
+              layout: s.version ? { layoutId: s.version.layoutId, version: s.version.version } : null,
+            },
+            departureLocal,
+            departure,
+            arrival,
+            null,
+          );
+        } catch (e) {
+          // La unidad no sirve en esta fecha (ocupada en otro viaje, retirada…): el viaje se crea sin unidad.
+          if (!(e instanceof AppError)) throw e;
+          result.withoutUnit.push({ date, reason: e.message });
+        }
+      }
+      const tripId = await this.trips.insertTrip(tx, s.routeId, route, {
+        departureLocal,
+        departure,
+        arrival,
+        unit,
+        minPassengers: null,
+        confirmationDeadline: null,
+        schedule: { id, date },
+      });
+      const trip = await tx.trip.findFirstOrThrow({
+        where: { id: tripId },
+        select: { code: true, vehicle: { select: { code: true } } },
+      });
+      result.created.push({ tripId, code: trip.code, date, vehicleCode: trip.vehicle?.code ?? null });
+    }
+    await tx.schedule.update({ where: { id }, data: { generatedUntil: day(until), lastGeneratedAt: now } });
+    return result;
   }
 
   /** Programaciones activas de la empresa del contexto (para el job del worker). */

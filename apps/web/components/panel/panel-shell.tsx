@@ -102,12 +102,12 @@ export const SECTIONS: readonly Section[] = [
     group: 'ops',
   },
   { href: '/panel/rutas', label: 'Rutas', permission: 'routes.manage', icon: 'route', group: 'ops' },
-  // Tarifas de pasajes: sin el módulo de pasajeros no aparece (P101).
+  // Tarifas de pasajes (P101) y de vehículos (10.5e): sin ninguno de los dos módulos no aparece.
   {
     href: '/panel/tarifas',
     label: 'Tarifas',
     permission: 'fares.manage',
-    module: 'PASSENGERS',
+    module: ['PASSENGERS', 'VEHICLE_TRANSPORT'],
     icon: 'fare',
     group: 'ops',
   },
@@ -180,7 +180,8 @@ export const SECTIONS: readonly Section[] = [
     href: '/panel/tarifario',
     label: 'Tarifario',
     permission: 'rates.manage',
-    module: 'PARCELS',
+    // Los tarifarios de encomiendas y los de carga (10.5e).
+    module: ['PARCELS', 'CARGO'],
     icon: 'rate',
     group: 'config',
   },

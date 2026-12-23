@@ -466,3 +466,36 @@ Cobrar, entregar, autorizar y subir o ver fotos usan las rutas de la 10.3b.
 | P139 | Dar más tiempo a la transacción de «Generar viajes», con su prueba, al empezar la 10.5e | Sí |
 
 - P137 a P139 resueltas el 2026-12-23 («si»): 10.5d aprobada y en commit, 10.5e autorizada, y el tiempo de «Generar viajes» se amplía al empezarla.
+
+## Etapa 10.5e · Precios de carga y cubierta de vehículos en el panel: aprobada
+
+Autorizada el 2026-12-23 (P138). Sin migración, rutas ni permisos nuevos. No tenía maqueta: amplía pantallas aprobadas con sus mismos patrones.
+
+**Panel:**
+
+- **Tarifario:** se abre con el módulo de encomiendas o el de carga, y muestra los tarifarios de los que tenga la empresa. Los de carga suman «Por metro lineal», con su paso (exacto, 10 cm, 50 cm o 1 m). Con los dos módulos, cada tarifario dice para qué es y se elige al crearlo; no cambia después.
+- **Tarifas:** aparece también con el módulo de transporte de vehículos. Una empresa solo de vehículos ve solo ese servicio y agrega sus clases (CAMION, AUTO…).
+- **Editor de planos:** «Cubierta de vehículos» como tipo de zona, y sus espacios V1, V2… por ancho, largo y cantidad. Solo se añaden los que caben y se dice cuántos. Cada espacio se mueve, cambia de tamaño y se quita. La zona nace sin peso ni metros lineales: son topes que pone la empresa. La vista del plano publicado cuenta los espacios.
+
+**API (P139):** «Generar viajes» tiene 60 s para su transacción, en lugar de los 5 s de Prisma; las demás no cambian.
+
+**Límites conocidos:**
+
+- El probador del tarifario calcula una sola unidad, de hasta 10 m de largo. Un pedido admite hasta 40 m.
+- El precio de un vehículo sale de la clase que se elige en el pedido, no de la del espacio. Aun así, «Tarifas» pide precio para la clase de los espacios (VEHICULO) y la cuenta como «sin precio».
+- Una empresa con transporte de vehículos, pero sin el módulo de carga, no ve «Tarifario»: sus precios están en «Tarifas».
+
+**Verificación:**
+
+- E2E: `30-precios-carga` nuevo, 6 pruebas (tarifario por metro lineal con una cifra a mano, los dos servicios, tarifas de vehículos, cubierta hasta publicarla); axe, teclado, modo oscuro y 390 px. Regresión completa: 191 pasan y 3 opcionales omitidas.
+- Integración `schedules`: 8/8. La prueba nueva retrasa cada viaje hasta pasar de los 5 s y, sin el cambio, falla con el mismo 503. No se corrió la integración completa.
+- Unitarias (contratos 134, API 168, web 165, plataforma 18), tipos y lint en verde.
+- Impeccable (solo `detect`): sin avisos propios de esta etapa; los que salen son de patrones que el panel ya usa.
+
+| Id | Pregunta | Recomendación |
+|---|---|---|
+| P140 | Aprobar la 10.5e y su commit local | Sí |
+| P141 | Autorizar la 10.6 (cierre: el criterio de la fase con una empresa solo de carga y vehículos, y sus resultados) | Sí, después de P140 |
+| P142 | Anular un pedido ya cargado «solo por incidencia» (F10-Q14): no existen incidencias de carga | Dejarlo para una fase posterior y anotarlo en los resultados |
+
+P140 a P142 resueltas el 2026-12-23: 10.5e aprobada con su commit local, 10.6 autorizada, y anular un pedido ya cargado queda para una fase posterior.

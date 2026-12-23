@@ -5,6 +5,7 @@ import {
   addDeck,
   addSeat,
   addSeatRows,
+  addVehicleSlots,
   addZone,
   issueTarget,
   moveElement,
@@ -12,9 +13,11 @@ import {
   removeDeck,
   removeElement,
   reshapeZone,
+  resizeSlot,
   setZoneCapacity,
   setZoneConstraint,
   updateElement,
+  vehicleZones,
 } from './layout-editor';
 
 const zoneOf = (doc: ReturnType<typeof boatTemplate>, code: string) =>
@@ -173,5 +176,59 @@ describe('editor de planos (6.4c)', () => {
       select: { type: 'zone', code: 'TERRAZA' },
     });
     expect(issueTarget(boat, 'zones')).toBeNull();
+  });
+
+  it('cubierta de vehículos: nace sin topes inventados; sus espacios van V1, V2… solo donde caben (10.5e)', () => {
+    const base = emptyLayout('RIVER', 50);
+    const ship = { ...base, decks: [{ index: 0, name: 'Cubierta', lengthM: 25, widthM: 10 }] };
+    const made = addZone(ship, 0, 'VEHICLE_DECK', 22);
+    const deck = made.doc.zones[0]!;
+    expect(deck).toMatchObject({ code: 'VEHICULOS1', service: 'VEHICLE_TRANSPORT', capacity: [] });
+    expect(vehicleZones(made.doc, 0)).toEqual([deck]);
+    expect(passengerZones(made.doc, 0)).toEqual([]);
+    expect(validateLayout(made.doc).map((i) => i.message)).toEqual([
+      'La zona «Cubierta de vehículos» no tiene ningún elemento que vender',
+    ]);
+
+    // En 10 × 22 m caben seis de 3 × 10 m (tres por fila, dos filas), no ocho.
+    const r = addVehicleSlots(made.doc, deck, { widthM: 3, lengthM: 10 }, 8);
+    expect(r.doc.elements.map((e) => [e.code, e.x, e.y, e.w, e.h])).toEqual([
+      ['V1', 0, 0, 6, 20],
+      ['V2', 6, 0, 6, 20],
+      ['V3', 12, 0, 6, 20],
+      ['V4', 0, 20, 6, 20],
+      ['V5', 6, 20, 6, 20],
+      ['V6', 12, 20, 6, 20],
+    ]);
+    expect(r.message).toBe('Espacios V1 a V6 de 3 m × 10 m en Cubierta de vehículos; solo caben 6 de 8');
+    expect(validateLayout(r.doc)).toEqual([]);
+    const { summary, resources } = deriveInventory(r.doc);
+    expect([summary.vehicleSlots, summary.assignedPersons, resources[0]?.priceClassCode]).toEqual([
+      6,
+      0,
+      'VEHICULO',
+    ]);
+
+    // Lleno: no cambia nada y lo dice. La numeración continúa aunque se quite uno.
+    const full = addVehicleSlots(r.doc, deck, { widthM: 3, lengthM: 10 }, 1);
+    expect([full.doc === r.doc, full.message]).toEqual([
+      true,
+      'En Cubierta de vehículos no cabe ningún espacio de 3 m × 10 m: agrándala o usa otra medida',
+    ]);
+    const again = addVehicleSlots(removeElement(r.doc, 'V2').doc, deck, { widthM: 3, lengthM: 6 }, 1);
+    expect(again.doc.elements.at(-1)).toMatchObject({ code: 'V7', x: 6, y: 0, h: 12 });
+    expect(again.message).toBe('Espacio V7 de 3 m × 6 m en Cubierta de vehículos');
+  });
+
+  it('tamaño de un espacio: cambia por celdas y se detiene en el borde del piso y en una celda', () => {
+    const ship = { ...emptyLayout('RIVER', 50), decks: [{ index: 0, name: 'C', lengthM: 5, widthM: 3 }] };
+    const zoned = addZone(ship, 0, 'VEHICLE_DECK', 5).doc;
+    const doc = addVehicleSlots(zoned, zoned.zones[0]!, { widthM: 2.5, lengthM: 4 }, 1).doc;
+    const wider = resizeSlot(doc, 'V1', 1, 0);
+    expect(wider.doc.elements[0]).toMatchObject({ w: 6, h: 8 });
+    expect(wider.message).toBe('V1: 3 m de ancho por 4 m de largo');
+    expect(resizeSlot(wider.doc, 'V1', 1, 0).doc).toBe(wider.doc);
+    expect(resizeSlot(doc, 'V1', -50, 50).doc.elements[0]).toMatchObject({ w: 1, h: 10 });
+    expect(resizeSlot(boatTemplate(), '1A', 1, 0).message).toBe('');
   });
 });
